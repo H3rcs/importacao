@@ -1361,6 +1361,30 @@ async function rodar() {
       c.cgLerBoxesLoja_('30 = X', 26) === null && c.cgTextoBoxesLoja_({ 1: 'A', 2: 'A', 5: 'A', 3: 'B' }) === '1-2, 5 = A; 3 = B', 'texto das lojas');
   });
 
+  await caso('docas vistas de cima (28/11): a acao leitorPdf { qual: veiculos } entrega as imagens do CargaVeiculos.html (as mesmas da pasta), quem so ve tambem; sem o arquivo, ok: false', () => {
+    const m = mundo(); const s = entrar(m, CONSULTA, '7777');
+    const r = acao(m, s, 'leitorPdf', { qual: 'veiculos' });
+    const pasta = path.join(__dirname, '..', 'ferramentas', 'imagens', 'veiculos');
+    const nomes = fs.readdirSync(pasta).filter((n) => /\.webp$/.test(n)).map((n) => n.replace(/\.webp$/, '')).sort();
+    afirmar(r.ok && /^\d{4}\.\d{2}\.\d{2}$/.test(r.carimbo) && Object.keys(r.imgs).sort().join() === nomes.join() && nomes.indexOf('carreta') !== -1, 'imagens: ' + Object.keys(r.imgs || {}));
+    nomes.forEach((n) => {
+      const x = r.imgs[n], bytes = Buffer.from(x.b64.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+      afirmar(bytes.equals(fs.readFileSync(path.join(pasta, n + '.webp'))) && x.w === 200 && x.h > 300 && x.bytes === bytes.length, n + ': o mesmo arquivo');
+    });
+    afirmar(r.imgs.carreta.h > r.imgs.truck.h && r.imgs.truck.h > r.imgs.vuc.h, 'a carreta e a mais comprida, o VUC o mais curto');
+    // o arquivo esquecido no projeto: a tela fica com os desenhos dela
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gsl-veic-'));
+    try {
+      fs.readdirSync(PASTA).forEach((n) => fs.copyFileSync(path.join(PASTA, n), path.join(tmp, n)));
+      fs.unlinkSync(path.join(tmp, 'CargaVeiculos.html'));
+      const c2 = novaExecucao(new Mundo({ dono: DONO, agora: AGORA }), tmp, { contaGoogle: DONO }, OP);
+      const r2 = c2.cgVeiculosDoArquivo_();
+      afirmar(r2.ok === false && /CargaVeiculos\.html/.test(r2.erro), 'sem o arquivo: ' + JSON.stringify(r2));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    // a ferramenta confere o arquivo do projeto com a pasta
+    afirmar(require('../ferramentas/embutir-veiculos.js').montarArquivo() === fs.readFileSync(path.join(PASTA, 'CargaVeiculos.html'), 'utf8'), 'CargaVeiculos.html gerado da pasta (node ferramentas/embutir-veiculos.js)');
+  });
+
   const falhas = resultados.filter((x) => !x).length;
   console.log('\n' + (resultados.length - falhas) + '/' + resultados.length + ' casos ok');
   process.exit(falhas ? 1 : 0);

@@ -533,6 +533,7 @@ const CG_LEITOR_PDF = { leitor: 'LeitorPdf', trabalhador: 'LeitorPdfTrabalhador'
 function acaoLeitorPdf(usuario, params) {
   exigirPorta_();
   const qual = String((params && params.qual) || 'leitor');
+  if (qual === 'veiculos') return cgVeiculosDoArquivo_();
   const nome = Object.prototype.hasOwnProperty.call(CG_LEITOR_PDF, qual) ? CG_LEITOR_PDF[qual] : '';
   if (!nome) throw new Error('Pedido inválido para o leitor de PDF.');
   return cgLeitorPdfDoArquivo_(nome);
@@ -546,6 +547,28 @@ function cgLeitorPdfDoArquivo_(nome) {
   if (!m) return { ok: false, erro: 'O arquivo ' + nome + '.html está incompleto: cole de novo o arquivo inteiro.' };
   return { ok: true, arquivo: m[1], versao: m[2], carimbo: m[3], bytes: Number(m[4]), sha: m[5],
     b64: m[6].replace(/[^A-Za-z0-9_-]/g, '') };
+}
+
+/*
+ * OS VEICULOS VISTOS DE CIMA (28/11). A Situacao dos BOXs desenha as docas com os caminhoes da Bartofil
+ * de re na porta; as imagens (WebP) moram no arquivo CargaVeiculos.html, em base64url (so letras, numeros,
+ * - e _), gerado por ferramentas/embutir-veiculos.js. A tela pede pela mesma acao do leitor de PDF
+ * (leitorPdf, qual: 'veiculos': leitura do menu Situacao de Carga) so quando a vista dos boxes aparece, e
+ * guarda na sessao do navegador. Sem o arquivo, a tela fica com os desenhos dela.
+ * -> { ok, carimbo, imgs: { carreta: { w, h, bytes, b64 }, ... } } ou { ok: false, erro }.
+ */
+function cgVeiculosDoArquivo_() {
+  let texto = '';
+  try { texto = HtmlService.createHtmlOutputFromFile('CargaVeiculos').getContent(); }
+  catch (e) { return { ok: false, erro: 'O arquivo CargaVeiculos.html não está no projeto do Apps Script (Atualização incompleta).' }; }
+  const cab = /GSL-VEICULOS (\S+) (\d+)/.exec(texto);
+  if (!cab) return { ok: false, erro: 'O arquivo CargaVeiculos.html está incompleto: cole de novo o arquivo inteiro.' };
+  const imgs = {};
+  const re = /IMG ([a-z0-9]+) (\d+) (\d+) (\d+) (\w+)\s*\n([\s\S]*?)\n\s*FIM/g;
+  let m;
+  while ((m = re.exec(texto))) imgs[m[1]] = { w: Number(m[2]), h: Number(m[3]), bytes: Number(m[4]), b64: m[6].replace(/[^A-Za-z0-9_-]/g, '') };
+  if (Object.keys(imgs).length !== Number(cab[2])) return { ok: false, erro: 'O arquivo CargaVeiculos.html está incompleto: cole de novo o arquivo inteiro.' };
+  return { ok: true, carimbo: cab[1], imgs: imgs };
 }
 
 /* ------------------------------------------------------------------ */

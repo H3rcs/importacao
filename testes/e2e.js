@@ -5824,6 +5824,62 @@ async function rodar() {
   });
 
   /*
+   * 30/11 — "A TELA DA MIUDEZA NAO ESTA PEGANDO" (gerente). Todas as abas da Situacao de Carga abrem e desenham
+   * algo, sem erro na pagina: sem situacao enviada, com o PDF real, com gente alocada (paleteiras, check-outs,
+   * carrinhos), no computador e no celular, com e sem o modo leve. O erro de desenho de uma aba aparece na
+   * propria aba (nunca uma aba em branco).
+   */
+  async function conferirAbas(aba, f, rotulo) {
+    const r = await f.evaluate(() => {
+      const saida = [];
+      cgAbas().forEach(([id]) => {
+        let erro = '';
+        try { cgIrAba(id); } catch (e) { erro = String(e && e.message || e); }
+        const c = document.getElementById('cg-corpo');
+        saida.push({ id, erro, vazio: !c || !c.innerHTML.trim(), falha: !!(c && c.querySelector('.cg-falha-aba')), txt: c ? c.textContent.replace(/\s+/g, ' ').slice(0, 60) : '' });
+      });
+      cgIrAba('cargas');
+      return saida;
+    });
+    const ruins = r.filter((x) => x.erro || x.vazio || x.falha);
+    afirmar(!ruins.length && !aba.erros.length, rotulo + ': ' + JSON.stringify(ruins) + ' ' + aba.erros.join(' | '));
+    return r.map((x) => x.id);
+  }
+  await cenario('situacao de carga: todas as abas abrem sem erro (vazia, PDF real, gente alocada; computador e celular; modo leve) — Miudeza e Nobre incluidas', async () => {
+    const s = await subir({ agora: AGORA_F2 }); instalarComPessoas(s);
+    pelaPorta(s, DONO, DONO, '4321')('salvarFonteQuadro', { link: quadroDeTeste(s) });
+    const contexto = await navegador.newContext({ viewport: { width: 1440, height: 1000 } });
+    await contexto.clock.install({ time: new Date(AGORA_F2) });
+    await cdnjsLocal(contexto);
+    const aba = await abrirAba(s, DONO, { contexto });
+    await entrar(aba, DONO, '4321');
+    await esperarTela(aba, ['aplicacao']);
+    const f = await frame(aba);
+    await f.evaluate(() => { CG.aba = 'MIUDEZA'; abrir('carga'); });
+    await esperarCarga(f).catch(async (e) => { throw new Error('a tela nao abriu na Miudeza: ' + aba.erros.join(' | ') + ' · ' + (await f.evaluate(() => (document.getElementById('pagina') || {}).textContent || '')).replace(/\s+/g, ' ').slice(0, 300)); });
+    await conferirAbas(aba, f, 'vazia');
+    await enviarPdfPelaTela(f, PDF_REAL, 47);
+    await conferirAbas(aba, f, 'PDF real');
+    montarCdFase2(s);
+    await f.evaluate(() => { esquecerTela('carga'); CG.aba = 'MIUDEZA'; abrir('carga'); });
+    await f.waitForFunction(() => CG.dados && CG.dados.patio && CG.dados.patio.contagem.carregadasHoje === 1 && document.querySelector('#cg-corpo'), null, { timeout: 15000 });
+    const ids = await conferirAbas(aba, f, 'gente alocada');
+    afirmar(ids.indexOf('MIUDEZA') !== -1 && ids.indexOf('NOBRE') !== -1, 'abas: ' + ids);
+    await f.evaluate(() => { document.documentElement.classList.add('modo-leve'); });
+    await conferirAbas(aba, f, 'modo leve');
+    await aba.page.setViewportSize({ width: 390, height: 844 });
+    await conferirAbas(aba, f, 'celular');
+    await f.evaluate(() => { document.documentElement.classList.remove('modo-leve'); cgIrAba('MIUDEZA'); });
+    afirmar(/Miudeza/.test(await f.textContent('#cg-corpo')) && await f.$$eval('#cg-corpo .cg-equip[data-tipo="CARRINHO"]', (l) => l.length) === 35, 'a Miudeza desenhada, com os 35 carrinhos');
+    // um erro de desenho fica na aba (as outras continuam)
+    const falha = await f.evaluate(() => { const antes = cgCarrinhosHtml; cgCarrinhosHtml = () => { throw new Error('teste de falha'); }; cgIrAba('MIUDEZA');
+      const r = { aviso: (document.querySelector('#cg-corpo .cg-falha-aba') || {}).textContent || '' }; cgIrAba('NOBRE'); r.nobre = !document.querySelector('#cg-corpo .cg-falha-aba') && !!document.querySelector('.cg-fr-andar'); cgCarrinhosHtml = antes; return r; });
+    afirmar(/Não consegui desenhar a aba Miudeza/.test(falha.aviso) && /teste de falha/.test(falha.aviso) && falha.nobre, 'falha na aba: ' + JSON.stringify(falha));
+    aba.erros.length = 0;
+    await contexto.close(); await s.fechar();
+  });
+
+  /*
    * BOXES — A EMULACAO DAS DOCAS (28/11). O gerente: "ficou identico a planilha... cade os caminhoes na
    * miniatura?". A Situacao dos BOXs agora e a parede das docas vista de cima: cada box uma porta (moldura,
    * nivelador, batentes, faixas zebradas, luz de estado), o patio asfaltado na frente com as faixas pintadas e

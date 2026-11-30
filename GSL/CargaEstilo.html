@@ -1512,6 +1512,10 @@ html.cg-tv .cg-sb-titulo { font-size: 26px !important; }
   .cg-dp-ficha { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* 30/11: o erro de desenho de uma aba fica escrito na propria aba */
+.cg-falha-aba { border-left: 5px solid var(--cg-vermelho); }
+.cg-falha-aba p { margin: 8px 0 0; font-size: 14px; color: var(--cg-tinta-2); }
+.cg-falha-aba code { font-size: 12.5px; color: var(--cg-vermelho); overflow-wrap: anywhere; }
 /* cadastros */
 .cg-cad-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; align-items: start; }
 .cg-cad-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }

@@ -706,7 +706,7 @@ function cgDesenhar() {
         return `<button type="button" role="tab" class="cg-aba${CG.aba === id ? ' ativa' : ''}${id === 'supervisao' || id === 'todos' ? ' grupo' : ''}" aria-selected="${CG.aba === id}" data-aba="${esc(id)}" onclick="cgIrAba(${jsArg(id)})">${ponto}${esc(nome)}${marca}</button>`;
       }).join('')}
     </nav>
-    <div class="cg-corpo" id="cg-corpo">${cgCorpoHtml()}</div>
+    <div class="cg-corpo" id="cg-corpo">${cgCorpoSeguro()}</div>
   </div>`;
   /*
    * 27/11: a tela ja desenhada so troca o que mudou (remendar, no App.html): a mudanca ao vivo, o arrasto
@@ -736,6 +736,24 @@ function cgCorpoHtml() {
   if (CG.aba === 'cargas') return CG.dados.snapshot ? cgTabelaHtml() + cgCargasTravadasHtml() : cgSemSnapshotHtml();
   if (CG.aba !== 'geral') return cgDepositoHtml(CG.aba);
   return cgGeralHtml();
+}
+/*
+ * 30/11 — "a tela da Miudeza nao esta pegando": um erro no desenho de UMA aba derrubava a tela inteira (a aba
+ * guardada abria em "Nao consegui montar a tela") ou deixava o clique na aba sem efeito. Agora o erro fica na
+ * propria aba, escrito, com o caminho de volta; as outras abas continuam funcionando.
+ */
+const CG_EQUIP_ESTADOS = ['LIVRE', 'USO', 'MANUTENCAO'];
+function cgCorpoSeguro() {
+  try { return cgCorpoHtml(); }
+  catch (e) {
+    const msg = String((e && e.message) || e);
+    try { console.error('Situação de Carga, aba ' + CG.aba + ':', e); } catch (x) {}
+    if (typeof medirEvento === 'function') medirEvento('tela', 'erro:carga.' + CG.aba, 0, false, msg.slice(0, 200));
+    const nome = (cgAbas().find((x) => x[0] === CG.aba) || [0, CG.aba])[1];
+    return `<section class="cg-cartao cg-falha-aba" role="alert"><header class="cg-cartao-cab"><h3>Não consegui desenhar a aba ${esc(nome)}</h3></header>
+      <p>As outras abas continuam funcionando. Se repetir, use "Reportar erro" com esta mensagem:</p><p><code>${esc(msg)}</code></p>
+      <p><button type="button" class="cg-btn cg-btn-claro" onclick="cgIrAba('cargas')">Ir para Cargas</button> <button type="button" class="cg-btn cg-btn-claro" onclick="cgDesenhar()">Tentar de novo</button></p></section>`;
+  }
 }
 
 /* ---------------- CABECALHO ---------------- */
@@ -1362,7 +1380,7 @@ function cgCarrinhosHtml() {
   return `<section class="cg-cartao cg-equip-cartao">
     <header class="cg-cartao-cab"><h3>${CG_SVG.carrinho}Carrinhos</h3>
       <span class="cg-equip-resumo"><b class="cg-num">${n('LIVRE')}</b> ${n('LIVRE') === 1 ? 'livre' : 'livres'} · ${n('USO')} em uso${n('MANUTENCAO') ? ` · <span class="alerta">${n('MANUTENCAO')} em manutenção</span>` : ''}</span></header>
-    <div class="cg-equips">${car.map((e) => cgIconeEquipHtml(e, false)).join('') || '<p class="cg-vazio-txt">Nenhum carrinho cadastrado.</p>'}</div>
+    <div class="cg-equips">${car.map((e) => cgIconeEquipHtml(e, CG_EQUIP_ESTADOS.indexOf(e.estado) !== -1 ? e.estado : 'LIVRE')).join('') || '<p class="cg-vazio-txt">Nenhum carrinho cadastrado.</p>'}</div>
     <div class="cg-equip-rodape">
       <span class="cg-legenda-equip"><i class="livre"></i>Livre <i class="uso"></i>Em uso <i class="manutencao"></i>Manutenção</span>
       ${pode ? `<span class="cg-qtd" role="group" aria-label="Quantidade de carrinhos"><button type="button" onclick="cgQuantidade('CARRINHO', -1)" aria-label="Um carrinho a menos">−</button><b class="cg-num">${car.length}</b><button type="button" onclick="cgQuantidade('CARRINHO', 1)" aria-label="Um carrinho a mais">+</button></span>` : ''}

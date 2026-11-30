@@ -5824,6 +5824,81 @@ async function rodar() {
   });
 
   /*
+   * BOXES — A EMULACAO DAS DOCAS (28/11). O gerente: "ficou identico a planilha... cade os caminhoes na
+   * miniatura?". A Situacao dos BOXs agora e a parede das docas vista de cima: cada box uma porta (moldura,
+   * nivelador, batentes, faixas zebradas, luz de estado), o patio asfaltado na frente com as faixas pintadas e
+   * os caminhoes da Bartofil vistos de cima, de re na porta. As imagens vem do projeto (CargaVeiculos.html)
+   * so quando a vista abre, e ficam guardadas na sessao. O painel do box e uma gaveta lateral; o registro e um
+   * formulario grande (sem rolagem lateral em 1366, 1440 e 390).
+   */
+  async function abrirBoxesVisual(largura) {
+    const s = await subir({ agora: AGORA_F2 }); instalarComPessoas(s);
+    pelaPorta(s, DONO, DONO, '4321')('salvarFonteQuadro', { link: quadroDeTeste(s) });
+    const contexto = await navegador.newContext({ viewport: { width: largura || 1440, height: 1000 } });
+    await contexto.clock.install({ time: new Date(AGORA_F2) });
+    await cdnjsLocal(contexto);
+    const aba = await abrirAba(s, DONO, { contexto });
+    await entrar(aba, DONO, '4321');
+    await esperarTela(aba, ['aplicacao']);
+    const f = await frame(aba);
+    await f.evaluate(() => { CG.aba = 'cargas'; abrir('carga'); });
+    await esperarCarga(f);
+    await enviarPdfPelaTela(f, PDF_REAL, 47);
+    const cd = montarCdFase2(s);
+    cd.dono('cadastroCarga', { op: 'salvar', tipo: 'MOTORISTA', codigo: '900888', valor: 'Motorista Teste Oito', placa: 'TST8H88' });
+    cd.dono('cadastroCarga', { op: 'salvar', tipo: 'DESTINO', valor: 'ROTA TESTE DESTINO' });
+    await f.evaluate(() => { esquecerTela('carga'); CG.aba = 'boxes'; CG.boxVista = 'mapa'; abrir('carga'); });
+    await f.waitForFunction(() => CG.dados && CG.dados.patio && CG.dados.patio.contagem.carregadasHoje === 1 && document.querySelector('#cg'), null, { timeout: 15000 });
+    return { s, contexto, aba, f, cd };
+  }
+  const FOTOS_BV = process.env.GSL_FOTOS_BV || process.env.GSL_FOTOS;
+  async function fotoBv(aba, nome, cheia) {
+    if (!FOTOS_BV) return;
+    require('fs').mkdirSync(FOTOS_BV, { recursive: true });
+    const vp = aba.page.viewportSize();
+    if (cheia) {
+      const f = await frame(aba);
+      const altura = await f.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
+      await aba.page.setViewportSize({ width: vp.width, height: Math.min(4200, Math.max(vp.height, altura)) });
+    }
+    await aba.page.waitForTimeout(300);
+    await aba.page.screenshot({ path: path.join(FOTOS_BV, nome + '.png') });
+    if (cheia) await aba.page.setViewportSize(vp);
+  }
+
+  await cenario('boxes visual: fotos', async () => {
+    const { s, contexto, aba, f } = await abrirBoxesVisual(1440);
+    await f.waitForFunction(() => document.documentElement.classList.contains('cg-cam-ok'), null, { timeout: 15000 });
+    await f.evaluate(() => window.scrollTo(0, 0));
+    for (const tema of ['claro', 'escuro']) {
+      await f.evaluate((x) => { aplicarTema(x); cgDesenhar(); window.scrollTo(0, 0); }, tema);
+      await aba.page.setViewportSize({ width: 1440, height: 1000 });
+      await fotoBv(aba, 'desktop-1440-' + tema, true);
+      await f.evaluate(() => cgPainelDoca(CG.dados.patio.mapa.find((b) => b.estado === 'OCUPADO').numero));
+      await fotoBv(aba, 'desktop-1440-' + tema + '-gaveta');
+      await f.evaluate(() => cgFormCarregamento(''));
+      await fotoBv(aba, 'desktop-1440-' + tema + '-form');
+      await f.evaluate(() => cgFecharGaveta());
+      await aba.page.setViewportSize({ width: 1920, height: 1080 });
+      await f.evaluate(() => { cgModoTv(); });
+      await aba.page.waitForTimeout(400);
+      await f.evaluate(() => { const r = document.querySelector('.cg-sb'); if (r) r.scrollIntoView({ block: 'start' }); });
+      await fotoBv(aba, 'tv-1920-' + tema);
+      await f.evaluate(() => { cgModoTv(); });
+      await aba.page.setViewportSize({ width: 390, height: 844 });
+      await f.evaluate(() => window.scrollTo(0, 0));
+      await fotoBv(aba, 'celular-390-' + tema, true);
+      await f.evaluate(() => cgPainelDoca(CG.dados.patio.mapa.find((b) => b.estado === 'CARREGANDO').numero));
+      await fotoBv(aba, 'celular-390-' + tema + '-gaveta');
+      await f.evaluate(() => cgFormCarregamento(''));
+      await fotoBv(aba, 'celular-390-' + tema + '-form');
+      await f.evaluate(() => cgFecharGaveta());
+    }
+    afirmar(!aba.erros.length, 'erros: ' + aba.erros.join(' | '));
+    await contexto.close(); await s.fechar();
+  });
+
+  /*
    * 27/11 — "ENVIEI A SITUACAO E NAO ACONTECEU NADA". O envio pelo texto colado (o leitor de PDF falhou no
    * computador do gerente), com o canal normal e com o Google barrando a conversa (HTTP 403: a gravacao vai
    * pela pagina, POST). Em cada caso a tela tem de mostrar as 47 cargas novas — ou dizer por que nao.

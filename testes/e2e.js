@@ -5972,6 +5972,11 @@ async function rodar() {
       await aba.page.setViewportSize({ width: 1440, height: 1000 });
       await f.evaluate(() => { const r = document.querySelector('.cg-sb'); if (r) r.scrollIntoView({ block: 'start' }); });
       await fotoBv(aba, 'desktop-1440-' + tema);
+      await f.evaluate(() => { CG.boxVista = 'controle'; cgDesenhar(); const r = document.querySelector('.cg-sb-mini-cartao'); if (r) r.scrollIntoView({ block: 'start' }); });
+      await fotoBv(aba, 'desktop-1440-' + tema + '-controle');
+      await f.evaluate(() => { document.documentElement.classList.add('modo-leve'); CG.boxVista = 'mapa'; cgDesenhar(); document.querySelector('.cg-sb').scrollIntoView({ block: 'start' }); });
+      await fotoBv(aba, 'desktop-1440-' + tema + '-modo-leve');
+      await f.evaluate(() => { document.documentElement.classList.remove('modo-leve'); cgDesenhar(); });
       await f.evaluate(() => cgPainelDoca(CG.dados.patio.mapa.find((b) => b.estado === 'OCUPADO' && b.loja).numero));
       await fotoBv(aba, 'desktop-1440-' + tema + '-gaveta');
       await f.evaluate(() => cgFormCarregamento(''));

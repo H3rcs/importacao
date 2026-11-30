@@ -683,7 +683,14 @@ function comTrava(funcao, espera) {
   // 28/11: a memoria do buffer tambem cai — outra execucao pode ter gravado a mesma tabela enquanto esta esperava.
   if (typeof bufLimparMemoria_ === 'function') bufLimparMemoria_(true);
   try {
-    return funcao();
+    const resultado = funcao();
+    // 28/11: a copia de seguranca do buffer da Situacao de Carga do que foi gravado nesta trava (uma por tabela)
+    if (typeof bufGravarPendentes_ === 'function') bufGravarPendentes_();
+    return resultado;
+  } catch (e) {
+    // O que ja tinha sido gravado antes do erro vale, como valia na planilha: a copia de seguranca sai assim mesmo.
+    if (typeof bufGravarPendentes_ === 'function') { try { bufGravarPendentes_(); } catch (x) { /* o erro da tela e o de cima */ } }
+    throw e;
   } finally {
     _travaAberta = 0;
     // Grava o que ficou pendente ANTES de soltar a trava (recomendacao da

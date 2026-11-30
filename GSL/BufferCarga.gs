@@ -64,6 +64,13 @@ var _bufCopias = {};       // chave|versao|todos -> lista entregue ao listar (co
 var _bufPausado = false;   // migracao do banco em andamento: tudo direto na planilha
 var _bufGravando = false;  // o proprio buffer chamando limparCache (nao descartar a copia)
 var _bufDesligando = false;
+/*
+ * Gravacoes feitas DENTRO de uma trava de fora (o Salvar da alocacao em lote: 5, 50, 300 pessoas numa trava so):
+ * a copia de seguranca e o cache de cada tabela saem UMA vez, no fim da trava de fora (comTrava chama
+ * bufGravarPendentes_ antes de soltar a trava e antes de responder). Uma escrita de propriedade por tabela,
+ * nao uma por pessoa.
+ */
+var _bufPendentes = {};
 
 /* ------------------------------------------------------------------ */
 /* LIGADO? QUAL TABELA? QUAL CHAVE?                                    */
@@ -112,6 +119,33 @@ function bufLimparMemoria_(forcar) {
   if (_travaAberta > 0 && !forcar) return;
   _bufMem = {};
   _bufCopias = {};
+  if (forcar) _bufPendentes = {};
+}
+
+/* A chave das propriedades e a filial do estado (guardadas na chave dele: valem em qualquer filial em uso). */
+function bufPkDe_(st) { return String(st.k).replace(/\|/g, '_'); }
+function bufFDe_(st) { const i = String(st.k).indexOf('|'); return i === -1 ? '' : String(st.k).slice(0, i); }
+
+/* Fim da trava de fora: a copia de seguranca (e o cache) do que foi gravado dentro dela. Erro sobe (a tela nao recebe "ok"). */
+function bufGravarPendentes_() {
+  const ks = Object.keys(_bufPendentes);
+  if (!ks.length) return;
+  const antes = _filialDaVez;
+  let erro = null;
+  try {
+    ks.forEach(function (k) {
+      const novo = _bufPendentes[k];
+      delete _bufPendentes[k];
+      try {
+        const f = bufFDe_(novo);
+        if (f !== String(_filialDaVez || '')) definirFilial(f);
+        _bufMem[k] = bufPersistir_(novo);
+      } catch (e) { delete _bufMem[k]; if (!erro) erro = e; }
+    });
+  } finally {
+    if (_filialDaVez !== antes) definirFilial(antes);
+  }
+  if (erro) throw erro;
 }
 
 /* ------------------------------------------------------------------ */
@@ -309,7 +343,7 @@ function bufTamanhoProps_(semPk) {
 }
 
 function bufGravarProps_(st, texto) {
-  const pk = bufChaveProp_(st.t);
+  const pk = bufPkDe_(st);
   const pedacos = bufFatiar_(texto, BUF_FATIA_PROP);
   const atual = bufProps_();
   const mapa = {};
@@ -320,7 +354,7 @@ function bufGravarProps_(st, texto) {
   if (String(atual[kn] || '') !== String(pedacos.length)) mapa[kn] = String(pedacos.length);
   const sujas = bufSujas_();
   const antes = sujas[pk];
-  sujas[pk] = { t: st.t, f: bufFilialDaChave_(st.t), v: st.v, n: bufQuantasSujas_(st), em: (antes && antes.em) || Date.now() };
+  sujas[pk] = { t: st.t, f: bufFDe_(st), v: st.v, n: bufQuantasSujas_(st), em: (antes && antes.em) || Date.now() };
   mapa.BFC_SUJAS = JSON.stringify(sujas);
   const loja = PropertiesService.getScriptProperties();
   loja.setProperties(mapa);                     // uma escrita: as fatias, a contagem e a fila juntas
@@ -547,6 +581,15 @@ function bufMudar_(tabela, fn) {
     if (!r || r.fora) return undefined;
     if (r.nada) return r.valor;
     novo.v = bufVersao_();
+    if (_travaAberta > 1) {
+      // dentro de outra trava: a copia de seguranca e o cache saem juntos no fim dela (bufGravarPendentes_)
+      _bufPendentes[st.k] = novo;
+      _bufGravando = true;
+      try { limparCache(tabela); } finally { _bufGravando = false; }
+      _bufMem[st.k] = novo;
+      if (r.log) registrarLog.apply(null, r.log);
+      return r.valor;
+    }
     let salvo;
     try { salvo = bufPersistir_(novo); }
     catch (e) { delete _bufMem[st.k]; throw e; }
@@ -563,7 +606,7 @@ function bufMudar_(tabela, fn) {
  * loja cheia: a tabela desce para a planilha agora (a gravacao continua valendo; so nao e instantanea).
  */
 function bufPersistir_(novo) {
-  const pk = bufChaveProp_(novo.t);
+  const pk = bufPkDe_(novo);
   const texto = bufSerializar_(novo, true);
   const bytes = bufBytes_(texto) + 64;
   let direto = '';
@@ -788,7 +831,8 @@ function bufVista_(st) {
  */
 function bufSincronizarEstado_(st) {
   const antes = bufVista_(st);
-  const pk = bufChaveProp_(st.t);
+  const pk = bufPkDe_(st);
+  delete _bufPendentes[st.k];   // a descida leva tudo o que estava pendente nesta trava
   const r = bufEscreverPlanilhaDireto_(st);
   const novo = bufEstadoDosValores_(st.t, st.k, r.valores);
   delete novo.excl;

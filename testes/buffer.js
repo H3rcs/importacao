@@ -223,6 +223,34 @@ function rodar() {
     afirmar(ctx(m2).listar('CARGA_EQUIPE').map((r) => r.PESSOA).join() === 'CA9', 'sem a correcao o teste pega a perda: ' + ctx(m2).listar('CARGA_EQUIPE').map((r) => r.PESSOA).join());
   });
 
+  caso('várias gravações numa trava só (o Salvar da alocação em lote): uma cópia de segurança por tabela no fim da trava; erro no meio não perde o que já foi gravado', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    acao(m, s, 'moverPessoaCarga', { pessoa: pessoa(0), destino: { dep: 'GRANDEZA', papel: 'SEPARADOR' } });
+    const sets = [];
+    const ida = m.ida.bind(m);
+    m.ida = (sv, d) => { if (sv === 'props' && /^set:.*BFC_/.test(d || '')) sets.push(d); return ida(sv, d); };
+    const ops = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ tipo: 'mover', pessoa: pessoa(i), destino: { dep: 'MIUDEZA', papel: 'SEPARADOR' }, de: null }))
+      .concat([{ tipo: 'falta', pessoa: pessoa(20), falta: true, de: false }]);
+    const r = acao(m, s, 'edicaoEquipeCarga', { ops });
+    m.ida = ida;
+    afirmar(r.feitas === 9 && r.equipe.length === 9, 'feitas ' + r.feitas);
+    afirmar(sets.length === 2, 'uma escrita por tabela (EQUIPE e PRESENCA): ' + sets.length + ' ' + sets.map((x) => x.slice(0, 60)).join(' | '));
+    afirmar(fila(m).CARGA_EQUIPE.n === 9 && fila(m).CARGA_PRESENCA.n === 1, 'fila ' + m.props.script.BFC_SUJAS);
+    m.cache.clear();
+    afirmar(ctx(m).listar('CARGA_EQUIPE').length === 9, 'a copia de seguranca tem tudo');
+    // erro no meio da trava: o que foi gravado antes vale (como na planilha), e o erro chega a quem chamou
+    const c = ctx(m);
+    const e = erroDe(() => c.comTrava(() => { c.inserir('CARGA_CADASTRO', { TIPO: 'DESTINO', VALOR: 'ANTES DO ERRO' }, 'x'); throw new Error('quebrou no meio'); }));
+    afirmar(/quebrou no meio/.test(e) && fila(m).CARGA_CADASTRO && ctx(m).listar('CARGA_CADASTRO').some((x) => x.VALOR === 'ANTES DO ERRO'), 'gravado antes do erro: ' + e);
+    // a copia de seguranca falhou no fim da trava: vai direto para a planilha; se a planilha tambem falhar, a tela recebe o erro
+    m.falhar.props = (x) => /^set:.*BFC_D_/.test(x);
+    m.falhar.planilha = (x) => /^setValues:CARGA_PESSOAS$/.test(x);
+    const c2 = ctx(m);
+    const e2 = erroDe(() => c2.comTrava(() => { c2.inserir('CARGA_PESSOAS', { PESSOA: 'C1', NOME: 'X', SUBTURNO: 'A1' }, 'x'); }));
+    m.falhar.props = null; m.falhar.planilha = null;
+    afirmar(/falha simulada/.test(e2) && !fila(m).CARGA_PESSOAS && ctx(m).listar('CARGA_PESSOAS').length === 0, 'nada confirmado, nada fica: ' + e2);
+  });
+
   caso('cache apagado (ou execução morta antes de gravar o cache) com a tabela na fila: a tabela volta da planilha + cópia de segurança, nunca só da planilha velha', () => {
     const m = mundo(); const s = entrar(m, GERENTE, '5555');
     acao(m, s, 'moverPessoaCarga', { pessoa: pessoa(1), destino: { dep: 'GRANDEZA', papel: 'SEPARADOR' } });

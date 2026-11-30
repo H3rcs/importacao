@@ -125,7 +125,11 @@ const bloqueadas = [
   ['acaoCarregamentoLoteCarga', FALSO, { linhas: [{ carga: '762480', box: 1 }] }],
   ['acaoCadastroCarga', FALSO, { op: 'salvar', tipo: 'DESTINO', valor: 'x' }],
   ['cgAutoTurno_'], ['cgEntradaAuto_', 'A', '2026-11-25', []], ['cgSaidaAuto_', 'A', '2026-11-25'], ['migrarCheckoutsPorDeposito_'],
-  ['cgMesclarSequencia_', [], '2026-11-25T08:00:00', 'x'], ['cgFaltas_', [], '2026-11-25T08:00:00', true]
+  ['cgMesclarSequencia_', [], '2026-11-25T08:00:00', 'x'], ['cgFaltas_', [], '2026-11-25T08:00:00', true],
+  // 28/11: o Agente Sincronizador (BufferCarga.gs) — a descida da fila e as pecas internas do buffer
+  ['acaoSincronizarBufferCarga', FALSO], ['sincronizarBufferCarga_', { forcar: true }], ['bufListar_', 'CARGA_EQUIPE'],
+  ['bufInserir_', 'CARGA_EQUIPE', { PESSOA: 'C1' }, 'x'], ['bufStatusCarga_'], ['bufResumoCurto_'], ['bufDuranteMigracao_', null],
+  ['listar', 'CARGA_EQUIPE'], ['inserir', 'CARGA_EQUIPE', { PESSOA: 'C1', NOME: 'x' }, 'x'], ['excluir', 'CARGA_CARREGAMENTO', 'x', 'x']
 ];
 const emailsAntesDosAtaques = m.emails.length;
 bloqueadas.forEach(([fn, ...a]) => {

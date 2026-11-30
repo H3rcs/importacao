@@ -175,7 +175,9 @@ class Mundo {
     this.chamadas[servico] = (this.chamadas[servico] || 0) + 1;
     const f = this.falhar && this.falhar[servico];
     if (f && f(detalhe)) throw erroGAS('[emulador] falha simulada em ' + servico + (detalhe ? ' (' + detalhe + ')' : ''));
-    const ms = this.latencia && this.latencia[servico];
+    // latencia: { planilha: 150, 'planilha:openById': 500, 'planilha:flush': 300, cache: 15, props: 40, 'props:set': 60 }
+    const l = this.latencia, d = String(detalhe || '').split(':')[0];
+    const ms = l && (l[servico + ':' + d] !== undefined ? l[servico + ':' + d] : l[servico]);
     if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   }
   novoId(prefixo) { return (prefixo || 'id') + '_' + (++this.seq).toString(36) + crypto.randomBytes(12).toString('hex'); }  // tamanho de ID do Drive (>= 20)
@@ -294,7 +296,7 @@ function fazerIntervalo(aba, l, c, nl, nc) {
     getDisplayValues() { return self.getValues().map((r) => r.map(textoExibido)); },
     getValue() { return self.getValues()[0][0]; },
     getDisplayValue() { return textoExibido(self.getValue()); },
-    setValues(vals) { m.chamadasPlanilha++; m.ida('planilha'); conferir(vals); for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, vals[i][j]); return self; },
+    setValues(vals) { m.chamadasPlanilha++; m.ida('planilha', 'setValues:' + aba.nome); conferir(vals); for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, vals[i][j]); return self; },
     setValue(v) { m.chamadasPlanilha++; m.ida('planilha'); for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, v); return self; },
     setNumberFormat(f) { for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.formatos.set((l - 1 + i) + ',' + (c - 1 + j), f); if (nl >= aba.maxL - l + 1) for (let j = 0; j < nc; j++) aba.formatoColuna.set(c - 1 + j, f); return self; },
     setNumberFormats(fs) { for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.formatos.set((l - 1 + i) + ',' + (c - 1 + j), fs[i][j]); return self; },

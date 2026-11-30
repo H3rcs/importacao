@@ -2015,6 +2015,9 @@ function acaoCarregamentoCarga(usuario, params) {
   if (['salvar', 'box', 'chegou', 'carregando', 'carregada', 'situacao', 'reabrir', 'excluir'].indexOf(op) === -1) throw new Error('Operação desconhecida no carregamento.');
   const quem = usuario.email, nomeQuem = cgTexto_(usuario.nome || quem, 60);
   let recado = '', idFinal = String(p.id || '');
+  // 28/11: as cargas do PDF (CARGA_SNAPSHOTS, fora do buffer) sao lidas ANTES da trava, da copia do cache: dentro
+  // dela a leitura ia a planilha (5 idas ao Google) so para achar o numero completo da carga.
+  const cargasPdf = op === 'salvar' ? cgCargasDoUltimo_() : null;
   comTrava(function () {
     const agora = cgAgoraIso_();
     const todos = cgCarregamentos_();
@@ -2032,7 +2035,7 @@ function acaoCarregamentoCarga(usuario, params) {
       atualizar('CARGA_CARREGAMENTO', atual.id, campos, quem);
     };
     if (op === 'salvar') {
-      const r = cgAplicarLinha_(atual, p, { todos: todos, cargas: cgCargasDoUltimo_(), conferirBox: conferirBox, agora: agora, quem: quem, nomeQuem: nomeQuem }, false);
+      const r = cgAplicarLinha_(atual, p, { todos: todos, cargas: cargasPdf, conferirBox: conferirBox, agora: agora, quem: quem, nomeQuem: nomeQuem }, false);
       idFinal = r.id; recado = r.recado;
       return;
     }
@@ -2189,8 +2192,9 @@ function acaoCarregamentoLoteCarga(usuario, params) {
   if (linhas.length > 300) throw new Error('No máximo 300 linhas de uma vez.');
   const quem = usuario.email, nomeQuem = cgTexto_(usuario.nome || quem, 60);
   const resultados = [];
+  const cargas = cgCargasDoUltimo_();      // 28/11: fora da trava (do cache), como no carregamentoCarga
   comTrava(function () {
-    const agora = cgAgoraIso_(), todos = cgCarregamentos_(), cargas = cgCargasDoUltimo_();
+    const agora = cgAgoraIso_(), todos = cgCarregamentos_();
     const nBoxes = cgNBoxes_(), gravados = cgBoxesGravados_();
     const conferirBox = function (b) {
       if (!b) return 0;

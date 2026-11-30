@@ -112,6 +112,7 @@ function rodar() {
   caso('gravar: vai para o cache e a cópia de segurança (só a linha mexida), a planilha não é aberta; a tela e o ao vivo já mostram; a descida grava e limpa a fila', () => {
     const m = mundo(); const s = entrar(m, GERENTE, '5555');
     acao(m, s, 'moverPessoaCarga', { pessoa: pessoa(0), destino: { dep: 'GRANDEZA', papel: 'SEPARADOR' } });   // aquece (PARAMETROS, sessao)
+    acao(m, s, 'moverPessoaCarga', { pessoa: pessoa(0), destino: { dep: 'PESAVEIS', papel: 'SEPARADOR' } });  // (um ajuste de uma vez gravado no 1o clique esfria a copia dele)
     descer(m);
     const p0 = m.chamadas.planilha;
     const r = acao(m, s, 'moverPessoaCarga', { pessoa: pessoa(1), destino: { dep: 'NOBRE', papel: 'CONFERENTE' } });

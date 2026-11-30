@@ -1,6 +1,6 @@
 # GSL 4.2.2 — o que mudou e como publicar
 
-O código-fonte está na pasta `GSL/`. O `GSL-v4.2.2.zip` tem o projeto inteiro até o pedido de 13/10. Os arquivos que mudaram em 14/10 estão listados no pedido de 14/10 e foram enviados à parte, no `GSL-ferias-14-10-v2.zip` (a aba Férias refeita; substitui o `GSL-ferias-14-10.zip`). Os de 19/10 estão no pedido de 19/10 e no `GSL-19-10.zip`; os de 20/10, no pedido de 20/10 e no `GSL-20-10.zip`; os de 21/10, no pedido de 21/10 e no `GSL-21-10.zip`. **A entrega de 26/11 (GSL 4.3) traz o projeto inteiro no `GSL-4.3-26-11.zip`** — veja a seção dela, logo abaixo. **A entrega de 27/11** (desempenho, login, leitor de PDF, envio da situação de carga) vai por cima dela: a seção dela, logo abaixo, lista os arquivos para colar. A `4.2.2` parte da `4.2.1` que você enviou. Ela corrige o que impedia o sistema de abrir e tudo o que duas rodadas de revisão completa encontraram:
+O código-fonte está na pasta `GSL/`. O `GSL-v4.2.2.zip` tem o projeto inteiro até o pedido de 13/10. Os arquivos que mudaram em 14/10 estão listados no pedido de 14/10 e foram enviados à parte, no `GSL-ferias-14-10-v2.zip` (a aba Férias refeita; substitui o `GSL-ferias-14-10.zip`). Os de 19/10 estão no pedido de 19/10 e no `GSL-19-10.zip`; os de 20/10, no pedido de 20/10 e no `GSL-20-10.zip`; os de 21/10, no pedido de 21/10 e no `GSL-21-10.zip`. **A entrega de 26/11 (GSL 4.3) traz o projeto inteiro no `GSL-4.3-26-11.zip`** — veja a seção dela, logo abaixo. **A entrega de 27/11** (desempenho, login, leitor de PDF, envio da situação de carga) vai por cima dela, e **a de 28/11** (Agente Sincronizador da Situação de Carga) vai por cima da de 27/11: as seções delas, logo abaixo, listam os arquivos para colar. A `4.2.2` parte da `4.2.1` que você enviou. Ela corrige o que impedia o sistema de abrir e tudo o que duas rodadas de revisão completa encontraram:
 - 1ª rodada: 57 achados; 55 confirmados e corrigidos.
 - 2ª rodada (sobre as próprias correções e sobre os painéis): 39 achados; 37 confirmados e corrigidos.
 
@@ -35,6 +35,53 @@ Havia ainda outras quatro coisas que prendiam a pessoa na entrada, principalment
   - **Exportar Excel** gera um `.xlsx` com duas abas: Leituras e Resumo por nobreak.
   - **Exportar PDF** abre o relatório pronto (A4 deitado) e a janela de impressão. Escolha "Salvar como PDF". O relatório exporta o que está filtrado na tela. Se nada abrir, libere pop-ups para o site.
 - **Trocar PIN:** botão **Trocar PIN**, abaixo do seu nome no menu lateral. Pede o PIN atual e o novo duas vezes. Quem esqueceu o PIN pede ao administrador: **Pessoas e acessos › Zerar PIN**.
+
+## Entrega de 28/11 (Agente Sincronizador da Situação de Carga)
+
+Esta entrega vai **por cima da de 27/11**. O banco não muda (continua na 8.16) e nenhum dado é mexido ou apagado.
+
+### O que você vai notar
+- **A Situação de Carga grava na hora.** Antes, cada clique (mover uma pessoa, salvar a alocação, registrar uma carga, chegou, box, paleteira…) abria a planilha do banco, escrevia, esperava o Google confirmar e só então respondia. Agora o servidor guarda a alteração na memória dele (o cache do Apps Script) e numa **cópia de segurança** (as propriedades do script) e responde em seguida. A planilha recebe tudo **de uma vez, a cada 5 minutos**. No teste com o modelo de tempo do Google, o servidor passou de **~3 s para ~0,4 s** por clique (salvar 5 pessoas em lote: de ~8 s para ~0,9 s). Os números de verdade aparecem no painel **Desempenho** (a coluna **Servidor** agora inclui as gravações).
+- **Selo no cabeçalho da Situação de Carga:** **"Planilha em dia"** (verde) ou **"N alterações na fila · Sincronizar"** (amarelo). As alterações da fila **já estão salvas** e já aparecem para todo mundo; o selo só diz que a planilha do banco ainda não as recebeu. Quem edita a Situação de Carga pode clicar em **Sincronizar** para gravar na planilha na hora.
+- **Ao vivo mais rápido:** as outras telas e a TV do CD veem a alteração em até **6 s** (antes, 12 s).
+- **Funciona de madrugada também:** a descida para a planilha roda a qualquer hora (o turno da noite grava normalmente), no mesmo gatilho do aquecimento (de 5 em 5 minutos). Ele precisa estar ligado (**Ligar rotinas automáticas**, como antes).
+
+### Quais tabelas
+Só as 10 tabelas leves da Situação de Carga: `CARGA_EQUIPE`, `CARGA_EQUIPAMENTOS`, `CARGA_SEQUENCIA`, `CARGA_PRESENCA`, `CARGA_PASSAGEM`, `CARGA_BOXES`, `CARGA_CARREGAMENTO`, `CARGA_PESSOAS`, `CARGA_ALOCACOES` e `CARGA_CADASTRO`. Os envios do PDF (`CARGA_SNAPSHOTS`) e todos os outros módulos continuam gravando direto na planilha, como sempre.
+
+### Não mexa à mão nestas 10 abas (entre uma descida e outra)
+O GSL é o dono dessas 10 abas. Na descida, ele escreve **só as células que o GSL mudou** desde a última descida (e as linhas novas no fim); o resto da aba fica como está. Por isso:
+- Uma célula que **você** mudou à mão e que **o GSL também mudou** no mesmo intervalo **volta ao valor do GSL**.
+- O que você digitar à mão só aparece nas telas depois da próxima descida ou do botão **Atualizar dados**.
+
+Se precisar corrigir algo à mão: clique em **Sincronizar** (o selo fica **"Planilha em dia"**), faça a correção na planilha e clique em **Atualizar dados** (barra lateral). As linhas excluídas continuam na planilha (exclusão lógica, `EXCLUIDO = SIM`), como antes.
+
+### Segurança dos dados
+- Uma gravação só é confirmada na tela depois que a **cópia de segurança** foi gravada. Se o cache do Google se perder (ou a execução cair antes da descida), a tabela é remontada da planilha **mais** a cópia de segurança — nunca só da planilha antiga.
+- Se a fila crescer demais (mais de 180 KB numa tabela ou 320 KB no total; a loja de propriedades do Google aceita 500 KB) ou as propriedades falharem, aquela gravação vai **direto para a planilha** na hora (só fica mais lenta, como era antes).
+- Na atualização do banco (versão nova do esquema), no **Atualizar dados** e na instalação, a fila desce para a planilha antes; durante a atualização do banco tudo grava direto na planilha.
+
+### Como desligar (chave de emergência)
+No Apps Script: **Configurações do projeto (engrenagem) › Propriedades do script › Adicionar propriedade**: `BUFFER_CARGA_ATIVO` = `NAO`. Vale na próxima chamada: o que estiver na fila desce para a planilha **antes**, e daí em diante tudo grava direto na planilha, como antes desta entrega (o selo fica "Planilha em dia"). Para religar, apague a propriedade (ou ponha `SIM`). Não precisa publicar versão nova para ligar ou desligar.
+
+### Arquivos para colar no Apps Script
+Abra o projeto do GSL no Apps Script e, da pasta `GSL/`:
+
+**Substituir** (abra o arquivo no Apps Script, apague todo o conteúdo e cole o novo):
+- `App.html`
+- `Banco.gs`
+- `Carga.gs`
+- `Carga.html`
+- `CargaEstilo.html`
+- `Codigo.gs`
+- `Instalacao.gs`
+
+**Criar novo** (no Apps Script: **+ › Script**, digite o nome exatamente assim, sem a extensão, e cole o conteúdo):
+- `BufferCarga` (Script) — conteúdo de `BufferCarga.gs`
+
+Depois: **Implantar › Gerenciar implantações › editar (lápis) › Versão: Nova versão › Implantar**, mantendo **"Executar como: Eu"** e **"Quem pode acessar: Qualquer pessoa em Bartofil"**. O endereço `/exec` continua o mesmo.
+
+Se aparecer a faixa **"Atualização incompleta do GSL"**, ela diz qual arquivo ficou para trás (os desta entrega têm o carimbo `2026.11.28`; `Emails.gs`, `Desempenho.gs`, `Estilo.html`, `Index.html` e os leitores de PDF continuam com `2026.11.27`; os outros, com `2026.11.26`).
 
 ## Entrega de 27/11 (desempenho, login, leitor de PDF, envio da situação de carga)
 
@@ -800,6 +847,7 @@ node testes/atividades.js             # calendário, Central, avisos, rotinas qu
 node testes/paineis.js                # Nobreaks, Limpeza, Estoque, Filiais, Configuração, PIN, Jovem Aprendiz, bolinha, Quadro do CD, Férias, fotos HEIC, marcar pessoa, ações só para os citados, situações e parecer do Plano de Ação (105 casos)
 node testes/perfis.js                 # as 3 faixas menu por menu e ação por ação, ajustes por pessoa, migração do banco antigo (15 casos)
 node testes/api.js                    # a API da versão local (GSL-Local) e a montagem da pasta (10 casos)
+node testes/buffer.js                 # Agente Sincronizador: planilha idêntica à das gravações diretas, trava, recuperação, cotas, desligar, medida antes/depois (15 casos)
 node testes/carga.js                  # Situação de Carga: leitor do PDF real, contas por depósito, equilíbrio, equipe, paleteiras e check-outs, turnos e faltas, sequência, histórico, boxes, passagem, migração (30 casos)
 node testes/desempenho.js             # sessão que sobrevive ao cache, gravar pela página, cópias no cache, colagem pela metade (23 casos)
 node testes/e2e.js                    # todas as telas num Chromium de verdade, inclusive a versão local, o Plano de Ação novo e a Situação de Carga (117 cenários)

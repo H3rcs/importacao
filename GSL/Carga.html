@@ -671,7 +671,7 @@ function pintarCarga(r) {
   CG.g = CG.dados.g || '';
   if (CG.hist) cgAplicarHistorico();
   const abas = cgAbas().map((a) => a[0]);
-  if (abas.indexOf(CG.aba) === -1) CG.aba = 'cargas';
+  if (abas.indexOf(CG.aba) === -1) { if (CG_GRUPO.indexOf(CG.aba) !== -1) { CG.supDestaque = CG.aba; CG.aba = CG.hist ? 'todos' : 'supervisao'; } else CG.aba = 'cargas'; }
   document.documentElement.classList.add('cg-ativo');
   cgVigiarSaida();
   cgLigarRelogio();
@@ -722,8 +722,13 @@ function cgDesenhar() {
   cgAtualizarPainelDoca();
 }
 function cgIrAba(id) {
+  const doGrupo = CG_GRUPO.indexOf(id) !== -1;
+  CG.supDestaque = doGrupo ? id : '';
+  if (doGrupo) id = CG.hist ? 'todos' : 'supervisao';
   CG.aba = id; gravarLocal('gsl_carga_aba', id); cgDesenhar();
   const a = document.querySelector('.cg-aba.ativa'); if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const col = doGrupo ? document.querySelector('.cg-sup-col[data-dep="' + CG.supDestaque + '"], .cg-todos-col[data-dep="' + CG.supDestaque + '"]') : null;
+  if (col && col.scrollIntoView) col.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function cgCorpoHtml() {
   if (CG.aba === 'equipe') return cgEquipeHtml();
@@ -1069,7 +1074,7 @@ function cgColunaSupHtml(id) {
   const dep = cgDepInfo(id);
   const eqb = CG.dados.indicadores && CG.dados.indicadores.equilibrio && CG.dados.indicadores.equilibrio.supervisao;
   const marca = eqb && eqb.atrasado === id ? '<span class="cg-eq-tag atras">mais atrasado</span>' : (eqb && eqb.adiantado === id && eqb.status !== 'equilibrado' ? '<span class="cg-eq-tag frente">mais adiantado</span>' : '');
-  return `<section class="cg-cartao cg-sup-col${eqb && eqb.atrasado === id && eqb.status !== 'equilibrado' ? ' atras' : ''}" data-dep="${esc(id)}">
+  return `<section class="cg-cartao cg-sup-col${eqb && eqb.atrasado === id && eqb.status !== 'equilibrado' ? ' atras' : ''}${CG.supDestaque === id ? ' destaque' : ''}" data-dep="${esc(id)}">
     <header class="cg-sup-cab"><h3>${esc(dep.nome)}</h3>${r ? `<span class="cg-status st-${i.status.k}">${esc(i.status.t)}</span>` : ''}</header>
     ${marca}
     ${r ? `<div class="cg-sup-pct"><b class="cg-num">${cgPct(i.pctPond)}</b><span>concluído</span></div>
@@ -1670,12 +1675,12 @@ function cgModoTv() {
   CG.tv = !CG.tv;
   document.documentElement.classList.toggle('cg-tv', CG.tv);
   CG.tvGiro = CG.tv ? Date.now() : 0;
-  if (CG.tv) avisar('Modo TV: a tela passa pelas cargas, o painel, todos os depósitos, a sequência, os boxes e cada depósito a cada 25 s. Esc sai.');
+  if (CG.tv) avisar('Modo TV: a tela passa pelas cargas, o painel, todos os depósitos, a sequência, os boxes, a supervisão, a Miudeza e o Nobre a cada 25 s. Esc sai.');
   cgDesenhar();
 }
 function cgGirarTv() {
   const s = CG.dados.snapshot;
-  const ordem = ['cargas', 'geral', 'todos', 'sequencia', 'boxes', 'supervisao'].concat(((s && s.depositos) || []).filter((d) => { const r = s.resumo.dep[d.id]; return r && r.cargas; }).map((d) => d.id));
+  const ordem = ['cargas', 'geral', 'todos', 'sequencia', 'boxes', 'supervisao'].concat(((s && s.depositos) || []).filter((d) => { const r = s.resumo.dep[d.id]; return r && r.cargas && CG_GRUPO.indexOf(d.id) === -1; }).map((d) => d.id));
   CG.aba = ordem[(ordem.indexOf(CG.aba) + 1) % ordem.length];
   CG.tvGiro = Date.now();
   cgDesenhar();
@@ -1940,8 +1945,13 @@ function cgSalvarLeitura() {
  */
 
 /* ---------------- ABAS ---------------- */
+/*
+ * 30/11 (gerente: "abas demais"): Grandeza, Blocado, Pesaveis e Nobre Grandeza nao tem aba propria — a Supervisao
+ * G · NG · P · B mostra os quatro. Ficam as abas da Miudeza e do Nobre. Quem pedir uma das quatro (cartao do
+ * Painel, aba guardada, modo TV) vai para a Supervisao com o deposito em destaque (no historico: Todos os depositos).
+ */
 function cgAbas() {
-  const d = CG.dados || {}, deps = (d.depositos || []).map((x) => [x.id, x.nome]);
+  const d = CG.dados || {}, deps = (d.depositos || []).filter((x) => CG_GRUPO.indexOf(x.id) === -1).map((x) => [x.id, x.nome]);
   if (CG.hist) return [['cargas', 'Cargas'], ['geral', 'Painel do CD'], ['todos', 'Todos os depósitos']].concat(deps).concat([['historico', 'Histórico']]);
   return [['cargas', 'Cargas'], ['sequencia', 'Sequência'], ['geral', 'Painel do CD'], ['todos', 'Todos os depósitos'], ['supervisao', 'Supervisão G · NG · P · B']]
     .concat(deps).concat([['boxes', 'Boxes e pátio'], ['equipe', 'Equipe'], ['turnos', 'Turnos'], ['historico', 'Histórico']]);

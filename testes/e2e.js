@@ -5333,7 +5333,12 @@ async function rodar() {
     await f.waitForFunction(() => CG.dados && CG.dados.patio && CG.dados.patio.contagem.carregadasHoje === 1, null, { timeout: 15000 });
     // as abas novas
     const abas = await f.evaluate(() => Array.from(document.querySelectorAll('.cg-aba')).map((b) => b.dataset.aba).join());
-    afirmar(abas === 'cargas,sequencia,geral,todos,supervisao,GRANDEZA,MIUDEZA,BLOCADO,PESAVEIS,NOBRE,NOBRE_GRANDEZA,boxes,equipe,turnos,historico', 'abas: ' + abas);
+    afirmar(abas === 'cargas,sequencia,geral,todos,supervisao,MIUDEZA,NOBRE,boxes,equipe,turnos,historico', 'abas (30/11: sem as quatro da supervisao): ' + abas);
+    // quem pede uma das quatro (o cartao do Painel, a aba guardada) vai para a Supervisao com o deposito em destaque
+    const grupo = await f.evaluate(() => { cgIrAba('geral'); const c = document.querySelector('.cg-dep-cartao[onclick*="BLOCADO"]'); if (c) c.click(); return { aba: CG.aba, destaque: (document.querySelector('.cg-sup-col.destaque') || { dataset: {} }).dataset.dep, guardada: lerLocal('gsl_carga_aba') }; });
+    afirmar(grupo.aba === 'supervisao' && grupo.destaque === 'BLOCADO' && grupo.guardada === 'supervisao', 'Blocado -> supervisao: ' + JSON.stringify(grupo));
+    const giro = await f.evaluate(() => { const vistos = {}; CG.tv = true; for (let i = 0; i < 12; i++) { cgGirarTv(); vistos[CG.aba] = 1; } CG.tv = false; cgIrAba('cargas'); return Object.keys(vistos).sort().join(); });
+    afirmar(!/GRANDEZA|BLOCADO|PESAVEIS/.test(giro) && /MIUDEZA/.test(giro) && /supervisao/.test(giro), 'modo TV: ' + giro);
     // SEQUENCIA: a fila reorganizada, conferida pela situacao
     await f.click('.cg-aba[data-aba="sequencia"]');
     let ordem = await f.evaluate(() => Array.from(document.querySelectorAll('.cg-seq-item')).map((x) => x.dataset.n));

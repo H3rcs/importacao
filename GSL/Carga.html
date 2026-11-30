@@ -3712,7 +3712,7 @@ function cgCamHtml(tipo, cls) {
   const t = cgTipoVeiculoCli(tipo);
   return `<span class="cg-cam ${cls || ''}" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" role="img" aria-label="${esc(CG_VEIC[t].nome)}">${cgCamSvg(t)}${t === 'OUTRO' ? '<i class="cg-cam-q" aria-hidden="true">?</i>' : ''}</span>`;
 }
-/* O mesmo veiculo deitado (cabine a esquerda, traseira a direita): a altura h em px; o comprimento segue o tipo. */
+/* O mesmo veiculo deitado (cabine a direita, traseira a esquerda: a marca do teto fica legivel): a altura h em px; o comprimento segue o tipo. */
 function cgCamHorizHtml(tipo, h, cls) {
   const t = cgTipoVeiculoCli(tipo);
   return `<span class="cg-cam-h" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" style="--h:${h}px">${cgCamHtml(t, cls)}</span>`;

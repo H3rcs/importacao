@@ -36,9 +36,17 @@ Havia ainda outras quatro coisas que prendiam a pessoa na entrada, principalment
   - **Exportar PDF** abre o relatório pronto (A4 deitado) e a janela de impressão. Escolha "Salvar como PDF". O relatório exporta o que está filtrado na tela. Se nada abrir, libere pop-ups para o site.
 - **Trocar PIN:** botão **Trocar PIN**, abaixo do seu nome no menu lateral. Pede o PIN atual e o novo duas vezes. Quem esqueceu o PIN pede ao administrador: **Pessoas e acessos › Zerar PIN**.
 
-## Entrega de 28/11 (Agente Sincronizador da Situação de Carga)
+## Entrega de 28/11 (Agente Sincronizador, tela de BOX nova, Miudeza, abas e FlowRack)
 
-Esta entrega vai **por cima da de 27/11**. O banco não muda (continua na 8.16) e nenhum dado é mexido ou apagado.
+Esta entrega vai **por cima da de 27/11** e traz **todos os arquivos** do GSL (cole tudo por cima; veja a lista de arquivos novos no fim desta seção). O banco não muda de versão (continua na 8.16) e nenhum dado é apagado.
+
+### Tela de BOX nova (Situação de Carga › Boxes)
+- **Situação dos BOXs** com as docas de verdade, vistas de cima, na mesma ordem e cores da planilha (26 até 1, número no amarelo, Livre verde, Ocupado vermelho; boxes 1–2 da Loja Feira de Santana e 3 da Loja Vitória da Conquista): pátio com as vagas pintadas, os **caminhões da Bartofil vistos de cima, de ré** (Carreta, Truck, Toco, 3/4, VUC e Fiorino, imagens geradas com o Gemini, com a marca no teto), a parede com as portas e a luz da doca, e as cargas de cada box em cartõezinhos com separação, conferência e o gargalo.
+- Tocar no box abre um **painel lateral grande** com as ações (Chegou, Carregando, Carregada, Editar, Registrar carga neste box, Bloquear/Liberar).
+- **Registrar carga** é um formulário grande, sem rolagem lateral: andamento da carga enquanto digita, motorista do cadastro preenchendo a placa, sugestões de destino, boxes livres primeiro e o tipo de veículo escolhido pela figura.
+- **Tela da Miudeza corrigida** (os carrinhos eram desenhados com um valor errado e a aba parava). Se uma aba der erro, a mensagem aparece nela mesma e as outras continuam.
+- **Menos abas:** saíram Grandeza, Blocado, Pesáveis e Nobre Grandeza (estão juntas na Supervisão G·NG·P·B).
+- **FlowRack com 4 andares (1º a 4º)**; quem já estava alocado foi remanejado sozinho (o térreo virou o 1º).
 
 ### O que você vai notar
 - **A Situação de Carga grava na hora.** Antes, cada clique (mover uma pessoa, salvar a alocação, registrar uma carga, chegou, box, paleteira…) abria a planilha do banco, escrevia, esperava o Google confirmar e só então respondia. Agora o servidor guarda a alteração na memória dele (o cache do Apps Script) e numa **cópia de segurança** (as propriedades do script) e responde em seguida. A planilha recebe tudo **de uma vez, a cada 5 minutos**. No teste com o modelo de tempo do Google, o servidor passou de **~3 s para ~0,4 s** por clique (salvar 5 pessoas em lote: de ~8 s para ~0,9 s). Os números de verdade aparecem no painel **Desempenho** (a coluna **Servidor** agora inclui as gravações).
@@ -68,17 +76,12 @@ No Apps Script: **Configurações do projeto (engrenagem) › Propriedades do sc
 ### Arquivos para colar no Apps Script
 Abra o projeto do GSL no Apps Script e, da pasta `GSL/`:
 
-**Substituir** (abra o arquivo no Apps Script, apague todo o conteúdo e cole o novo):
-- `App.html`
-- `Banco.gs`
-- `Carga.gs`
-- `Carga.html`
-- `CargaEstilo.html`
-- `Codigo.gs`
-- `Instalacao.gs`
+**Substituir todos** os arquivos que já existem no projeto pelos da pasta `GSL/` (abra cada um no Apps Script, apague o conteúdo e cole o novo).
 
-**Criar novo** (no Apps Script: **+ › Script**, digite o nome exatamente assim, sem a extensão, e cole o conteúdo):
-- `BufferCarga` (Script) — conteúdo de `BufferCarga.gs`
+**Criar** os que ainda não existem (no Apps Script: **+ › Script** para `.gs` e **+ › HTML** para `.html`, com o nome exatamente igual, sem a extensão). Se você publicou a entrega de 27/11, os novos agora são:
+- `BufferCarga` (Script)
+- `CargaVeiculos` (HTML) — as imagens dos caminhões
+Se ainda não publicou a de 27/11, crie também `Desempenho` (Script), `LeitorPdf` (HTML) e `LeitorPdfTrabalhador` (HTML).
 
 Depois: **Implantar › Gerenciar implantações › editar (lápis) › Versão: Nova versão › Implantar**, mantendo **"Executar como: Eu"** e **"Quem pode acessar: Qualquer pessoa em Bartofil"**. O endereço `/exec` continua o mesmo.
 

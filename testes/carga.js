@@ -321,9 +321,9 @@ async function rodar() {
     afirmar(ctx(m).listar('CARGA_EQUIPAMENTOS').length === 65, 'gravados na planilha');
     afirmar(d.turnos.map((t) => t.texto).join(' ') === '06:50–16:14 16:04–01:01 23:00–07:00' && d.turnoAgora.ativos.join() === 'B', 'turnos ' + JSON.stringify(d.turnoAgora));
     afirmar(d.sequencia && !d.sequencia.usada && !d.sequencia.itens.length && d.patio && d.patio.n === 26 && d.patio.contagem.livres === 26, 'fase 2 vazia');
-    afirmar(d.flowrack.ruas.join() === '6,6,6,6,6' && Array.isArray(d.faltas) && Array.isArray(d.envios), 'flowrack/faltas');
+    afirmar(d.flowrack.ruas.join() === '6,6,6,6' && Array.isArray(d.faltas) && Array.isArray(d.envios), 'flowrack/faltas');
     ['CARGA_SEQUENCIA', 'CARGA_PRESENCA', 'CARGA_PASSAGEM'].forEach((t) => afirmar(Array.isArray(ctx(m).listar(t)), 'tabela ' + t));
-    afirmar(d.podeEditar && !d.snapshot && d.depositos.length === 6 && d.andares.length === 5, 'tela vazia');
+    afirmar(d.podeEditar && !d.snapshot && d.depositos.length === 6 && d.andares.join() === '1º andar,2º andar,3º andar,4º andar', 'tela vazia');
     const par = ctx(m).listar('PARAMETROS').map((p) => p.CHAVE);
     afirmar(['CARGA_EQUILIBRIO_PP', 'CARGA_ATENCAO_PP', 'CARGA_PESO_24H', 'CARGA_TURNO_A', 'CARGA_TURNO_B', 'CARGA_TURNO_C', 'CARGA_BOX_PERMANENCIA_MIN', 'CARGA_SITUACOES_BOX',
       'CARGA_BOXES', 'CARGA_FLOWRACK_RUAS', 'CARGA_SEQ_EM_CURSO'].every((k) => par.indexOf(k) !== -1), 'parametros');
@@ -539,6 +539,7 @@ async function rodar() {
     afirmar(r.equipe.length === 1 && r.equipe[0].dep === 'NOBRE' && r.equipe[0].andar === 3, 'nobre 3o andar ' + JSON.stringify(r.equipe));
     afirmar(/andar do flowrack/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: p[1], destino: { dep: 'NOBRE', papel: 'SEPARADOR' } }))), 'nobre sem andar');
     afirmar(/andar do flowrack/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: p[1], destino: { dep: 'NOBRE', papel: 'SEPARADOR', andar: 5 } }))), 'andar 5');
+    afirmar(/andar do flowrack \(1º ao 4º\)/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: p[1], destino: { dep: 'NOBRE', papel: 'SEPARADOR', andar: 0 } }))), 'sem terreo (andar 0)');
     afirmar(/Depósito desconhecido/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: p[1], destino: { dep: 'FRIOS', papel: 'SEPARADOR' } }))), 'deposito');
     afirmar(/separador ou conferente/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: p[1], destino: { dep: 'GRANDEZA', papel: 'CHEFE' } }))), 'papel');
     afirmar(/Pessoa inválida/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: { k: '<x>', nome: 'x' }, destino: null }))), 'chave');
@@ -1043,8 +1044,8 @@ async function rodar() {
     let r = acao(m, s, 'moverPessoaCarga', { pessoa: p[0], destino: { dep: 'NOBRE', papel: 'SEPARADOR', andar: 2, rua: 3 } });
     afirmar(r.equipe[0].andar === 2 && r.equipe[0].rua === 3, 'rua 3 ' + JSON.stringify(r.equipe[0]));
     afirmar(/tem 6 ruas/.test(erroDe(() => acao(m, s, 'moverPessoaCarga', { pessoa: p[1], destino: { dep: 'NOBRE', papel: 'SEPARADOR', andar: 2, rua: 7 } }))), 'rua 7');
-    acao(m, s, 'parametrosCarga', { ruas: '6,6,8,8,4' });
-    afirmar(tela(m, s).flowrack.ruas.join() === '6,6,8,8,4', 'parametro');
+    acao(m, s, 'parametrosCarga', { ruas: '6,8,8,4' });
+    afirmar(tela(m, s).flowrack.ruas.join() === '6,8,8,4', 'parametro (1º ao 4º)');
     const desde = r.equipe[0].desde;
     m.desvioRelogio += 60000;
     r = acao(m, s, 'moverPessoaCarga', { pessoa: p[0], destino: { dep: 'NOBRE', papel: 'SEPARADOR', andar: 2, rua: 8 } });
@@ -1052,8 +1053,11 @@ async function rodar() {
     r = acao(m, s, 'moverPessoaCarga', { pessoa: p[0], destino: { dep: 'NOBRE', papel: 'SEPARADOR', andar: 4 } });
     afirmar(r.equipe[0].rua === 0 && r.equipe[0].andar === 4, 'sem rua = o andar todo');
     afirmar(/Ruas do flowrack/.test(erroDe(() => acao(m, s, 'parametrosCarga', { ruas: '6,6' }))) && /Ruas do flowrack/.test(erroDe(() => acao(m, s, 'parametrosCarga', { ruas: '30' }))), 'ruas invalidas');
-    acao(m, s, 'parametrosCarga', { ruas: '7,7,7,7,7' });
+    acao(m, s, 'parametrosCarga', { ruas: '7,7,7,7' });
     afirmar(ctx(m).parametro('CARGA_FLOWRACK_RUAS', '') === '7', 'iguais viram um numero so');
+    // o texto antigo, de cinco (terreo ao 4o): o terreo vira o 1o ... e o 4o antigo junta no 4o (fica o maior)
+    acao(m, s, 'parametrosCarga', { ruas: '5,6,7,8,9' });
+    afirmar(ctx(m).parametro('CARGA_FLOWRACK_RUAS', '') === '5,6,7,9', 'cinco viram quatro: ' + ctx(m).parametro('CARGA_FLOWRACK_RUAS', ''));
   });
 
   console.log('\nFase 3 (8.16):');
@@ -1155,7 +1159,7 @@ async function rodar() {
     const mapeados = B.filter((p) => /^(SEP|CONF)/.test(p.funcao));
     afirmar(d.equipe.length === mapeados.length && d.equipe.every((x) => x.equipe === '2° TURNO'), 'o B inteiro alocado: ' + d.equipe.length + ' de ' + mapeados.length);
     const nob = d.equipe.filter((x) => x.dep === 'NOBRE' && x.papel === 'SEPARADOR');
-    afirmar(nob.length && nob.every((x) => x.andar >= 0) && Math.max.apply(null, [0, 1, 2, 3, 4].map((a) => nob.filter((x) => x.andar === a).length)) - Math.min.apply(null, [0, 1, 2, 3, 4].map((a) => nob.filter((x) => x.andar === a).length)) <= 1, 'Nobre: pelos andares');
+    afirmar(nob.length && nob.every((x) => x.andar >= 1 && x.andar <= 4) && Math.max.apply(null, [1, 2, 3, 4].map((a) => nob.filter((x) => x.andar === a).length)) - Math.min.apply(null, [1, 2, 3, 4].map((a) => nob.filter((x) => x.andar === a).length)) <= 1, 'Nobre: pelos andares 1 a 4');
     afirmar(d.equipe.find((x) => /GRANDEZA/.test(x.funcao) && /^SEP/.test(x.funcao)).dep === 'GRANDEZA', 'grandeza');
     const auto = d.automaticas.find((a) => a.tipo === 'ENTRADA' && a.turno === 'B');
     afirmar(auto && auto.qtd === mapeados.length && auto.dia === '2026-11-25', 'registro ' + JSON.stringify(d.automaticas));
@@ -1359,6 +1363,60 @@ async function rodar() {
     const c = ctx(m);
     afirmar(JSON.stringify(c.cgLerBoxesLoja_('1-2 = Feira de Santana; 3 = Vitória da Conquista', 26)) === JSON.stringify({ 1: 'Feira de Santana', 2: 'Feira de Santana', 3: 'Vitória da Conquista' }) &&
       c.cgLerBoxesLoja_('30 = X', 26) === null && c.cgTextoBoxesLoja_({ 1: 'A', 2: 'A', 5: 'A', 3: 'B' }) === '1-2, 5 = A; 3 = B', 'texto das lojas');
+  });
+
+  await caso('docas vistas de cima (28/11): a acao leitorPdf { qual: veiculos } entrega as imagens do CargaVeiculos.html (as mesmas da pasta), quem so ve tambem; sem o arquivo, ok: false', () => {
+    const m = mundo(); const s = entrar(m, CONSULTA, '7777');
+    const r = acao(m, s, 'leitorPdf', { qual: 'veiculos' });
+    const pasta = path.join(__dirname, '..', 'ferramentas', 'imagens', 'veiculos');
+    const nomes = fs.readdirSync(pasta).filter((n) => /\.webp$/.test(n)).map((n) => n.replace(/\.webp$/, '')).sort();
+    afirmar(r.ok && /^\d{4}\.\d{2}\.\d{2}$/.test(r.carimbo) && Object.keys(r.imgs).sort().join() === nomes.join() && nomes.indexOf('carreta') !== -1, 'imagens: ' + Object.keys(r.imgs || {}));
+    nomes.forEach((n) => {
+      const x = r.imgs[n], bytes = Buffer.from(x.b64.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+      afirmar(bytes.equals(fs.readFileSync(path.join(pasta, n + '.webp'))) && x.w === 200 && x.h > 300 && x.bytes === bytes.length, n + ': o mesmo arquivo');
+    });
+    afirmar(r.imgs.carreta.h > r.imgs.truck.h && r.imgs.truck.h > r.imgs.vuc.h, 'a carreta e a mais comprida, o VUC o mais curto');
+    // o arquivo esquecido no projeto: a tela fica com os desenhos dela
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gsl-veic-'));
+    try {
+      fs.readdirSync(PASTA).forEach((n) => fs.copyFileSync(path.join(PASTA, n), path.join(tmp, n)));
+      fs.unlinkSync(path.join(tmp, 'CargaVeiculos.html'));
+      const c2 = novaExecucao(new Mundo({ dono: DONO, agora: AGORA }), tmp, { contaGoogle: DONO }, OP);
+      const r2 = c2.cgVeiculosDoArquivo_();
+      afirmar(r2.ok === false && /CargaVeiculos\.html/.test(r2.erro), 'sem o arquivo: ' + JSON.stringify(r2));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    // a ferramenta confere o arquivo do projeto com a pasta
+    afirmar(require('../ferramentas/embutir-veiculos.js').montarArquivo() === fs.readFileSync(path.join(PASTA, 'CargaVeiculos.html'), 'utf8'), 'CargaVeiculos.html gerado da pasta (node ferramentas/embutir-veiculos.js)');
+  });
+
+  await caso('flowrack com 4 andares (30/11): a migração leva o ANDAR gravado de 0-4 para 1-4 (o 4º antigo junta no 4º), as ruas de cinco viram quatro, uma vez só (rodar de novo não mexe) e fica no LOG', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    ligarQuadro(m, s);
+    const p = tela(m, s).pessoas;           // a tela ja marcou a migracao (banco novo, nada para mudar)
+    const c = ctx(m);
+    afirmar(c.parametro('CARGA_FLOWRACK_ANDARES', '') === '4', 'banco novo: ja nasce com 4 andares');
+    // como estava ate 29/11: terreo (0) a 4o (4), ruas de cinco
+    c.cgSalvarParametro_('CARGA_FLOWRACK_ANDARES', '', 'teste');
+    c.cgSalvarParametro_('CARGA_FLOWRACK_RUAS', '5,6,7,8,9', 'teste');
+    const linha = (x, dep, papel, andar, rua) => ({ PESSOA: x.k, NOME: x.nome, FUNCAO: x.funcao, EQUIPE: x.equipe, DEPOSITO: dep, PAPEL: papel, ANDAR: andar, RUA: rua || '', DESDE: '2026-11-25T15:00:00' });
+    c.inserirVarios('CARGA_EQUIPE', [linha(p[0], 'NOBRE', 'SEPARADOR', '0', '2'), linha(p[1], 'NOBRE', 'SEPARADOR', '1'), linha(p[2], 'NOBRE', 'SEPARADOR', '2'),
+      linha(p[3], 'NOBRE', 'SEPARADOR', '3'), linha(p[4], 'NOBRE', 'SEPARADOR', '4'), linha(p[5], 'NOBRE', 'CONFERENTE', ''), linha(p[6], 'GRANDEZA', 'SEPARADOR', '')], 'teste');
+    let d = tela(m, s);
+    const andarDe = (x) => d.equipe.find((e) => e.k === x.k).andar;
+    afirmar([0, 1, 2, 3, 4].map((i) => andarDe(p[i])).join() === '1,2,3,4,4' && andarDe(p[5]) === -1 && andarDe(p[6]) === -1 && d.equipe.find((e) => e.k === p[0].k).rua === 2,
+      'migrados: ' + JSON.stringify(d.equipe.map((e) => [e.dep, e.andar, e.rua])));
+    afirmar(d.flowrack.ruas.join() === '5,6,7,9' && ctx(m).parametro('CARGA_FLOWRACK_RUAS', '') === '5,6,7,9' && ctx(m).parametro('CARGA_FLOWRACK_ANDARES', '') === '4', 'ruas: ' + d.flowrack.ruas);
+    afirmar(d.depositos.find((x) => x.id === 'NOBRE').andares === 4, 'o Nobre com 4 andares');
+    ctx(m).descarregarLog();
+    const log = ctx(m).listar('LOG').filter((l) => /andares 1-4/.test(JSON.stringify(l)));
+    afirmar(log.length === 1 && /5 separador/.test(JSON.stringify(log[0])) && /1 do 4º antigo/.test(JSON.stringify(log[0])), 'LOG: ' + JSON.stringify(log).slice(0, 300));
+    // de novo: nao mexe (nem numa execucao nova)
+    d = tela(m, s); acao(m, s, 'geracaoCarga', {});
+    d = tela(m, s);
+    ctx(m).descarregarLog();
+    afirmar([0, 1, 2, 3, 4].map((i) => andarDe(p[i])).join() === '1,2,3,4,4' && ctx(m).listar('LOG').filter((l) => /andares 1-4/.test(JSON.stringify(l))).length === 1, 'uma vez so');
+    // a contagem por andar (4 posicoes) e a alocacao no andar com menos gente
+    afirmar(ctx(m).cgContagemEquipe_(ctx(m).cgEquipe_()).NOBRE.andares.join() === '1,1,1,2', 'contagem por andar');
   });
 
   const falhas = resultados.filter((x) => !x).length;

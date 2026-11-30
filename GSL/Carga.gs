@@ -52,7 +52,7 @@ const CG_DEPOSITOS = [
   { id: 'MIUDEZA',        nome: 'Miudeza',        equip: 'CARRINHO' },
   { id: 'BLOCADO',        nome: 'Blocado',        equip: 'PALETEIRA', grupo: 'GNPB' },
   { id: 'PESAVEIS',       nome: 'Pesáveis',       equip: 'PALETEIRA', grupo: 'GNPB' },
-  { id: 'NOBRE',          nome: 'Nobre',          equip: '',          andares: 5 },
+  { id: 'NOBRE',          nome: 'Nobre',          equip: '',          andares: 4 },
   { id: 'NOBRE_GRANDEZA', nome: 'Nobre Grandeza', equip: 'PALETEIRA', grupo: 'GNPB' }
 ];
 /* Os quatro depositos de uma supervisao so (a tela "Supervisao" mostra os quatro lado a lado). */
@@ -90,7 +90,13 @@ const CG_EQUIP_NOME = { PALETEIRA: ['Paleteira', 'paleteira', 'paleteiras'], CAR
  * Os limites ficam em PARAMETROS (CARGA_EQUILIBRIO_PP e CARGA_ATENCAO_PP), editaveis na Configuracao.
  */
 const CG_EQUILIBRIO_PADRAO = { equilibrado: 10, atencao: 20, peso24h: 2 };
-const CG_ANDARES = ['Térreo', '1º andar', '2º andar', '3º andar', '4º andar'];
+/*
+ * 30/11 (gerente): o flowrack do Nobre tem QUATRO andares, 1º ao 4º — o do chao e o 1º (nao ha "terreo"). O
+ * ANDAR gravado e o numero do andar (1 a 4); CG_ANDARES[andar - 1] e o nome. Ver cgMigrarAndares_ (de 0-4 para 1-4).
+ */
+const CG_ANDARES = ['1º andar', '2º andar', '3º andar', '4º andar'];
+function cgAndarValido_(d, andar) { return d && d.andares && andar >= 1 && andar <= d.andares && Math.floor(andar) === andar; }
+function cgNomeAndar_(andar) { return CG_ANDARES[andar - 1] || ('andar ' + andar); }
 const CG_PAPEIS = ['SEPARADOR', 'CONFERENTE'];
 const CG_ESTADOS_EQUIP = ['LIVRE', 'USO', 'MANUTENCAO'];
 const CG_MAX_CARGAS = 3000;
@@ -406,12 +412,12 @@ function cgEquipe_() {
 /* Contagem de quem esta em cada deposito agora: { DEP: { sep, conf, andares: [..] } } */
 function cgContagemEquipe_(equipe) {
   const c = {};
-  CG_DEPOSITOS.forEach(function (d) { c[d.id] = { sep: 0, conf: 0, andares: [0, 0, 0, 0, 0] }; });
+  CG_DEPOSITOS.forEach(function (d) { c[d.id] = { sep: 0, conf: 0, andares: [0, 0, 0, 0] }; });
   equipe.forEach(function (p) {
     const x = c[p.dep];
     if (!x) return;
     if (p.papel === 'CONFERENTE') x.conf++;
-    else { x.sep++; if (p.andar >= 0 && p.andar < 5) x.andares[p.andar]++; }
+    else { x.sep++; if (p.andar >= 1 && p.andar <= 4) x.andares[p.andar - 1]++; }
   });
   return c;
 }
@@ -533,6 +539,7 @@ const CG_LEITOR_PDF = { leitor: 'LeitorPdf', trabalhador: 'LeitorPdfTrabalhador'
 function acaoLeitorPdf(usuario, params) {
   exigirPorta_();
   const qual = String((params && params.qual) || 'leitor');
+  if (qual === 'veiculos') return cgVeiculosDoArquivo_();
   const nome = Object.prototype.hasOwnProperty.call(CG_LEITOR_PDF, qual) ? CG_LEITOR_PDF[qual] : '';
   if (!nome) throw new Error('Pedido inválido para o leitor de PDF.');
   return cgLeitorPdfDoArquivo_(nome);
@@ -546,6 +553,28 @@ function cgLeitorPdfDoArquivo_(nome) {
   if (!m) return { ok: false, erro: 'O arquivo ' + nome + '.html está incompleto: cole de novo o arquivo inteiro.' };
   return { ok: true, arquivo: m[1], versao: m[2], carimbo: m[3], bytes: Number(m[4]), sha: m[5],
     b64: m[6].replace(/[^A-Za-z0-9_-]/g, '') };
+}
+
+/*
+ * OS VEICULOS VISTOS DE CIMA (28/11). A Situacao dos BOXs desenha as docas com os caminhoes da Bartofil
+ * de re na porta; as imagens (WebP) moram no arquivo CargaVeiculos.html, em base64url (so letras, numeros,
+ * - e _), gerado por ferramentas/embutir-veiculos.js. A tela pede pela mesma acao do leitor de PDF
+ * (leitorPdf, qual: 'veiculos': leitura do menu Situacao de Carga) so quando a vista dos boxes aparece, e
+ * guarda na sessao do navegador. Sem o arquivo, a tela fica com os desenhos dela.
+ * -> { ok, carimbo, imgs: { carreta: { w, h, bytes, b64 }, ... } } ou { ok: false, erro }.
+ */
+function cgVeiculosDoArquivo_() {
+  let texto = '';
+  try { texto = HtmlService.createHtmlOutputFromFile('CargaVeiculos').getContent(); }
+  catch (e) { return { ok: false, erro: 'O arquivo CargaVeiculos.html não está no projeto do Apps Script (Atualização incompleta).' }; }
+  const cab = /GSL-VEICULOS (\S+) (\d+)/.exec(texto);
+  if (!cab) return { ok: false, erro: 'O arquivo CargaVeiculos.html está incompleto: cole de novo o arquivo inteiro.' };
+  const imgs = {};
+  const re = /IMG ([a-z0-9]+) (\d+) (\d+) (\d+) (\w+)\s*\n([\s\S]*?)\n\s*FIM/g;
+  let m;
+  while ((m = re.exec(texto))) imgs[m[1]] = { w: Number(m[2]), h: Number(m[3]), bytes: Number(m[4]), b64: m[6].replace(/[^A-Za-z0-9_-]/g, '') };
+  if (Object.keys(imgs).length !== Number(cab[2])) return { ok: false, erro: 'O arquivo CargaVeiculos.html está incompleto: cole de novo o arquivo inteiro.' };
+  return { ok: true, carimbo: cab[1], imgs: imgs };
 }
 
 /* ------------------------------------------------------------------ */
@@ -917,6 +946,7 @@ function acaoExcluirSituacaoCarga(usuario, params) {
  * Sem destino = de volta aos disponiveis. Uma linha viva por pessoa: mover troca o lugar dela.
  */
 function acaoMoverPessoaCarga(usuario, params) {
+  cgMigrarAndares_();       // 30/11: o andar que chega ja e 1-4
   cgMoverPessoa_(usuario, params);
   esquecerLeituras();
   return { ok: true, equipe: cgEquipe_(), g: cgGeracao_() };
@@ -938,11 +968,11 @@ function cgMoverPessoa_(usuario, params) {
     let andar = '', rua = '';
     if (d.andares && papel === 'SEPARADOR') {
       andar = Number(p.destino.andar);
-      if (!(andar >= 0 && andar < d.andares && Math.floor(andar) === andar)) throw new Error('Escolha o andar do flowrack (térreo ao 4º).');
+      if (!cgAndarValido_(d, andar)) throw new Error('Escolha o andar do flowrack (1º ao 4º).');
       const r = Number(p.destino.rua || 0);
-      const ruas = cgRuasFlowrack_()[andar] || 0;
+      const ruas = cgRuasFlowrack_()[andar - 1] || 0;
       if (r) {
-        if (!(r >= 1 && r <= ruas && Math.floor(r) === r)) throw new Error('O ' + CG_ANDARES[andar] + ' tem ' + ruas + ' ruas: escolha de 1 a ' + ruas + '.');
+        if (!(r >= 1 && r <= ruas && Math.floor(r) === r)) throw new Error('O ' + cgNomeAndar_(andar) + ' tem ' + ruas + ' ruas: escolha de 1 a ' + ruas + '.');
         rua = String(r);
       }
     }
@@ -1237,9 +1267,10 @@ function cgMesmoLugar_(a, b) {
 function cgDescreverLugar_(l) {
   if (!l) return 'disponíveis';
   const d = CG_DEPOSITOS.filter(function (x) { return x.id === l.dep; })[0];
-  return (d ? d.nome : l.dep) + (l.andar >= 0 ? ' (' + (CG_ANDARES[l.andar] || 'andar ' + l.andar) + ')' : '') + ' · ' + (l.papel === 'CONFERENTE' ? 'conferente' : 'separador');
+  return (d ? d.nome : l.dep) + (l.andar >= 1 ? ' (' + cgNomeAndar_(l.andar) + ')' : '') + ' · ' + (l.papel === 'CONFERENTE' ? 'conferente' : 'separador');
 }
 function acaoEdicaoEquipeCarga(usuario, params) {
+  cgMigrarAndares_();
   const ops = Array.isArray(params && params.ops) ? params.ops : [];
   if (!ops.length) throw new Error('Nenhuma alteração para salvar.');
   if (ops.length > CG_EDICAO_MAX) throw new Error('Alterações demais de uma vez (' + ops.length + '): salve em partes de até ' + CG_EDICAO_MAX + '.');
@@ -1529,7 +1560,7 @@ function cgSnapshotDaTela_(snaps, linha) {
   const minAlvo = cgMin_(linha.EMITIDO_EM);
   const recentes = snaps.filter(function (s) { const m = cgMin_(s.EMITIDO_EM); return m <= minAlvo && minAlvo - m <= CG_HISTORICO_H * 60; });
   const contagem = {};
-  CG_DEPOSITOS.forEach(function (d) { const e = (resumo.equipe || {})[d.id] || {}; contagem[d.id] = { sep: e.sep || 0, conf: e.conf || 0, andares: [0, 0, 0, 0, 0] }; });
+  CG_DEPOSITOS.forEach(function (d) { const e = (resumo.equipe || {})[d.id] || {}; contagem[d.id] = { sep: e.sep || 0, conf: e.conf || 0, andares: [0, 0, 0, 0] }; });
   const indicadores = cgIndicadores_(recentes, cargas, depositos, resumo, contagem);
   indicadores.equilibrio = cgEquilibrio_(cargas, depositos, contagem, cgLimitesEquilibrio_());
   return {
@@ -1614,14 +1645,57 @@ function acaoSnapshotCarga(usuario, params) {
 /* FLOWRACK (Nobre): ruas por andar                                    */
 /* ------------------------------------------------------------------ */
 
-/* [terreo, 1o, 2o, 3o, 4o]: "6" vale para todos; "6,6,8,8,4" um por andar (1 a 20). */
+/*
+ * [1o, 2o, 3o, 4o]: "6" vale para todos; "6,6,8,8" um por andar (1 a 20). O texto antigo de cinco (terreo ao 4o,
+ * ate 29/11) e lido como as pessoas foram migradas: o terreo vira o 1o, ..., o 3o vira o 4o, e o 4o antigo se junta
+ * ao 4o (fica o maior dos dois).
+ */
 function cgRuasFlowrack_(texto) {
   const bruto = texto == null ? String(parametro('CARGA_FLOWRACK_RUAS', '') || '') : String(texto);
   const partes = bruto.split(/[^\d]+/).filter(Boolean).map(Number);
   const ok = function (n) { return n >= 1 && n <= 20; };
-  if (partes.length === 1 && ok(partes[0])) return [0, 1, 2, 3, 4].map(function () { return partes[0]; });
-  if (partes.length === 5 && partes.every(ok)) return partes;
-  return texto == null ? [6, 6, 6, 6, 6] : null;
+  if (partes.length === 1 && ok(partes[0])) return [0, 1, 2, 3].map(function () { return partes[0]; });
+  if (partes.length === 4 && partes.every(ok)) return partes;
+  if (partes.length === 5 && partes.every(ok)) return [partes[0], partes[1], partes[2], Math.max(partes[3], partes[4])];
+  return texto == null ? [6, 6, 6, 6] : null;
+}
+/*
+ * MIGRACAO DOS ANDARES (30/11): o ANDAR gravado era 0 (terreo) a 4; agora e 1 a 4. 0 -> 1, 1 -> 2, 2 -> 3, 3 -> 4 e o
+ * 4 antigo -> 4 (junta no andar de cima; o LOG conta quantos). A rua fica. As ruas por andar (cinco numeros) viram
+ * quatro do mesmo jeito. Uma vez por filial: o parametro CARGA_FLOWRACK_ANDARES = 4 marca que ja foi (rodar de novo
+ * nao mexe). Roda na primeira abertura ou pergunta da tela depois da atualizacao (cgAutoTurno_).
+ */
+let CG_ANDARES_MIGRADOS = false;
+function cgMigrarAndares_() {
+  if (CG_ANDARES_MIGRADOS) return false;
+  if (String(parametro('CARGA_FLOWRACK_ANDARES', '') || '') === '4') { CG_ANDARES_MIGRADOS = true; return false; }
+  let mexeu = false;
+  comTrava(function () {
+    esquecerLeituras();
+    if (String(parametro('CARGA_FLOWRACK_ANDARES', '') || '') === '4') return;
+    let topo = 0;
+    const mudar = listar('CARGA_EQUIPE').filter(function (r) {
+      return String(r.DEPOSITO) === 'NOBRE' && r.ANDAR !== '' && r.ANDAR != null && isFinite(Number(r.ANDAR));
+    }).map(function (r) {
+      const a = Number(r.ANDAR);
+      if (a >= 4) topo++;
+      return { id: r.ID, linha: r._linha, campos: { ANDAR: String(Math.max(1, Math.min(4, a + 1))) } };
+    });
+    if (mudar.length) atualizarVarios('CARGA_EQUIPE', mudar, 'migracao');
+    const ruas = String(parametro('CARGA_FLOWRACK_RUAS', '') || '');
+    const ruasAntes = ruas.split(/[^\d]+/).filter(Boolean).length === 5 ? ruas : '';
+    if (ruasAntes) {
+      const r = cgRuasFlowrack_(ruas);
+      if (r) cgSalvarParametro_('CARGA_FLOWRACK_RUAS', r.every(function (x) { return x === r[0]; }) ? String(r[0]) : r.join(','), 'migracao');
+    }
+    cgSalvarParametro_('CARGA_FLOWRACK_ANDARES', '4', 'migracao');
+    if (mudar.length || ruasAntes) registrarLog('migracao', 'MIGRACAO', 'CARGA_EQUIPE', 'andares 1-4',
+      mudar.length + ' separador(es) do Nobre de 0-4 para 1-4' + (topo ? '; ' + topo + ' do 4º antigo junto(s) no 4º' : '') + (ruasAntes ? '; ruas de cinco: ' + ruasAntes : ''));
+    mexeu = true;
+  });
+  esquecerLeituras();
+  CG_ANDARES_MIGRADOS = true;
+  return mexeu;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1659,7 +1733,7 @@ function acaoParametrosCarga(usuario, params) {
   }
   if (p.ruas != null && p.ruas !== '') {
     const r = cgRuasFlowrack_(String(p.ruas));
-    if (!r) throw new Error('Ruas do flowrack: um número de 1 a 20 (o mesmo para todos os andares) ou cinco, do térreo ao 4º (ex.: 6,6,6,8,8).');
+    if (!r) throw new Error('Ruas do flowrack: um número de 1 a 20 (o mesmo para todos os andares) ou quatro, do 1º ao 4º (ex.: 6,6,8,8).');
     gravar.push(['CARGA_FLOWRACK_RUAS', r.every(function (x) { return x === r[0]; }) ? String(r[0]) : r.join(',')]);
   }
   if (p.permanencia != null && p.permanencia !== '') {
@@ -2715,6 +2789,7 @@ function cgAlocacoesAuto_() {
 }
 /* Chamado pela tela e pela pergunta ao vivo: faz o que faltar (rapido quando nao falta nada). */
 function cgAutoTurno_() {
+  try { cgMigrarAndares_(); } catch (e) { registrarLog('sistema', 'ERRO', 'CARGA_EQUIPE', 'andares 1-4', String(e && e.message || e)); }
   try {
     const turnos = cgTurnos_(), agora = cgAgoraIso_();
     const chaves = cgAutoChaves_(agora, turnos);
@@ -2751,8 +2826,8 @@ function cgEntradaAuto_(c, agora, turnos) {
   const alocadas = {};
   const equipe = listar('CARGA_EQUIPE');
   equipe.forEach(function (r) { alocadas[String(r.PESSOA)] = true; });
-  const andares = [0, 0, 0, 0, 0];
-  equipe.forEach(function (r) { if (String(r.DEPOSITO) === 'NOBRE' && String(r.PAPEL) === 'SEPARADOR' && r.ANDAR !== '' && Number(r.ANDAR) >= 0) andares[Number(r.ANDAR)]++; });
+  const andares = [0, 0, 0, 0];      // 1o ao 4o
+  equipe.forEach(function (r) { const a = Number(r.ANDAR); if (String(r.DEPOSITO) === 'NOBRE' && String(r.PAPEL) === 'SEPARADOR' && r.ANDAR !== '' && a >= 1 && a <= 4) andares[a - 1]++; });
   const novas = [], pessoas = [], puladas = { folga: 0, falta: 0, jaAlocada: 0, semDeposito: 0 };
   (q.pessoas || []).forEach(function (p) {
     if (p.situacao && p.situacao !== 'ATIVO') return;
@@ -2765,7 +2840,7 @@ function cgEntradaAuto_(c, agora, turnos) {
     if (alocadas[p.k]) { puladas.jaAlocada++; return; }
     if (!z.dep) { puladas.semDeposito++; return; }
     let andar = '';
-    if (z.dep === 'NOBRE' && z.papel === 'SEPARADOR') { andar = andares.indexOf(Math.min.apply(null, andares)); andares[andar]++; }
+    if (z.dep === 'NOBRE' && z.papel === 'SEPARADOR') { const i = andares.indexOf(Math.min.apply(null, andares)); andares[i]++; andar = i + 1; }
     novas.push({ PESSOA: p.k, NOME: p.nome, FUNCAO: cgTexto_(p.funcao, 60), EQUIPE: cgTexto_(p.equipe, 30), DEPOSITO: z.dep, PAPEL: z.papel,
       ANDAR: andar === '' ? '' : String(andar), RUA: '', DESDE: agora });
     pessoas.push({ k: p.k, dep: z.dep, papel: z.papel });
@@ -2804,7 +2879,7 @@ function acaoDesfazerAutoCarga(usuario, params) {
       const ja = {};
       equipe.forEach(function (r) { ja[String(r.PESSOA)] = true; });
       const voltar = a.pessoas.filter(function (p) { return !ja[p.k]; }).map(function (p) {
-        return { PESSOA: p.k, NOME: p.nome, FUNCAO: p.funcao, EQUIPE: p.equipe, DEPOSITO: p.dep, PAPEL: p.papel, ANDAR: p.andar, RUA: p.rua, DESDE: p.desde };
+        return { PESSOA: p.k, NOME: p.nome, FUNCAO: p.funcao, EQUIPE: p.equipe, DEPOSITO: p.dep, PAPEL: p.papel, ANDAR: p.dep === 'NOBRE' && String(p.andar) === '0' ? '1' : p.andar, RUA: p.rua, DESDE: p.desde };
       });
       n = voltar.length;
       if (n) inserirVarios('CARGA_EQUIPE', voltar, usuario.email);
@@ -2827,6 +2902,7 @@ function cgAutoDaTela_(agoraIso) {
  * Cada uma como o moverPessoaCarga (quem faltou nao entra); devolve quantas foram e as que nao foram.
  */
 function acaoAlocarLoteCarga(usuario, params) {
+  cgMigrarAndares_();
   const itens = (params && params.itens) || [];
   let feitas = 0;
   const erros = [];
@@ -2850,7 +2926,7 @@ function acaoAlocarLoteCarga(usuario, params) {
       if (faltou[k]) { erros.push(cgTitulo_(pe.nome) + ': faltou'); return; }
       if (vivas[k]) { erros.push(cgTitulo_(pe.nome) + ': já alocado'); return; }
       let andar = '';
-      if (d.andares && papel === 'SEPARADOR') { andar = Number(de.andar); if (!(andar >= 0 && andar < d.andares)) { erros.push(cgTitulo_(pe.nome) + ': escolha o andar'); return; } }
+      if (d.andares && papel === 'SEPARADOR') { andar = Number(de.andar); if (!cgAndarValido_(d, andar)) { erros.push(cgTitulo_(pe.nome) + ': escolha o andar'); return; } }
       novas.push({ PESSOA: k, NOME: cgTexto_(pe.nome, 80), FUNCAO: cgTexto_(pe.funcao, 60), EQUIPE: cgTexto_(pe.equipe, 30), DEPOSITO: d.id, PAPEL: papel,
         ANDAR: andar === '' ? '' : String(andar), RUA: '', DESDE: agora });
       vivas[k] = true;

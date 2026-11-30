@@ -613,13 +613,15 @@ function cgPessoa(k) {
 function cgContagem() {
   if (CG.dados.contagemFixa) return CG.dados.contagemFixa;
   const c = {};
-  (CG.dados.depositos || []).forEach((d) => { c[d.id] = { sep: 0, conf: 0, andares: [0, 0, 0, 0, 0] }; });
+  (CG.dados.depositos || []).forEach((d) => { c[d.id] = { sep: 0, conf: 0, andares: [0, 0, 0, 0] }; });
   (CG.dados.equipe || []).forEach((p) => {
     const x = c[p.dep]; if (!x) return;
-    if (p.papel === 'CONFERENTE') x.conf++; else { x.sep++; if (p.andar >= 0 && p.andar < 5) x.andares[p.andar]++; }
+    if (p.papel === 'CONFERENTE') x.conf++; else { x.sep++; if (p.andar >= 1 && p.andar <= 4) x.andares[p.andar - 1]++; }
   });
   return c;
 }
+/* 30/11: o flowrack tem os andares 1 a 4 (o do chao e o 1º; nao ha terreo). O numero do andar e o gravado. */
+function cgNomeAndar(a) { return (CG.dados && CG.dados.andares && CG.dados.andares.length === 4 && CG.dados.andares[a - 1]) || (a + 'º andar'); }
 const cgPaleteiras = () => (CG.dados.equipamentos || []).filter((e) => e.tipo === 'PALETEIRA');
 const cgCarrinhos = () => (CG.dados.equipamentos || []).filter((e) => e.tipo === 'CARRINHO');
 function cgDepInfo(id) { return (CG.dados.depositos || []).find((x) => x.id === id) || { id: id, nome: cgNomeDep(id) }; }
@@ -671,7 +673,7 @@ function pintarCarga(r) {
   CG.g = CG.dados.g || '';
   if (CG.hist) cgAplicarHistorico();
   const abas = cgAbas().map((a) => a[0]);
-  if (abas.indexOf(CG.aba) === -1) CG.aba = 'cargas';
+  if (abas.indexOf(CG.aba) === -1) { if (CG_GRUPO.indexOf(CG.aba) !== -1) { CG.supDestaque = CG.aba; CG.aba = CG.hist ? 'todos' : 'supervisao'; } else CG.aba = 'cargas'; }
   document.documentElement.classList.add('cg-ativo');
   cgVigiarSaida();
   cgLigarRelogio();
@@ -706,7 +708,7 @@ function cgDesenhar() {
         return `<button type="button" role="tab" class="cg-aba${CG.aba === id ? ' ativa' : ''}${id === 'supervisao' || id === 'todos' ? ' grupo' : ''}" aria-selected="${CG.aba === id}" data-aba="${esc(id)}" onclick="cgIrAba(${jsArg(id)})">${ponto}${esc(nome)}${marca}</button>`;
       }).join('')}
     </nav>
-    <div class="cg-corpo" id="cg-corpo">${cgCorpoHtml()}</div>
+    <div class="cg-corpo" id="cg-corpo">${cgCorpoSeguro()}</div>
   </div>`;
   /*
    * 27/11: a tela ja desenhada so troca o que mudou (remendar, no App.html): a mudanca ao vivo, o arrasto
@@ -722,8 +724,13 @@ function cgDesenhar() {
   cgAtualizarPainelDoca();
 }
 function cgIrAba(id) {
+  const doGrupo = CG_GRUPO.indexOf(id) !== -1;
+  CG.supDestaque = doGrupo ? id : '';
+  if (doGrupo) id = CG.hist ? 'todos' : 'supervisao';
   CG.aba = id; gravarLocal('gsl_carga_aba', id); cgDesenhar();
   const a = document.querySelector('.cg-aba.ativa'); if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const col = doGrupo ? document.querySelector('.cg-sup-col[data-dep="' + CG.supDestaque + '"], .cg-todos-col[data-dep="' + CG.supDestaque + '"]') : null;
+  if (col && col.scrollIntoView) col.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function cgCorpoHtml() {
   if (CG.aba === 'equipe') return cgEquipeHtml();
@@ -736,6 +743,24 @@ function cgCorpoHtml() {
   if (CG.aba === 'cargas') return CG.dados.snapshot ? cgTabelaHtml() + cgCargasTravadasHtml() : cgSemSnapshotHtml();
   if (CG.aba !== 'geral') return cgDepositoHtml(CG.aba);
   return cgGeralHtml();
+}
+/*
+ * 30/11 — "a tela da Miudeza nao esta pegando": um erro no desenho de UMA aba derrubava a tela inteira (a aba
+ * guardada abria em "Nao consegui montar a tela") ou deixava o clique na aba sem efeito. Agora o erro fica na
+ * propria aba, escrito, com o caminho de volta; as outras abas continuam funcionando.
+ */
+const CG_EQUIP_ESTADOS = ['LIVRE', 'USO', 'MANUTENCAO'];
+function cgCorpoSeguro() {
+  try { return cgCorpoHtml(); }
+  catch (e) {
+    const msg = String((e && e.message) || e);
+    try { console.error('Situação de Carga, aba ' + CG.aba + ':', e); } catch (x) {}
+    if (typeof medirEvento === 'function') medirEvento('tela', 'erro:carga.' + CG.aba, 0, false, msg.slice(0, 200));
+    const nome = (cgAbas().find((x) => x[0] === CG.aba) || [0, CG.aba])[1];
+    return `<section class="cg-cartao cg-falha-aba" role="alert"><header class="cg-cartao-cab"><h3>Não consegui desenhar a aba ${esc(nome)}</h3></header>
+      <p>As outras abas continuam funcionando. Se repetir, use "Reportar erro" com esta mensagem:</p><p><code>${esc(msg)}</code></p>
+      <p><button type="button" class="cg-btn cg-btn-claro" onclick="cgIrAba('cargas')">Ir para Cargas</button> <button type="button" class="cg-btn cg-btn-claro" onclick="cgDesenhar()">Tentar de novo</button></p></section>`;
+  }
 }
 
 /* ---------------- CABECALHO ---------------- */
@@ -1051,7 +1076,7 @@ function cgColunaSupHtml(id) {
   const dep = cgDepInfo(id);
   const eqb = CG.dados.indicadores && CG.dados.indicadores.equilibrio && CG.dados.indicadores.equilibrio.supervisao;
   const marca = eqb && eqb.atrasado === id ? '<span class="cg-eq-tag atras">mais atrasado</span>' : (eqb && eqb.adiantado === id && eqb.status !== 'equilibrado' ? '<span class="cg-eq-tag frente">mais adiantado</span>' : '');
-  return `<section class="cg-cartao cg-sup-col${eqb && eqb.atrasado === id && eqb.status !== 'equilibrado' ? ' atras' : ''}" data-dep="${esc(id)}">
+  return `<section class="cg-cartao cg-sup-col${eqb && eqb.atrasado === id && eqb.status !== 'equilibrado' ? ' atras' : ''}${CG.supDestaque === id ? ' destaque' : ''}" data-dep="${esc(id)}">
     <header class="cg-sup-cab"><h3>${esc(dep.nome)}</h3>${r ? `<span class="cg-status st-${i.status.k}">${esc(i.status.t)}</span>` : ''}</header>
     ${marca}
     ${r ? `<div class="cg-sup-pct"><b class="cg-num">${cgPct(i.pctPond)}</b><span>concluído</span></div>
@@ -1107,7 +1132,7 @@ function cgDepositoHtml(id) {
 /* ---------------- ZONAS E BONECOS ---------------- */
 function cgZonas(dep) {
   const z = [];
-  if (dep.andares) for (let a = dep.andares - 1; a >= 0; a--) z.push({ dep: dep.id, papel: 'SEPARADOR', andar: a, nome: (CG.dados.andares || [])[a] || ('Andar ' + a) });
+  if (dep.andares) for (let a = dep.andares; a >= 1; a--) z.push({ dep: dep.id, papel: 'SEPARADOR', andar: a, nome: cgNomeAndar(a) });
   else z.push({ dep: dep.id, papel: 'SEPARADOR', andar: -1, nome: 'Separadores' });
   z.push({ dep: dep.id, papel: 'CONFERENTE', andar: -1, nome: 'Conferentes' });
   return z;
@@ -1352,7 +1377,7 @@ function cgMover(k, destino) {
     if (destino) lista.push({ k: k, nome: p.nome, funcao: p.funcao || '', equipe: p.equipe || '', dep: destino.dep, papel: destino.papel, andar: destino.andar >= 0 ? destino.andar : -1,
       rua: rua || 0, desde: mesmo ? atual.desde : '' });
     CG.dados.equipe = lista;
-  }, () => { CG.dados.equipe = antes; }, destino ? cgNomeCurto(p.nome) + ' → ' + cgNomeDep(destino.dep) + (destino.andar >= 0 ? ' (' + (CG.dados.andares || [])[destino.andar] + ')' : '') : cgNomeCurto(p.nome) + ' voltou para disponíveis');
+  }, () => { CG.dados.equipe = antes; }, destino ? cgNomeCurto(p.nome) + ' → ' + cgNomeDep(destino.dep) + (destino.andar >= 1 ? ' (' + cgNomeAndar(destino.andar) + ')' : '') : cgNomeCurto(p.nome) + ' voltou para disponíveis');
 }
 
 /* ---------------- CARRINHOS (Miudeza) — as paleteiras e os check-outs estao na fase 2 (cgPoolEquipHtml) ---------------- */
@@ -1362,7 +1387,7 @@ function cgCarrinhosHtml() {
   return `<section class="cg-cartao cg-equip-cartao">
     <header class="cg-cartao-cab"><h3>${CG_SVG.carrinho}Carrinhos</h3>
       <span class="cg-equip-resumo"><b class="cg-num">${n('LIVRE')}</b> ${n('LIVRE') === 1 ? 'livre' : 'livres'} · ${n('USO')} em uso${n('MANUTENCAO') ? ` · <span class="alerta">${n('MANUTENCAO')} em manutenção</span>` : ''}</span></header>
-    <div class="cg-equips">${car.map((e) => cgIconeEquipHtml(e, false)).join('') || '<p class="cg-vazio-txt">Nenhum carrinho cadastrado.</p>'}</div>
+    <div class="cg-equips">${car.map((e) => cgIconeEquipHtml(e, CG_EQUIP_ESTADOS.indexOf(e.estado) !== -1 ? e.estado : 'LIVRE')).join('') || '<p class="cg-vazio-txt">Nenhum carrinho cadastrado.</p>'}</div>
     <div class="cg-equip-rodape">
       <span class="cg-legenda-equip"><i class="livre"></i>Livre <i class="uso"></i>Em uso <i class="manutencao"></i>Manutenção</span>
       ${pode ? `<span class="cg-qtd" role="group" aria-label="Quantidade de carrinhos"><button type="button" onclick="cgQuantidade('CARRINHO', -1)" aria-label="Um carrinho a menos">−</button><b class="cg-num">${car.length}</b><button type="button" onclick="cgQuantidade('CARRINHO', 1)" aria-label="Um carrinho a mais">+</button></span>` : ''}
@@ -1652,12 +1677,12 @@ function cgModoTv() {
   CG.tv = !CG.tv;
   document.documentElement.classList.toggle('cg-tv', CG.tv);
   CG.tvGiro = CG.tv ? Date.now() : 0;
-  if (CG.tv) avisar('Modo TV: a tela passa pelas cargas, o painel, todos os depósitos, a sequência, os boxes e cada depósito a cada 25 s. Esc sai.');
+  if (CG.tv) avisar('Modo TV: a tela passa pelas cargas, o painel, todos os depósitos, a sequência, os boxes, a supervisão, a Miudeza e o Nobre a cada 25 s. Esc sai.');
   cgDesenhar();
 }
 function cgGirarTv() {
   const s = CG.dados.snapshot;
-  const ordem = ['cargas', 'geral', 'todos', 'sequencia', 'boxes', 'supervisao'].concat(((s && s.depositos) || []).filter((d) => { const r = s.resumo.dep[d.id]; return r && r.cargas; }).map((d) => d.id));
+  const ordem = ['cargas', 'geral', 'todos', 'sequencia', 'boxes', 'supervisao'].concat(((s && s.depositos) || []).filter((d) => { const r = s.resumo.dep[d.id]; return r && r.cargas && CG_GRUPO.indexOf(d.id) === -1; }).map((d) => d.id));
   CG.aba = ordem[(ordem.indexOf(CG.aba) + 1) % ordem.length];
   CG.tvGiro = Date.now();
   cgDesenhar();
@@ -1922,8 +1947,13 @@ function cgSalvarLeitura() {
  */
 
 /* ---------------- ABAS ---------------- */
+/*
+ * 30/11 (gerente: "abas demais"): Grandeza, Blocado, Pesaveis e Nobre Grandeza nao tem aba propria — a Supervisao
+ * G · NG · P · B mostra os quatro. Ficam as abas da Miudeza e do Nobre. Quem pedir uma das quatro (cartao do
+ * Painel, aba guardada, modo TV) vai para a Supervisao com o deposito em destaque (no historico: Todos os depositos).
+ */
 function cgAbas() {
-  const d = CG.dados || {}, deps = (d.depositos || []).map((x) => [x.id, x.nome]);
+  const d = CG.dados || {}, deps = (d.depositos || []).filter((x) => CG_GRUPO.indexOf(x.id) === -1).map((x) => [x.id, x.nome]);
   if (CG.hist) return [['cargas', 'Cargas'], ['geral', 'Painel do CD'], ['todos', 'Todos os depósitos']].concat(deps).concat([['historico', 'Histórico']]);
   return [['cargas', 'Cargas'], ['sequencia', 'Sequência'], ['geral', 'Painel do CD'], ['todos', 'Todos os depósitos'], ['supervisao', 'Supervisão G · NG · P · B']]
     .concat(deps).concat([['boxes', 'Boxes e pátio'], ['equipe', 'Equipe'], ['turnos', 'Turnos'], ['historico', 'Histórico']]);
@@ -2286,17 +2316,17 @@ function cgColunaTodosHtml(id) {
   </section>`;
 }
 
-/* ---------------- FLOWRACK DO NOBRE (o predio: terreo e 1o ao 4o andar, ruas por andar) ---------------- */
+/* ---------------- FLOWRACK DO NOBRE (o predio: 1o ao 4o andar, ruas por andar; 30/11: sem terreo) ---------------- */
 function cgFlowrackHtml(dep) {
-  const d = CG.dados, ruas = (d.flowrack && d.flowrack.ruas) || [6, 6, 6, 6, 6], i = cgIndDep(dep.id), pode = d.podeEditar;
+  const d = CG.dados, ruas = (d.flowrack && d.flowrack.ruas) || [6, 6, 6, 6], i = cgIndDep(dep.id), pode = d.podeEditar;
   const naRua = (a, r) => cgNaZona({ dep: dep.id, papel: 'SEPARADOR', andar: a, rua: r });
   const andares = [];
-  for (let a = dep.andares - 1; a >= 0; a--) {
-    const n = cgNaZona({ dep: dep.id, papel: 'SEPARADOR', andar: a }).length;
+  for (let a = dep.andares; a >= 1; a--) {
+    const n = cgNaZona({ dep: dep.id, papel: 'SEPARADOR', andar: a }).length, nr = ruas[a - 1] || 6;
     andares.push(`<div class="cg-fr-andar" data-andar="${a}">
-      <div class="cg-fr-rotulo"><span>${esc((d.andares || [])[a] || ('Andar ' + a))}</span><b class="cg-num">${n}</b><small>${n === 1 ? 'separador' : 'separadores'}</small></div>
+      <div class="cg-fr-rotulo"><span>${esc(cgNomeAndar(a))}</span><b class="cg-num">${n}</b><small>${n === 1 ? 'separador' : 'separadores'}</small></div>
       <div class="cg-fr-corpo">
-        <div class="cg-fr-ruas" style="--ruas:${ruas[a]}">${Array.from({ length: ruas[a] }, (x, k) => k + 1).map((r) => {
+        <div class="cg-fr-ruas" style="--ruas:${nr}">${Array.from({ length: nr }, (x, k) => k + 1).map((r) => {
           const gente = naRua(a, r);
           return `<div class="cg-zona cg-fr-rua sep andar" data-dep="${esc(dep.id)}" data-papel="SEPARADOR" data-andar="${a}" data-rua="${r}"
             ${pode ? `ondragover="cgSobreZona(event, 'pessoa')" ondragleave="cgSaiuZona(event)" ondrop="cgSoltouPessoa(event, ${jsArg(dep.id)}, 'SEPARADOR', ${a}, ${r})"` : ''}>
@@ -2308,12 +2338,12 @@ function cgFlowrackHtml(dep) {
     </div>`);
   }
   return `<section class="cg-cartao cg-fr">
-    <header class="cg-cartao-cab"><h3>Flowrack do Nobre — térreo e quatro andares</h3>
+    <header class="cg-cartao-cab"><h3>Flowrack do Nobre — quatro andares</h3>
       <span class="cg-selo neutro">${i.eq.sep} separador${i.eq.sep === 1 ? '' : 'es'} · ${i.eq.conf} conferente${i.eq.conf === 1 ? '' : 's'}</span></header>
     ${i.r ? `<div class="cg-fr-topo"><span>Nobre: <b class="cg-num">${cgPct(i.ind.pctSep)}</b> separado · <b class="cg-num">${cgPct(i.ind.pctConf)}</b> conferido · <b class="cg-num">${cgN(i.r.restSep)}</b> lotes de separação${i.eq.sep ? ' (' + cgN(Math.round(i.r.restSep / i.eq.sep)) + ' por separador)' : ''}</span>
       <small>O relatório traz o andamento do Nobre inteiro: o andar de cada lote não vem no PDF.</small></div>` : ''}
     <div class="cg-fr-predio">${andares.join('')}
-      <div class="cg-fr-chao">${cgZonaHtml({ dep: dep.id, papel: 'CONFERENTE', andar: -1, nome: 'Conferência do flowrack (térreo)' })}</div>
+      <div class="cg-fr-chao">${cgZonaHtml({ dep: dep.id, papel: 'CONFERENTE', andar: -1, nome: 'Conferência do flowrack' })}</div>
     </div>
     ${pode ? '<p class="cg-nota">Arraste para a rua do andar (ou para "No andar"). As ruas de cada andar ficam em Turnos › Ajustes.</p>' : ''}
   </section>`;
@@ -2481,7 +2511,7 @@ function cgCargaDaLojaHtml(x) {
       <button type="button" onclick="cgFormCarregamento('', { carga: ${jsArg(x.n)}, box: ${x.box} })">Registrar</button></span>` : ''}
   </div>`;
 }
-function cgCargaNaDocaHtml(x) {
+function cgCargaNaDocaHtml(x, noPainel) {
   if (x.virtual) return cgCargaDaLojaHtml(x);
   const pode = CG.dados.podeEditar && !CG.hist, p = x.pdf;
   return `<div class="cg-doca-carga et-${x.etapa.toLowerCase()}" ${pode ? `draggable="true" ondragstart="cgArrastar(event, 'carreg', ${jsArg(x.id)})" ondragend="cgSoltouFim()"` : ''} data-id="${esc(x.id)}">
@@ -2492,13 +2522,14 @@ function cgCargaNaDocaHtml(x) {
     ${x.situacao ? `<span class="cg-sit cat-${x.situacaoCat || 'outra'}">${esc(x.situacao)}</span>` : ''}
     ${pode ? `<span class="cg-doca-acoes">${x.etapa === 'CARREGANDO' ? '' : (x.noBox ? `<button type="button" onclick="cgCarregOp(${jsArg(x.id)}, 'carregando')">Carregando</button>` : `<button type="button" onclick="cgCarregOp(${jsArg(x.id)}, 'chegou')">Chegou</button>`)}
       <button type="button" class="ok" onclick="cgCarregOp(${jsArg(x.id)}, 'carregada')">Carregada</button>
+      ${noPainel ? `<button type="button" onclick="cgFormCarregamento(${jsArg(x.id)}, { volta: ${x.box || 0} })">Editar</button>` : ''}
       <button type="button" class="mais" onclick="cgMenuCarregamento(${jsArg(x.id)})" aria-label="Mais ações da carga ${esc(x.n)}">⋯</button></span>` : ''}
   </div>`;
 }
 function cgCartaoCarregHtml(x) {
   const pode = CG.dados.podeEditar, p = x.pdf;
   return `<div class="cg-carreg" ${pode ? `draggable="true" ondragstart="cgArrastar(event, 'carreg', ${jsArg(x.id)})" ondragend="cgSoltouFim()"` : ''} data-id="${esc(x.id)}">
-    <div class="cg-carreg-veic">${cgVeiculoSvg(x.tipo, x.chegada ? '' : 'fantasma')}</div>
+    <div class="cg-carreg-veic">${cgCamHorizHtml(x.tipo, 26, x.chegada ? '' : 'fantasma')}</div>
     <button type="button" class="cg-doca-carga-cab" onclick="cgMenuCarregamento(${jsArg(x.id)})"><b class="cg-num">${esc(x.n)}</b>${p && p.h ? '<i class="cg-24">24 h</i>' : ''}${x.prio ? `<i class="cg-prio">prior. ${esc(x.prio)}</i>` : ''}
       <span class="cg-doca-pct">${p ? cgPctBaixo(p.pct) : 'fora do PDF'}</span></button>
     <small>${esc(x.veiculo || CG_VEIC[cgTipoVeiculoCli(x.tipo)].nome)}${x.chegada ? ' · no pátio desde ' + esc(cgHora(x.chegada)) : (x.previsao ? ' · previsão ' + esc(x.previsao) : '')}${p && p.bx ? ' · box ' + esc(p.bx) + ' no relatório' : ''}</small>
@@ -2550,7 +2581,7 @@ function cgMenuCarregamento(id) {
   const pode = CG.dados.podeEditar, P = CG.dados.patio, p = x.pdf;
   const op = (rot, o, cls, ext) => `<button type="button" class="cg-opcao ${cls || ''}" onclick="fecharJanela(); cgCarregOp(${jsArg(id)}, ${jsArg(o)}${ext ? ', ' + ext : ''})">${rot}</button>`;
   abrirJanela('Carga ' + x.n, `<div class="cg-mover cg-carreg-menu">
-    <div class="cg-carreg-menu-veic">${cgVeiculoSvg(x.tipo)}</div>
+    <div class="cg-carreg-menu-veic">${cgCamHorizHtml(x.tipo, 40)}</div>
     <p class="cg-mover-quem"><b>${esc(x.n)}${p ? ' · ' + esc(p.nm) : ''}</b><span>${esc(CG_ETAPA_NOME[x.etapa])}${x.box ? ' · box ' + x.box : ''} · ${esc(x.veiculo || '')} ${esc(CG_VEIC[cgTipoVeiculoCli(x.tipo)].nome)}${x.motorista ? ' · ' + esc(x.motorista) : ''}${x.chegada ? ' · chegou ' + esc(cgHora(x.chegada)) : ''}${x.previsao ? ' · horário de chegada ' + esc(x.previsao) : ''}${x.descricao ? ' · ' + esc(x.descricao) : ''}</span></p>
     ${p ? `<p class="cg-carreg-menu-pdf">${cgBarraMini('separação', p.sep, 'azul')}${cgBarraMini('conferência', p.conf, 'cor-conf')}<small>${p.estado === 'pronta' ? '✓ pronta para expedir' : (p.gargalo ? 'gargalo: ' + esc(cgNomeDep(p.gargalo)) : '')}${p.bx ? ' · box ' + esc(p.bx) + ' no relatório' : ''}</small></p>` : '<p class="cg-nota">Esta carga não está na situação de carga mais recente.</p>'}
     ${x.obs ? `<p class="cg-nota">${esc(x.obs)}</p>` : ''}
@@ -2571,77 +2602,251 @@ function cgOpcoesBox(atual) {
   const P = CG.dados.patio;
   return `<option value="0"${!atual ? ' selected' : ''}>Pátio (sem box)</option>` + P.mapa.map((b) => `<option value="${b.numero}"${b.numero === atual ? ' selected' : ''}${b.estado === 'BLOQUEADO' ? ' disabled' : ''}>Box ${b.numero} — ${esc(CG_BOX_EST[b.estado])}${b.itens.length ? ' (' + b.itens.map((i) => i.n).join(', ') + ')' : ''}</option>`).join('');
 }
+/*
+ * A GAVETA (28/11): o painel lateral do box e o formulario grande de registro (no lugar da janelinha). Fica fora
+ * da pagina (no body): o redesenho ao vivo nao a apaga. Esc ou o fundo fecham; a janela comum (o menu da carga)
+ * abre por cima dela.
+ */
+function cgGavetaEl() {
+  let g = el('cg-gaveta');
+  if (g) return g;
+  g = document.createElement('div');
+  g.id = 'cg-gaveta'; g.className = 'cg-gaveta'; g.setAttribute('aria-hidden', 'true');
+  g.innerHTML = `<div class="cg-gaveta-fundo" onclick="cgFecharGaveta()"></div>
+    <aside class="cg-gaveta-painel" role="dialog" aria-modal="true" aria-labelledby="cg-gaveta-titulo">
+      <header class="cg-gaveta-topo"><h2 id="cg-gaveta-titulo"></h2><button type="button" class="cg-gaveta-x" onclick="cgFecharGaveta()" aria-label="Fechar">&times;</button></header>
+      <div class="cg-gaveta-corpo" id="cg-gaveta-corpo"></div>
+      <footer class="cg-gaveta-rodape" id="cg-gaveta-rodape"></footer>
+    </aside>`;
+  document.body.appendChild(g);
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || !g.classList.contains('aberta')) return;
+    const j = el('janela');
+    if (j && !j.classList.contains('oculto')) return;            // a janela de cima fecha primeiro
+    ev.preventDefault(); cgFecharGaveta();
+  });
+  return g;
+}
+/* op: { larga, foco (id do campo), tipo } */
+function cgGaveta(titulo, corpo, rodape, op) {
+  op = op || {};
+  const g = cgGavetaEl(), nova = !g.classList.contains('aberta');
+  g.classList.toggle('larga', !!op.larga);
+  g.setAttribute('data-tipo', op.tipo || '');
+  el('cg-gaveta-titulo').textContent = titulo;
+  el('cg-gaveta-corpo').innerHTML = corpo;
+  el('cg-gaveta-corpo').scrollTop = 0;
+  el('cg-gaveta-rodape').innerHTML = rodape || '';
+  if (nova) CG.gavetaVolta = document.activeElement;
+  g.classList.add('aberta'); g.setAttribute('aria-hidden', 'false');
+  document.documentElement.classList.add('cg-gaveta-aberta');
+  setTimeout(() => { const f = (op.foco && el(op.foco)) || g.querySelector('.cg-gaveta-x'); if (f && g.classList.contains('aberta')) f.focus(); }, 60);
+}
+function cgFecharGaveta() {
+  const g = el('cg-gaveta');
+  if (!g || !g.classList.contains('aberta')) return;
+  g.classList.remove('aberta'); g.setAttribute('aria-hidden', 'true');
+  document.documentElement.classList.remove('cg-gaveta-aberta');
+  el('cg-gaveta-corpo').innerHTML = ''; el('cg-gaveta-rodape').innerHTML = '';
+  const v = CG.gavetaVolta; CG.gavetaVolta = null;
+  if (v && v.isConnected && v.focus) { try { v.focus({ preventScroll: true }); } catch (e) {} }
+}
+function cgGavetaAberta(tipo) { const g = el('cg-gaveta'); return !!(g && g.classList.contains('aberta') && (!tipo || g.getAttribute('data-tipo') === tipo)); }
+
+/* ---------------- O REGISTRO DA CARGA NO PATIO (formulario grande) ---------------- */
+/* "VUC 2700", "3/4", "TRUCK"... -> o tipo (o mesmo cgTipoDoVeiculo_ do servidor); '' se nao diz. */
+function cgTipoDoTexto(texto) {
+  const t = cgNorm(texto);
+  if (!t) return '';
+  if (/CARRETA|SEMI ?REBOQUE|BITREM|RODOTREM|CAVALO/.test(t)) return 'CARRETA';
+  if (/TRUCK|TRUCAD/.test(t)) return 'TRUCK';
+  if (/TOCO/.test(t)) return 'TOCO';
+  if (/\bVUC\b/.test(t)) return 'VUC';
+  if (/3\/4|TRES QUARTOS|MEDIO/.test(t)) return 'MEDIO';
+  if (/LEVE|UTILIT|VAN\b|FIORINO|PICK|SAVEIRO|KOMBI|STRADA|MONTANA|HR\b/.test(t)) return 'LEVE';
+  return '';
+}
+/* A carga do relatorio pelo numero inteiro ou pelos ultimos digitos (so se uma termina assim). */
+function cgCargaDoRelatorio(v) {
+  const num = String(v || '').replace(/\D+/g, ''), cargas = ((CG.vivo || CG.dados).snapshot || {}).cargas || [];
+  if (num.length < 2) return null;
+  const exata = cargas.find((c) => c.n === num);
+  if (exata) return exata;
+  const m = num.length <= 5 ? cargas.filter((c) => c.n.length > num.length && c.n.slice(-num.length) === num) : [];
+  return m.length === 1 ? m[0] : null;
+}
+/* O box: primeiro os livres (na ordem das docas), depois os das lojas, os que tem carga e os bloqueados. */
+function cgOpcoesBoxForm(atual) {
+  const docas = cgMapaNaOrdem();
+  const op = (b) => `<option value="${b.numero}"${b.numero === atual ? ' selected' : ''}${b.estado === 'BLOQUEADO' ? ' disabled' : ''}>Box ${b.numero} — ${esc(CG_BOX_EST[b.estado])}${b.loja ? ' · Loja ' + esc(b.loja) : ''}${b.itens.length ? ' (' + b.itens.map((i) => cgSbCurto(i.n)).join(', ') + ')' : ''}${b.estado === 'BLOQUEADO' && b.obs ? ' — ' + esc(b.obs) : ''}</option>`;
+  const grupo = (rot, l) => l.length ? `<optgroup label="${esc(rot)}">${l.map(op).join('')}</optgroup>` : '';
+  const livres = docas.filter((b) => b.estado === 'LIVRE' && !b.loja), lojas = docas.filter((b) => b.estado === 'LIVRE' && b.loja);
+  const comCarga = docas.filter((b) => b.estado !== 'LIVRE' && b.estado !== 'BLOQUEADO'), bloq = docas.filter((b) => b.estado === 'BLOQUEADO');
+  return `<option value="0"${!atual ? ' selected' : ''}>Pátio (sem box)</option>` + grupo('Livres (' + livres.length + ')', livres) + grupo('Reservados para as lojas', lojas) +
+    grupo('Com carga', comCarga) + grupo('Bloqueados', bloq);
+}
+function cgTiposHtml(sel) {
+  const P = CG.dados.patio;
+  return `<fieldset class="cg-tipos"><legend>Tipo de veículo <small id="cgf-tipo-dica"></small></legend><div class="cg-tipos-grade">${P.tipos.map((t) => {
+    const marcado = sel && t === sel;
+    return `<label class="cg-tipo${marcado ? ' sel' : ''}" data-tipo="${t}"><input type="radio" name="cgf-tipo" value="${t}"${marcado ? ' checked' : ''} onchange="cgfTipoMudou(this, true)">
+      <span class="cg-tipo-img">${cgCamHorizHtml(t, 24)}</span><span class="cg-tipo-nome">${esc(CG_VEIC[t].nome)}</span></label>`;
+  }).join('')}</div></fieldset>`;
+}
+function cgfTipoMudou(inp, pessoa) {
+  document.querySelectorAll('.cg-tipo').forEach((e) => e.classList.toggle('sel', !!(inp && e.contains(inp))));
+  if (pessoa) { const f = el('cg-form-carreg'); if (f) f.dataset.tipoPessoa = '1'; const d = el('cgf-tipo-dica'); if (d) d.textContent = ''; }
+}
+/* O tipo sugerido (do relatorio ou do ultimo registro da placa), se a pessoa ainda nao escolheu. */
+function cgfSugerirTipo(t, de) {
+  const f = el('cg-form-carreg');
+  if (!f || !t || f.dataset.tipoPessoa) return;
+  const inp = f.querySelector('input[name="cgf-tipo"][value="' + t + '"]');
+  if (!inp) return;
+  inp.checked = true; cgfTipoMudou(inp, false);
+  const d = el('cgf-tipo-dica'); if (d) d.textContent = '· ' + de;
+}
+/* A carga escolhida: o cartao com o andamento do relatorio; o box e o tipo do relatorio como sugestao. */
+function cgfCargaMudou() {
+  const info = el('cgf-carga-info');
+  if (!info) return;
+  const v = val('cgf-carga'), c = cgCargaDoRelatorio(v);
+  if (!c) {
+    info.innerHTML = v.replace(/\D+/g, '').length >= 2 ? '<p class="cg-fc-aviso">Não está na situação de carga mais recente (ou mais de uma termina assim): confira o número inteiro.</p>' : '';
+    return;
+  }
+  const e = cgEstadoCarga(c), ja = cgPatioDe(c.n), loja = cgLojaDe(c.n);
+  const bx = Number(String(c.bx || '').replace(/\D+/g, '')) || 0;
+  info.innerHTML = `<div class="cg-fc-carga${c.h ? ' h24' : ''}">
+    <span class="cg-fc-carga-n"><b class="cg-num">${esc(c.n)}</b>${c.h ? '<i class="cg-24">24 h</i>' : ''}${loja ? '<i class="cg-loja-tag">Loja</i>' : ''}<span class="cg-fc-pct cg-num">${cgPctBaixo(e.pct)}</span></span>
+    <span class="cg-fc-carga-nm">${esc(c.nm || '')}</span>
+    <small>${esc(c.v || 'sem veículo no relatório')}${bx ? ' · box ' + bx + ' no relatório' : ''} · ${esc(CG_SEQ_ESTADO[e.estado] || '')}${e.gargalo ? ' · gargalo: ' + esc(cgNomeDep(e.gargalo)) : ''}</small>
+    ${ja ? `<small class="cg-fc-ja">Já está no pátio: ${ja.etapa === 'CARREGADA' ? 'carregada' : (ja.box ? 'box ' + ja.box : 'sem box')}${ja.virtual ? ' (do relatório)' : ''}.</small>` : ''}</div>`;
+  const sb = el('cgf-box');
+  if (sb && !sb.dataset.mexeu && !Number(sb.value) && bx) {
+    const b = CG.dados.patio.mapa[bx - 1];
+    if (b && b.estado === 'LIVRE') sb.value = String(bx);
+  }
+  cgfSugerirTipo(cgTipoDoTexto(c.v), 'do relatório');
+}
+/* O motorista do cadastro: o nome completo e a placa no veiculo (se estiver vazio ou veio do cadastro). */
+function cgfMotoristaMudou(fim) {
+  const i = el('cgf-motorista'), info = el('cgf-mot-info');
+  if (!i || !info) return;
+  const m = cgMotoristaDoCadastro(i.value);
+  if (!m) { info.innerHTML = ''; return; }
+  if (fim) i.value = cgRotuloMotorista(m);
+  const v = el('cgf-veiculo');
+  if (v && m.placa && (!v.value || v.dataset.auto)) { v.value = m.placa; v.dataset.auto = '1'; cgfVeiculoMudou(); }
+  info.innerHTML = `<p class="cg-fc-ok">✓ Do cadastro${m.codigo ? ': cód. ' + esc(m.codigo) : ''}${m.placa ? ' · placa ' + esc(m.placa) : ''}</p>`;
+}
+/* O tipo do ultimo registro com a mesma placa. */
+function cgfVeiculoMudou() {
+  const v = cgNorm(val('cgf-veiculo'));
+  if (!v) return;
+  const x = cgLinhasControle().filter((l) => cgNorm(l.veiculo) === v && l.tipo && l.tipo !== 'OUTRO')[0];
+  if (x) cgfSugerirTipo(x.tipo, 'do último registro da placa');
+  else cgfSugerirTipo(cgTipoDoTexto(v), 'pelo nome do veículo');
+}
+function cgfAgora() { const i = el('cgf-chegada'); if (i) { i.value = cgIsoLocalAgora().slice(11, 16); } }
 function cgFormCarregamento(id, preset) {
   const P = CG.dados.patio, x = id ? cgAcharCarreg(id) : null, v = Object.assign({}, x ? { carga: x.n, complemento: x.comp, prioridade: x.prio, box: x.box, veiculo: x.veiculo, tipo: x.tipo, motorista: x.motorista,
     situacao: x.situacao, previsao: x.previsao, observacao: x.obs, descricao: x.descricao } : {}, preset || {});
   const cargas = ((CG.vivo || CG.dados).snapshot || {}).cargas || [];
-  const tipoSel = cgTipoVeiculoCli(v.tipo || '');
-  abrirJanela(x ? 'Carga ' + x.n : 'Registrar carga no pátio', `<form class="cg-form cg-form-carreg" id="cg-form-carreg" onsubmit="event.preventDefault(); cgSalvarCarregamento(${jsArg(id || '')})">
-    <div class="cg-form-grade">
-      <label><span>Carga</span><input id="cgf-carga" list="cgf-cargas" required inputmode="numeric" autocomplete="off" value="${esc(v.carga || '')}" placeholder="763154 ou 154" ${x ? 'readonly' : ''}>
-        <datalist id="cgf-cargas">${cargas.slice(0, 400).map((c) => `<option value="${esc(c.n)}">${esc(c.nm)}</option>`).join('')}</datalist></label>
-      <label><span>Box</span><select id="cgf-box">${cgOpcoesBox(Number(v.box) || 0)}</select></label>
-      <label><span>Veículo (placa ou número)</span><input id="cgf-veiculo" maxlength="30" value="${esc(v.veiculo || '')}" autocomplete="off"></label>
-      <label><span>Motorista</span><input id="cgf-motorista" maxlength="80" list="cgl-motoristas" value="${esc(v.motorista || '')}" autocomplete="off" onchange="const m = cgMotoristaDoCadastro(this.value); if (m) { this.value = cgRotuloMotorista(m); if (m.placa && !val('cgf-veiculo')) el('cgf-veiculo').value = m.placa; }"></label>
-      <label><span>Descrição (destino)</span><input id="cgf-descricao" maxlength="80" list="cgl-destinos" value="${esc(v.descricao || '')}" autocomplete="off"></label>
-      <label><span>Observação (situação)</span><select id="cgf-situacao"><option value="">(sem situação)</option>${P.situacoes.map((s) => `<option${s === v.situacao ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
-      <label><span>Prioridade</span><input id="cgf-prioridade" maxlength="20" value="${esc(v.prioridade || '')}" placeholder="1, ALTA..."></label>
-      ${x ? '' : '<label><span>Chegada (se já chegou)</span><input id="cgf-chegada" type="time"></label>'}
-      <label><span>Horário de chegada</span><input id="cgf-previsao" type="time" value="${esc(v.previsao || '')}"></label>
-      <label><span>Complemento</span><input id="cgf-complemento" maxlength="40" value="${esc(v.complemento || '')}"></label>
+  const tipoSel = v.tipo ? cgTipoVeiculoCli(v.tipo) : '';
+  const volta = preset && preset.volta ? Number(preset.volta) : 0;
+  cgPedirVeiculos();
+  const campo = (rot, html, dica, cls) => `<label class="cg-fc-campo${cls ? ' ' + cls : ''}"><span class="cg-fc-rot">${rot}</span>${html}${dica ? `<small class="cg-fc-dica">${dica}</small>` : ''}</label>`;
+  cgGaveta(x ? 'Carga ' + x.n : 'Registrar carga no pátio', `<form class="cg-form cg-form-carreg cg-fc" id="cg-form-carreg" autocomplete="off" onsubmit="event.preventDefault(); cgSalvarCarregamento(${jsArg(id || '')}, ${volta})">
+    <div class="cg-fc-grade">
+      <section class="cg-fc-sec" aria-labelledby="cgf-s1"><h3 id="cgf-s1"><i>1</i>Carga e box</h3>
+        ${campo('Carga', `<input id="cgf-carga" list="cgf-cargas" required inputmode="numeric" value="${esc(v.carga || '')}" placeholder="763154 ou 154" ${x ? 'readonly' : ''} oninput="cgfCargaMudou()" onchange="cgfCargaMudou()">
+          <datalist id="cgf-cargas">${cargas.slice(0, 400).map((c) => `<option value="${esc(c.n)}">${esc((c.h ? '24 h · ' : '') + (c.nm || '') + (c.bx ? ' · box ' + c.bx : ''))}</option>`).join('')}</datalist>`, x ? '' : 'O número inteiro ou os últimos dígitos; a lista mostra as cargas do relatório.')}
+        <div id="cgf-carga-info" class="cg-fc-info" aria-live="polite"></div>
+        ${campo('Box', `<select id="cgf-box" onchange="this.dataset.mexeu = '1'">${cgOpcoesBoxForm(Number(v.box) || 0)}</select>`, 'Os livres primeiro, na ordem das docas.')}
+        <div class="cg-fc-dupla">${campo('Prioridade', `<input id="cgf-prioridade" maxlength="20" value="${esc(v.prioridade || '')}" placeholder="1, ALTA...">`)}
+          ${campo('Complemento', `<input id="cgf-complemento" maxlength="40" value="${esc(v.complemento || '')}">`)}</div>
+      </section>
+      <section class="cg-fc-sec" aria-labelledby="cgf-s2"><h3 id="cgf-s2"><i>2</i>Motorista e veículo</h3>
+        ${campo('Motorista', `<input id="cgf-motorista" maxlength="80" list="cgl-motoristas" value="${esc(v.motorista || '')}" placeholder="Nome ou código do cadastro" oninput="cgfMotoristaMudou(false)" onchange="cgfMotoristaMudou(true)">`)}
+        <div id="cgf-mot-info" class="cg-fc-info" aria-live="polite"></div>
+        ${campo('Veículo (placa ou número)', `<input id="cgf-veiculo" maxlength="30" value="${esc(v.veiculo || '')}" placeholder="ABC1D23" oninput="delete this.dataset.auto" onchange="cgfVeiculoMudou()">`)}
+        ${campo('Descrição (destino)', `<input id="cgf-descricao" maxlength="80" list="cgl-destinos" value="${esc(v.descricao || '')}" placeholder="Rota, cidade...">`)}
+      </section>
+      <section class="cg-fc-sec" aria-labelledby="cgf-s3"><h3 id="cgf-s3"><i>3</i>Chegada e situação</h3>
+        ${x ? '' : campo('Chegou às (se já está no CD)', `<span class="cg-fc-linha"><input id="cgf-chegada" type="time"><button type="button" class="cg-btn cg-btn-claro" onclick="cgfAgora()">Agora</button></span>`)}
+        ${campo('Horário de chegada (previsto)', `<input id="cgf-previsao" type="time" value="${esc(v.previsao || '')}">`)}
+        ${campo('Observação (situação)', `<select id="cgf-situacao"><option value="">(sem situação)</option>${P.situacoes.map((s) => `<option${s === v.situacao ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>`)}
+        ${campo('Observação', `<textarea id="cgf-obs" rows="2" maxlength="300">${esc(v.observacao || '')}</textarea>`)}
+      </section>
     </div>
-    <fieldset class="cg-tipos"><legend>Tipo de veículo</legend>${P.tipos.map((t) => `<label class="cg-tipo${t === tipoSel && (v.tipo || '') ? ' sel' : ''}"><input type="radio" name="cgf-tipo" value="${t}"${t === tipoSel && (v.tipo || '') ? ' checked' : ''} onchange="document.querySelectorAll('.cg-tipo').forEach((e) => e.classList.toggle('sel', e.contains(this)))">${cgVeiculoSvg(t)}<span>${esc(CG_VEIC[t].nome)}</span></label>`).join('')}</fieldset>
-    <label class="cg-rotulo" for="cgf-obs">Observação</label><textarea id="cgf-obs" rows="2" maxlength="300">${esc(v.observacao || '')}</textarea>
-    <p class="cg-nota">Sem tipo marcado, o GSL usa o veículo da situação de carga. Enter salva.</p>${cgCtlListasHtml()}
+    ${cgTiposHtml(tipoSel)}
+    <p class="cg-nota">Sem tipo marcado, o GSL usa o veículo da situação de carga. <b>Enter</b> salva.</p>${cgCtlListasHtml()}
     <button type="submit" class="oculto" aria-hidden="true" tabindex="-1"></button>
-  </form>`, `<button class="botao secundario" onclick="fecharJanela()">Cancelar</button><button class="botao" id="cgf-salvar" onclick="cgSalvarCarregamento(${jsArg(id || '')})">Salvar</button>`);
-  setTimeout(() => { const i = el(x ? 'cgf-box' : 'cgf-carga'); if (i) i.focus(); }, 50);
+  </form>`, `<button type="button" class="cg-btn cg-btn-claro cg-fc-btn" onclick="${volta ? `cgPainelDoca(${volta})` : 'cgFecharGaveta()'}">${volta ? '← Voltar ao box' : 'Cancelar'}</button><button type="button" class="cg-btn cg-btn-primario cg-fc-btn" id="cgf-salvar" onclick="cgSalvarCarregamento(${jsArg(id || '')}, ${volta})">${x ? 'Salvar' : 'Registrar carga'}</button>`,
+  { larga: true, foco: x ? 'cgf-box' : 'cgf-carga', tipo: 'form' });
+  if (v.carga) cgfCargaMudou();
+  if (v.motorista) cgfMotoristaMudou(false);
 }
-async function cgSalvarCarregamento(id) {
+async function cgSalvarCarregamento(id, volta) {
   const tipo = (document.querySelector('input[name="cgf-tipo"]:checked') || {}).value || '';
   const params = { op: 'salvar', id: id, carga: val('cgf-carga'), box: Number(val('cgf-box')) || 0, veiculo: val('cgf-veiculo'), motorista: val('cgf-motorista'),
     situacao: val('cgf-situacao'), prioridade: val('cgf-prioridade'), previsao: val('cgf-previsao'), complemento: val('cgf-complemento'), observacao: val('cgf-obs'), tipo: tipo,
     descricao: val('cgf-descricao') };
   if (el('cgf-chegada')) params.chegada = val('cgf-chegada');
+  if (!params.carga) { avisar('Escreva o número da carga.', true); const c = el('cgf-carga'); if (c) c.focus(); return; }
   const b = el('cgf-salvar'); if (b) b.disabled = true;
   const ok = await cgAoVivo('carregamentoCarga', params, () => {}, () => {});
-  if (ok) fecharJanela(); else if (b) b.disabled = false;
+  if (!ok) { if (b) b.disabled = false; return; }
+  if (volta && CG.dados.patio && CG.dados.patio.mapa[volta - 1]) cgPainelDoca(volta); else cgFecharGaveta();
 }
 function cgMenuBox(n) { cgPainelDoca(n); }
 /*
- * O PAINEL DE UMA DOCA (toque ou clique na coluna do quadro, ou no numero do cartao): o veiculo, as cargas com
- * Chegou / Carregando / Carregada / editar, os avisos do box, a reserva da loja, registrar e bloquear. Fica
- * aberto e se atualiza sozinho quando o patio muda (ao vivo ou depois de uma acao).
+ * A GAVETA DE UMA DOCA (toque ou clique na doca, ou no numero do cartao): a cena do box (o caminhao deitado na
+ * porta), o veiculo, os avisos, as cargas com Chegou / Carregando / Carregada / Editar, a reserva da loja,
+ * registrar e bloquear. Fica aberta e se atualiza sozinha quando o patio muda (ao vivo ou depois de uma acao).
  */
 function cgPainelDoca(n) {
   const P = CG.dados.patio;
   if (!P || !P.mapa[n - 1]) return;
-  abrirJanela('Box ' + n, cgPainelDocaHtml(n), '<button class="botao secundario" onclick="fecharJanela()">Fechar</button>');
+  cgPedirVeiculos();
+  cgGaveta('Box ' + n, cgPainelDocaHtml(n), '<button type="button" class="cg-btn cg-btn-claro cg-fc-btn" onclick="cgFecharGaveta()">Fechar</button>', { tipo: 'doca' });
 }
 function cgPainelDocaHtml(n) {
   const P = CG.dados.patio, b = P.mapa[n - 1], pode = CG.dados.podeEditar && !CG.hist;
   if (!b) return '';
-  const x0 = b.itens.find((x) => x.noBox) || b.itens.find((x) => !x.virtual) || null;
+  const x0 = cgSbVeicDaDoca(b);
+  const comVeic = x0 && (b.estado === 'OCUPADO' || b.estado === 'CARREGANDO');
   const al = cgAlertasPatio().filter((a) => a.box === n);
-  const est = b.estado.toLowerCase();
-  return `<div class="cg-mover cg-doca-painel" data-box="${n}">
-    <div class="cg-dp-topo"><span class="cg-dp-num cg-num">${n}</span><span class="cg-dp-est cg-sb-est-${est}">${esc(cgSbEstadoTexto(b))}</span>
-      ${b.loja ? `<span class="cg-dp-loja">${esc(cgLojaRotulo(b))}</span>` : ''}${b.estado === 'BLOQUEADO' && b.obs ? `<span class="cg-dp-loja">${esc(b.obs)}</span>` : ''}</div>
-    ${x0 ? `<div class="cg-dp-veic"><div class="cg-carreg-menu-veic">${cgVeiculoSvg(x0.tipo, b.estado === 'RESERVADO' ? 'fantasma' : '')}</div>
-      <p class="cg-mover-quem"><b>${esc(x0.veiculo || CG_VEIC[cgTipoVeiculoCli(x0.tipo)].nome)}</b><span>${esc(CG_VEIC[cgTipoVeiculoCli(x0.tipo)].nome)}${x0.motorista ? ' · ' + esc(x0.motorista) : ''}${b.noBox ? ' · encostou às ' + esc(cgHora(b.noBox)) : (x0.previsao ? ' · previsão ' + esc(x0.previsao) : ' · aguardando o veículo')}</span></p></div>` : ''}
+  const est = b.estado.toLowerCase(), tipoNome = x0 ? CG_VEIC[cgTipoVeiculoCli(x0.tipo)].nome : '';
+  const quando = x0 ? (b.noBox ? 'encostou às ' + cgHora(b.noBox) : (x0.previsao ? 'previsão ' + x0.previsao : 'aguardando o veículo')) : '';
+  const cena = `<div class="cg-dp-cena est-${est}" aria-hidden="true"><div class="cg-dp-patio">
+      ${b.estado === 'BLOQUEADO' ? '<span class="cg-sb-barreira"><i></i></span>' : (x0 ? `<span class="cg-dp-cam">${cgCamHorizHtml(x0.tipo, 46, comVeic ? '' : 'fantasma')}${x0.veiculo ? `<span class="cg-sb-placa cg-num">${esc(x0.veiculo)}</span>` : ''}</span>` :
+        (b.loja ? `<span class="cg-dp-pintado">LOJA ${esc(String(b.loja).toUpperCase())}</span>` : '<span class="cg-dp-pintado">LIVRE</span>'))}
+    </div><div class="cg-dp-parede"><i class="cg-sb-luz"></i><span class="cg-sb-porta"></span></div><div class="cg-dp-numero cg-num">${n}</div></div>`;
+  return `<div class="cg-mover cg-doca-painel est-${est}" data-box="${n}">
+    <div class="cg-dp-topo"><span class="cg-dp-num cg-num">${n}</span><span class="cg-dp-est cg-sb-est-${est}"><i class="cg-sb-luz" aria-hidden="true"></i>${esc(cgSbEstadoTexto(b))}</span>
+      ${b.loja ? `<span class="cg-dp-loja">${esc(cgLojaRotulo(b))}</span>` : ''}${b.estado === 'BLOQUEADO' && b.obs ? `<span class="cg-dp-loja bl">${esc(b.obs)}</span>` : ''}</div>
+    ${cena}
+    ${x0 ? `<dl class="cg-dp-ficha"><div><dt>Veículo</dt><dd>${esc(x0.veiculo || '—')}</dd></div><div><dt>Tipo</dt><dd>${esc(tipoNome)}</dd></div>
+      <div class="largo"><dt>Motorista</dt><dd>${esc(x0.motorista || '—')}</dd></div><div class="largo"><dt>${b.noBox ? 'No box' : 'Chegada'}</dt><dd>${esc(quando)}</dd></div></dl>` : ''}
     ${al.length ? `<ul class="cg-alertas">${al.map((a) => `<li class="g-${a.grav}"><span aria-hidden="true">${CG_ICO_AL[a.grav]}</span><span>${esc(a.texto)}</span></li>`).join('')}</ul>` : ''}
-    <div class="cg-dp-cargas">${b.itens.map(cgCargaNaDocaHtml).join('') || `<p class="cg-nota">${b.estado === 'BLOQUEADO' ? 'Box bloqueado.' : 'Nenhuma carga neste box.'}</p>`}</div>
-    ${pode ? (b.estado === 'BLOQUEADO' ? `<button type="button" class="cg-opcao" onclick="fecharJanela(); cgAoVivo('boxCarga', { numero: ${n}, estado: 'LIVRE' }, () => {}, () => {})">Liberar o box</button>` :
-      `<button type="button" class="cg-opcao" onclick="fecharJanela(); cgFormCarregamento('', { box: ${n} })">+ Registrar carga neste box</button>
-      ${b.itens.some((x) => !x.virtual) ? '' : `<label class="cg-rotulo" for="cg-box-obs">Bloquear (motivo)</label><input id="cg-box-obs" maxlength="120" placeholder="porta quebrada, manutenção...">
-      <button type="button" class="cg-opcao tirar" onclick="const o = val('cg-box-obs'); fecharJanela(); cgAoVivo('boxCarga', { numero: ${n}, estado: 'BLOQUEADO', obs: o }, () => {}, () => {})">Bloquear o box</button>`}`) : ''}
+    <h3 class="cg-dp-sub">Cargas do box <span class="cg-selo neutro">${b.itens.length}</span></h3>
+    <div class="cg-dp-cargas">${b.itens.map((x) => cgCargaNaDocaHtml(x, true)).join('') || `<p class="cg-nota">${b.estado === 'BLOQUEADO' ? 'Box bloqueado.' : 'Nenhuma carga neste box.'}</p>`}</div>
+    ${pode ? `<div class="cg-dp-acoes">${b.estado === 'BLOQUEADO' ? `<button type="button" class="cg-opcao" onclick="cgAoVivo('boxCarga', { numero: ${n}, estado: 'LIVRE' }, () => {}, () => {})">Liberar o box</button>` :
+      `<button type="button" class="cg-opcao primaria" onclick="cgFormCarregamento('', { box: ${n}, volta: ${n} })">+ Registrar carga neste box</button>
+      ${b.itens.some((x) => !x.virtual) ? '' : `<div class="cg-dp-bloq"><label class="cg-rotulo" for="cg-box-obs">Bloquear (motivo)</label><span class="cg-fc-linha"><input id="cg-box-obs" maxlength="120" placeholder="porta quebrada, manutenção...">
+      <button type="button" class="cg-opcao tirar" onclick="const o = val('cg-box-obs'); cgAoVivo('boxCarga', { numero: ${n}, estado: 'BLOQUEADO', obs: o }, () => {}, () => {})">Bloquear o box</button></span></div>`}`}</div>` : ''}
   </div>`;
 }
-/* Depois de redesenhar: o painel da doca aberto mostra o estado novo (o campo que esta sendo digitado fica). */
+/* Depois de redesenhar: a gaveta do box aberta mostra o estado novo (o campo que esta sendo digitado fica). */
 function cgAtualizarPainelDoca() {
-  const j = el('janela'), p = j && !j.classList.contains('oculto') ? j.querySelector('.cg-doca-painel') : null;
+  if (!cgGavetaAberta('doca')) return;
+  const c = el('cg-gaveta-corpo'), p = c && c.querySelector('.cg-doca-painel');
   if (!p || (document.activeElement && p.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) return;
-  el('janela-corpo').innerHTML = cgPainelDocaHtml(Number(p.dataset.box));
+  if (CG.aba !== 'boxes') { cgFecharGaveta(); return; }
+  const n = Number(p.dataset.box), html = cgPainelDocaHtml(n);
+  if (typeof remendar === 'function') remendar(c, html, 6); else c.innerHTML = html;
 }
 function cgImportarBoxes() {
   abrirJanela('Importar da planilha antiga', `<div class="cg-envio"><p>Uma vez, para começar com o estado de hoje: o GSL <b>lê</b> as abas <b>Controle</b>, <b>Situação dos BOXs</b> e <b>Cadastro</b> e cria o pátio (box, carro, descrição, motorista, observação, horário de chegada) e os cadastros (motoristas, destinos, horários, observações). A carga marcada como carregada não entra; a que já está no GSL fica como está. <b>A planilha não é alterada.</b></p>
@@ -2794,7 +2999,7 @@ function cgAjustesHtml() {
       <label><span>Boxes no CD</span><input id="cg-aj-boxes" type="number" min="1" max="99" value="${P.n || 26}"></label>
       <label><span>Ordem das docas (esquerda → direita)</span><input id="cg-aj-ordem" value="${esc(P.ordemTexto || '26-1')}" placeholder="26-1"></label>
       <label class="largo"><span>Boxes reservados para as lojas</span><input id="cg-aj-lojas" value="${esc(P.lojasTexto || '')}" placeholder="1-2 = Feira de Santana; 3 = Vitória da Conquista"></label>
-      <label><span>Ruas por andar do flowrack</span><input id="cg-aj-ruas" value="${esc(((d.flowrack || {}).ruas || [6, 6, 6, 6, 6]).every((x, i, a) => x === a[0]) ? String(((d.flowrack || {}).ruas || [6])[0]) : ((d.flowrack || {}).ruas || []).join(','))}" placeholder="6 ou 6,6,6,8,8"></label>
+      <label><span>Ruas por andar do flowrack</span><input id="cg-aj-ruas" value="${esc(((d.flowrack || {}).ruas || [6, 6, 6, 6]).every((x, i, a) => x === a[0]) ? String(((d.flowrack || {}).ruas || [6])[0]) : ((d.flowrack || {}).ruas || []).join(','))}" placeholder="6 ou 6,6,8,8 (1º ao 4º)"></label>
       <label><span>Cargas da sequência em andamento</span><input id="cg-aj-curso" type="number" min="1" max="30" value="${(d.sequencia && d.sequencia.nEmCurso) || 5}"></label>
       <button type="submit" class="cg-btn cg-btn-claro">Salvar ajustes</button>
     </form>
@@ -2809,7 +3014,7 @@ function cgSalvarAjustes() {
 function cgAplicarHistorico() {
   const v = CG.vivo, h = CG.hist;
   const cont = {};
-  (v.depositos || []).forEach((d) => { const e = ((h.snapshot.resumo || {}).equipe || {})[d.id] || {}; cont[d.id] = { sep: e.sep || 0, conf: e.conf || 0, andares: [0, 0, 0, 0, 0] }; });
+  (v.depositos || []).forEach((d) => { const e = ((h.snapshot.resumo || {}).equipe || {})[d.id] || {}; cont[d.id] = { sep: e.sep || 0, conf: e.conf || 0, andares: [0, 0, 0, 0] }; });
   CG.dados = Object.assign({}, v, { snapshot: h.snapshot, indicadores: h.indicadores, podeEditar: false, contagemFixa: cont, equipe: [], equipamentos: [], pessoas: [], sequencia: null, patio: null });
 }
 async function cgAbrirHistorico(id, comparar) {
@@ -3078,7 +3283,7 @@ function cgCandidatosPelaFuncao() {
   const aloc = {};
   (d.equipe || []).forEach((p) => { aloc[p.k] = true; });
   const andares = {};
-  (d.equipe || []).forEach((p) => { if (p.papel === 'SEPARADOR' && p.andar >= 0) { andares[p.dep] = andares[p.dep] || []; andares[p.dep][p.andar] = (andares[p.dep][p.andar] || 0) + 1; } });
+  (d.equipe || []).forEach((p) => { if (p.papel === 'SEPARADOR' && p.andar >= 1) { andares[p.dep] = andares[p.dep] || []; andares[p.dep][p.andar] = (andares[p.dep][p.andar] || 0) + 1; } });
   const itens = [], semDep = [];
   cgPessoasAtivas().forEach((p) => {
     if (aloc[p.k] || cgFaltou(p.k)) return;
@@ -3089,8 +3294,8 @@ function cgCandidatosPelaFuncao() {
     const info = cgDepInfo(z.dep), destino = { dep: z.dep, papel: z.papel };
     if (info.andares && z.papel === 'SEPARADOR') {
       const a = andares[z.dep] = andares[z.dep] || [];
-      let menor = 0;
-      for (let i = 0; i < info.andares; i++) if ((a[i] || 0) < (a[menor] || 0)) menor = i;
+      let menor = 1;                       // 30/11: andares 1 a 4
+      for (let i = 1; i <= info.andares; i++) if ((a[i] || 0) < (a[menor] || 0)) menor = i;
       a[menor] = (a[menor] || 0) + 1;
       destino.andar = menor;
     }
@@ -3470,15 +3675,17 @@ async function cgCtlSalvarLote(linhas, aplicar) {
   return r;
 }
 
-/* ---------------- SITUACAO DOS BOXs: a fila de docas como na aba da planilha ---------------- */
+/* ---------------- SITUACAO DOS BOXs: a parede das docas vista de cima ---------------- */
 /*
- * A copia fiel da aba "Situacao dos BOXs" da planilha do carregamento, que e a planta das docas do CD: a faixa com
- * o caminhao da Bartofil e "BOX DE CARREGAMENTO FEIRA DE SANTANA" e UMA fila de docas, da esquerda para a direita na
- * ordem do CD (26, 25 ... 1; parametro CARGA_BOXES_ORDEM). Cada doca, de cima para baixo: o patio (cinza) com o
- * veiculo e a faixa do tipo nas cores da formatacao condicional da planilha (T... azul, LEVE azul-claro, 3/4 azul,
- * F... petroleo, outro roxo), o NUMERO no amarelo, a SITUACAO (Livre verde / Ocupado vermelho, escrita em pe) e as
- * cargas do box (numero curto, com a separacao e a conferencia do PDF). Toque na doca: o painel com as acoes;
- * arraste uma carga (do patio, da grade Controle ou de outra doca) para a doca para por no box.
+ * 28/11 — "ficou identico a planilha... cade os caminhoes na miniatura? cade a emulacao do box?" (gerente).
+ * A MESMA arrumacao da aba "Situacao dos BOXs" da planilha (UMA fila de docas na ordem do CD, 26 ... 1, o
+ * numero no amarelo, Livre verde / Ocupado vermelho, as cargas embaixo, os boxes das lojas), agora como as docas
+ * vistas de cima: em cima o PATIO (asfalto, as faixas pintadas, a pista), no meio a PAREDE com a porta de cada
+ * box (moldura zebrada, nivelador, batentes e a luz: verde Livre, vermelha Ocupado, ambar Carregando/Reservado),
+ * e embaixo o piso da doca com as cargas do box. Os caminhoes da Bartofil vistos de cima (CargaVeiculos.html,
+ * pedido so quando a vista aparece) ficam DE RE: a traseira encosta na porta e a cabine aponta para o patio; o
+ * comprimento segue o tipo (carreta a mais comprida, Leve a mais curta). Toque na doca: a gaveta do box com as
+ * acoes; arraste uma carga (do patio, da grade Controle ou de outra doca) para a doca para por no box.
  */
 function cgSbEstadoTexto(b) { return { LIVRE: 'Livre', OCUPADO: 'Ocupado', CARREGANDO: 'Carregando', RESERVADO: 'Reservado', BLOQUEADO: 'Bloqueado' }[b.estado] || b.estado; }
 /* O texto da faixa do veiculo, como eles escrevem na planilha (TRUCK, TOCO, 3/4, LEVE, VUC, CARRETA). */
@@ -3499,9 +3706,107 @@ function cgSbVeicCor(txt) {
 }
 function cgSbCurto(n) { n = String(n || ''); return n.length > 3 ? n.slice(-3) : n; }
 const CG_SB_MAX_CARGAS = 7;
+
+/* ---- os veiculos vistos de cima ---- */
+/*
+ * A imagem de cada tipo (CargaVeiculos.html; ver ferramentas/embutir-veiculos.js): o Leve e a Fiat Fiorino. Para
+ * trocar uma imagem basta por o .webp novo em ferramentas/imagens/veiculos e rodar a ferramenta: o comprimento na
+ * tela (altura / largura) vem da propria imagem, todas com a mesma largura (a carreta, a mais comprida; a Fiorino,
+ * a mais curta). CG_CAM_COMP: o comprimento antes de a imagem chegar (e o do desenho de reserva); CG_CAM_AJUSTE
+ * encurta um pouco a imagem do 3/4 (o desenho veio do tamanho do toco, e o 3/4 e menor).
+ */
+const CG_CAM_IMG = { CARRETA: 'carreta', TRUCK: 'truck', TOCO: 'toco', MEDIO: 'tresquartos', VUC: 'vuc', LEVE: 'fiorino', OUTRO: 'truck' };
+const CG_CAM_COMP = { CARRETA: 5.4, TRUCK: 3.16, TOCO: 2.72, MEDIO: 2.47, VUC: 2.1, LEVE: 1.92, OUTRO: 3.16 };
+const CG_CAM_AJUSTE = { tresquartos: 0.92 };
+const CG_CAM_GUARDA = 'gsl_veiculos_cima2';
+let CG_CAM = null, CG_CAM_FALHOU = 0, CG_CAM_DADOS = null;
+/* O desenho (SVG, de cima, cabine em cima) — do Leve e de quem ainda nao tem a imagem. */
+function cgCamSvg(tipo) {
+  const t = cgTipoVeiculoCli(tipo), H = Math.round(100 * CG_CAM_COMP[t]);
+  if (t === 'LEVE') {
+    return `<svg viewBox="0 0 100 ${H}" aria-hidden="true" focusable="false"><rect x="4" y="34" width="12" height="8" rx="3" fill="#1d2233"/><rect x="84" y="34" width="12" height="8" rx="3" fill="#1d2233"/>
+      <path d="M22 ${H - 3} Q14 ${H - 3} 14 ${H - 12} V34 Q14 6 50 4 Q86 6 86 34 V${H - 12} Q86 ${H - 3} 78 ${H - 3} Z" fill="#f4f6fa" stroke="#c7ccd8" stroke-width="2"/>
+      <path d="M20 30 Q50 20 80 30 L76 50 Q50 45 24 50 Z" fill="#2b3550"/><rect x="22" y="56" width="56" height="${H - 66}" rx="6" fill="#ffffff" stroke="#d7dbe5" stroke-width="1.5"/>
+      <rect x="35" y="${Math.round(H * 0.45)}" width="30" height="${Math.round(H * 0.34)}" rx="2" fill="#1a1e82"/><rect x="60" y="${Math.round(H * 0.47)}" width="2.4" height="${Math.round(H * 0.3)}" fill="#fbb917"/>
+      <rect x="25" y="58" width="2.5" height="${H - 70}" fill="#1e9e57"/><rect x="72.5" y="58" width="2.5" height="${H - 70}" fill="#fbb917"/></svg>`;
+  }
+  const cab = 64;
+  return `<svg viewBox="0 0 100 ${H}" aria-hidden="true" focusable="false"><rect x="0" y="22" width="10" height="9" rx="3" fill="#1d2233"/><rect x="90" y="22" width="10" height="9" rx="3" fill="#1d2233"/>
+    <path d="M10 ${cab} V16 Q10 3 24 3 H76 Q90 3 90 16 V${cab} Z" fill="#1a1e82"/><rect x="26" y="14" width="48" height="26" rx="4" fill="#2b3290"/>
+    <rect x="6" y="${cab + 4}" width="88" height="${H - cab - 6}" rx="3" fill="#ffffff" stroke="#d7dbe5" stroke-width="1.5"/>
+    <rect x="10" y="${cab + 8}" width="3" height="${H - cab - 14}" fill="#1e9e57"/><rect x="87" y="${cab + 8}" width="3" height="${H - cab - 14}" fill="#fbb917"/>
+    <rect x="32" y="${Math.round(cab + (H - cab) * 0.32)}" width="36" height="${Math.round((H - cab) * 0.36)}" rx="2" fill="#1a1e82"/></svg>`;
+}
+/* O veiculo de cima (cabine em cima). cls: fantasma (o veiculo ainda nao chegou). */
+function cgCamHtml(tipo, cls) {
+  const t = cgTipoVeiculoCli(tipo);
+  return `<span class="cg-cam ${cls || ''}" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" role="img" aria-label="${esc(CG_VEIC[t].nome)}">${cgCamSvg(t)}${t === 'OUTRO' ? '<i class="cg-cam-q" aria-hidden="true">?</i>' : ''}</span>`;
+}
+/* O mesmo veiculo deitado (cabine a direita, traseira a esquerda: a marca do teto fica legivel): a altura h em px; o comprimento segue o tipo. */
+function cgCamHorizHtml(tipo, h, cls) {
+  const t = cgTipoVeiculoCli(tipo);
+  return `<span class="cg-cam-h" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" style="--h:${h}px">${cgCamHtml(t, cls)}</span>`;
+}
+function cgB64Normal(b) { return String(b || '').replace(/-/g, '+').replace(/_/g, '/'); }
+/* As imagens viram regras de estilo (uma vez): a tela redesenha sem repetir os dados de cada caminhao. imgs: { nome: { b, r } } (r = altura / largura). */
+function cgCamAplicar(imgs) {
+  CG_CAM_DADOS = imgs;
+  let s = el('cg-cam-css');
+  if (!s) { s = document.createElement('style'); s.id = 'cg-cam-css'; document.head.appendChild(s); }
+  s.textContent = Object.keys(imgs).filter((n) => /^[a-z0-9]+$/.test(n) && imgs[n] && imgs[n].b).map((n) => {
+    const l = Math.max(1, Math.min(8, (Number(imgs[n].r) || 3) * (CG_CAM_AJUSTE[n] || 1))).toFixed(3);
+    return `.cg-cam[data-img="${n}"] { background-image: url("data:image/webp;base64,${cgB64Normal(imgs[n].b)}"); --l: ${l}; } .cg-cam-h[data-img="${n}"] { --l: ${l}; } .cg-cam[data-img="${n}"] > svg { visibility: hidden; }`;
+  }).join('\n');
+  document.documentElement.classList.add('cg-cam-ok');
+}
+function cgCamDataUri(tipo) {
+  const n = CG_CAM_IMG[cgTipoVeiculoCli(tipo)];
+  return CG_CAM_DADOS && CG_CAM_DADOS[n] ? 'data:image/webp;base64,' + cgB64Normal(CG_CAM_DADOS[n].b) : '';
+}
+/*
+ * Pede as imagens ao servidor (acao leitorPdf, qual: 'veiculos') so quando a vista aparece; a copia fica na sessao
+ * deste navegador. Sem resposta, a tela fica com os desenhos (e tenta de novo depois de 1 minuto).
+ */
+function cgCarregarVeiculos() {
+  if (CG_CAM) return CG_CAM;
+  if (CG_CAM_FALHOU && Date.now() - CG_CAM_FALHOU < 60000) return Promise.reject(new Error('aguardando'));
+  const t0 = performance.now();
+  CG_CAM = (async () => {
+    let x = null;
+    try { x = JSON.parse(sessionStorage.getItem(CG_CAM_GUARDA) || 'null'); } catch (e) { x = null; }
+    let origem = 'sessao';
+    if (!x || !x.imgs || !Object.keys(x.imgs).length) {
+      origem = 'servidor';
+      const r = await executarAcaoSrv('leitorPdf', { qual: 'veiculos' });
+      if (!r || r.ok === false || !r.imgs) throw new Error((r && r.erro) || 'o servidor não mandou as imagens');
+      x = { carimbo: r.carimbo, imgs: {} };
+      Object.keys(r.imgs).forEach((n) => { const i = r.imgs[n]; x.imgs[n] = { b: i.b64, r: i.w ? i.h / i.w : 3 }; });
+      try { sessionStorage.setItem(CG_CAM_GUARDA, JSON.stringify(x)); } catch (e) { /* sem espaco: a proxima vez pede de novo */ }
+    }
+    cgCamAplicar(x.imgs);
+    if (typeof medirEvento === 'function') medirEvento('modulo', 'veiculos:' + origem, performance.now() - t0, true);
+    return x;
+  })().catch((e) => { CG_CAM = null; CG_CAM_FALHOU = Date.now(); throw e; });
+  return CG_CAM;
+}
+function cgPedirVeiculos() { if (!CG_CAM) setTimeout(() => { cgCarregarVeiculos().catch(() => {}); }, 0); }
+
+/* ---- a doca ---- */
+const CG_DEP_CURTO = { GRANDEZA: 'GRA', MIUDEZA: 'MIU', BLOCADO: 'BLO', PESAVEIS: 'PES', NOBRE: 'NOB', NOBRE_GRANDEZA: 'NG' };
+function cgSbVeicDaDoca(b) { return b.itens.find((x) => x.noBox) || b.itens.find((x) => !x.virtual) || null; }
+function cgSbCargaHtml(x, pode) {
+  const p = x.pdf, sep = p && p.sep != null ? Math.max(0, Math.min(100, p.sep)) : null, conf = p && p.conf != null ? Math.max(0, Math.min(100, p.conf)) : null;
+  const garg = p ? (p.estado === 'pronta' ? '✓' : (p.gargalo ? CG_DEP_CURTO[p.gargalo] || cgNomeDep(p.gargalo).slice(0, 3) : '')) : '';
+  const tit = 'Carga ' + x.n + (x.loja ? ' · Loja ' + x.loja : '') + (p ? ' · separação ' + cgPctBaixo(p.sep) + ' · conferência ' + cgPctBaixo(p.conf) +
+    (p.estado === 'pronta' ? ' · pronta' : (p.gargalo ? ' · gargalo: ' + cgNomeDep(p.gargalo) : '')) : ' · fora do PDF') + (p && p.h ? ' · 24 h' : '');
+  const arrasta = pode && !x.virtual ? ` draggable="true" ondragstart="event.stopPropagation(); cgArrastar(event, 'carreg', ${jsArg(x.id)})" ondragend="cgSoltouFim()"` : '';
+  return `<span class="cg-sb-c${x.virtual ? ' loja' : ''}${x.loja ? ' da-loja' : ''}${p && p.h ? ' h24' : ''}${p && p.estado === 'pronta' ? ' pronta' : ''} et-${x.etapa.toLowerCase()}" data-n="${esc(x.n)}" title="${esc(tit)}"${arrasta}>
+    <span class="cg-sb-c-cab"><b class="cg-num">${esc(cgSbCurto(x.n))}</b>${x.loja ? '<i class="cg-sb-lj" aria-hidden="true">L</i>' : ''}${garg ? `<small class="cg-sb-garg${garg === '✓' ? ' ok' : ''}">${esc(garg)}</small>` : ''}</span>
+    ${p ? `<span class="cg-sb-mini" aria-hidden="true"><i class="s" style="width:${sep == null ? 0 : sep.toFixed(0)}%"></i></span><span class="cg-sb-mini" aria-hidden="true"><i class="c" style="width:${conf == null ? 0 : conf.toFixed(0)}%"></i></span>` : '<small class="cg-sb-fora">fora do PDF</small>'}</span>`;
+}
 function cgSbDocaHtml(b, compacto) {
   const P = CG.dados.patio, pode = CG.dados.podeEditar && !CG.hist;
-  const x0 = b.itens.find((x) => x.noBox) || b.itens.find((x) => !x.virtual) || null;
+  const x0 = cgSbVeicDaDoca(b);
   const comVeic = x0 && (b.estado === 'OCUPADO' || b.estado === 'CARREGANDO');
   const vt = cgSbVeicTexto(x0), est = b.estado.toLowerCase();
   const al = (P.alertas || []).filter((a) => a.box === b.numero && a.tipo !== 'permanencia');
@@ -3513,24 +3818,27 @@ function cgSbDocaHtml(b, compacto) {
   const abre = `role="button" tabindex="0" onclick="cgPainelDoca(${b.numero})" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); cgPainelDoca(${b.numero}); }" aria-label="${esc(rotulo)}"`;
   if (compacto) {
     return `<div class="cg-sb-doca compacta est-${est}${b.loja ? ' loja' : ''}" role="listitem" data-box="${b.numero}"${solta}><div class="cg-sb-alvo" ${abre}>
-      <span class="cg-sb-num cg-num">${b.numero}</span><span class="cg-sb-st cg-sb-est-${est}">${esc(cgSbEstadoTexto(b))}</span>
+      <span class="cg-sb-num cg-num">${b.numero}</span><span class="cg-sb-st cg-sb-est-${est}"><i class="cg-sb-luz" aria-hidden="true"></i>${esc(cgSbEstadoTexto(b))}</span>
       <span class="cg-sb-qtd">${b.itens.length ? b.itens.length + (b.itens.length === 1 ? ' carga' : ' cargas') : '—'}</span>${badge}</div></div>`;
   }
-  const cargas = b.itens.slice(0, CG_SB_MAX_CARGAS).map((x) => {
-    const p = x.pdf, sep = p && p.sep != null ? Math.max(0, Math.min(100, p.sep)) : null, conf = p && p.conf != null ? Math.max(0, Math.min(100, p.conf)) : null;
-    const tit = 'Carga ' + x.n + (x.loja ? ' · Loja ' + x.loja : '') + (p ? ' · separação ' + cgPctBaixo(p.sep) + ' · conferência ' + cgPctBaixo(p.conf) + (p.estado === 'pronta' ? ' · pronta' : '') : ' · fora do PDF') + (p && p.h ? ' · 24 h' : '');
-    const arrasta = pode && !x.virtual ? ` draggable="true" ondragstart="event.stopPropagation(); cgArrastar(event, 'carreg', ${jsArg(x.id)})" ondragend="cgSoltouFim()"` : '';
-    return `<span class="cg-sb-c${x.virtual ? ' loja' : ''}${p && p.h ? ' h24' : ''}${p && p.estado === 'pronta' ? ' pronta' : ''} et-${x.etapa.toLowerCase()}" data-n="${esc(x.n)}" title="${esc(tit)}"${arrasta}>
-      <b class="cg-num">${esc(cgSbCurto(x.n))}</b>${p ? `<span class="cg-sb-mini" aria-hidden="true"><i class="s" style="width:${sep == null ? 0 : sep.toFixed(0)}%"></i></span><span class="cg-sb-mini" aria-hidden="true"><i class="c" style="width:${conf == null ? 0 : conf.toFixed(0)}%"></i></span>` : ''}</span>`;
-  }).join('') + (b.itens.length > CG_SB_MAX_CARGAS ? `<span class="cg-sb-mais">+${b.itens.length - CG_SB_MAX_CARGAS}</span>` : '');
-  const reserva = b.loja ? `<span class="cg-sb-reserva"><b>Reservado</b> Loja ${esc(b.loja)}</span>` : '';
+  const cargas = b.itens.slice(0, CG_SB_MAX_CARGAS).map((x) => cgSbCargaHtml(x, pode)).join('') +
+    (b.itens.length > CG_SB_MAX_CARGAS ? `<span class="cg-sb-mais">+${b.itens.length - CG_SB_MAX_CARGAS}</span>` : '');
+  // o patio na frente da porta: o caminhao de re, a loja pintada no asfalto, a barreira do bloqueado
+  let vaga = '';
+  if (b.estado === 'BLOQUEADO') {
+    vaga = `<span class="cg-sb-barreira" aria-hidden="true"><i></i></span><span class="cg-sb-bloq-txt">${esc(b.obs || 'bloqueado')}</span>`;
+  } else if (x0) {
+    vaga = `<span class="cg-sb-faixa ${cgSbVeicCor(vt)}${comVeic ? '' : ' previsto'}">${esc(vt)}</span>
+      <span class="cg-sb-veic${comVeic ? '' : ' previsto'}" data-tipo="${cgTipoVeiculoCli(x0.tipo)}">${cgCamHtml(x0.tipo, comVeic ? '' : 'fantasma')}${x0.veiculo ? `<span class="cg-sb-placa cg-num">${esc(x0.veiculo)}</span>` : ''}</span>${!comVeic && x0.previsao ? `<span class="cg-sb-prev">${esc(x0.previsao)}</span>` : ''}`;
+  } else if (!b.loja) {
+    vaga = `<svg class="cg-sb-seta" viewBox="0 0 24 40" aria-hidden="true"><path d="M4 4 L12 12 L20 4 M4 16 L12 24 L20 16 M4 28 L12 36 L20 28"/></svg>`;
+  }
+  const reserva = b.loja ? (x0 ? `<span class="cg-sb-reserva fita"><b>Reservado</b> Loja <span class="cg-sb-lnome">${esc(b.loja)}</span></span>` : `<span class="cg-sb-reserva"><b>Reservado</b> Loja ${esc(b.loja)}</span>`) : '';
   return `<div class="cg-sb-doca est-${est}${b.loja ? ' loja' : ''}${comVeic ? ' com-veic' : ''}" role="listitem" data-box="${b.numero}"${solta}><div class="cg-sb-alvo" ${abre}>
-    <div class="cg-sb-patio">${badge}
-      <div class="cg-sb-alto">${x0 ? `<span class="cg-sb-svg">${cgVeiculoSvg(x0.tipo, comVeic ? '' : 'fantasma')}</span>${x0.veiculo ? `<span class="cg-sb-placa cg-num">${esc(x0.veiculo)}</span>` : ''}` : (b.estado === 'BLOQUEADO' ? '<span class="cg-sb-bloq" aria-hidden="true">⛔</span>' : '')}</div>
-      <div class="cg-sb-faixa ${x0 ? cgSbVeicCor(vt) : ''}${x0 && !comVeic ? ' previsto' : ''}">${x0 ? `<span class="cg-sb-vert">${esc(vt)}</span>` : reserva}</div>
-    </div>
+    <div class="cg-sb-vaga">${reserva}${vaga}${badge}</div>
+    <div class="cg-sb-parede" aria-hidden="true"><i class="cg-sb-luz"></i><span class="cg-sb-porta"></span></div>
     <div class="cg-sb-num cg-num">${b.numero}</div>
-    <div class="cg-sb-st cg-sb-est-${est}"><span class="cg-sb-vert">${esc(cgSbEstadoTexto(b))}</span>${x0 && b.loja ? reserva : ''}</div>
+    <div class="cg-sb-st cg-sb-est-${est}"><span class="cg-sb-st-txt">${esc(cgSbEstadoTexto(b))}</span></div>
     <div class="cg-sb-cargas">${cargas}</div>
   </div></div>`;
 }
@@ -3541,18 +3849,21 @@ function cgSbCabHtml() {
 }
 function cgFilaDocasHtml(compacto) {
   const lista = cgMapaNaOrdem();
+  if (!compacto) cgPedirVeiculos();
   return `<div class="cg-sb-rolo${compacto ? ' compacto' : ''}"><div class="cg-sb-fila" role="list" aria-label="Docas, da esquerda para a direita como no CD" style="--cg-sb-n:${lista.length}">${lista.map((b) => cgSbDocaHtml(b, compacto)).join('')}</div></div>`;
 }
 function cgMapaBoxesHtml() {
-  const P = CG.dados.patio, pode = CG.dados.podeEditar && !CG.hist;
+  const P = CG.dados.patio, pode = CG.dados.podeEditar && !CG.hist, c = P.contagem;
+  const chip = (cls, n, rot) => `<span class="cg-sb-cont ${cls}"><i class="cg-sb-luz" aria-hidden="true"></i><b class="cg-num">${n}</b> ${rot}</span>`;
   return `<section class="cg-cartao cg-sb" aria-label="Situação dos BOXs">
     <header class="cg-sb-topo">${cgSbCabHtml()}
-      <span class="cg-mapa-botoes"><span class="cg-selo neutro">${P.contagem.livres} livres · ${P.contagem.ocupados} com veículo${P.contagem.reservados ? ' · ' + P.contagem.reservados + ' reservados' : ''}</span>
+      <span class="cg-mapa-botoes"><span class="cg-sb-conts">${chip('lv', c.livres, c.livres === 1 ? 'livre' : 'livres')}${chip('oc', c.ocupados, 'com veículo')}${c.reservados ? chip('rs', c.reservados, c.reservados === 1 ? 'reservado' : 'reservados') : ''}${c.bloqueados ? chip('bl', c.bloqueados, c.bloqueados === 1 ? 'bloqueado' : 'bloqueados') : ''}</span>
         ${pode ? `<button type="button" class="cg-btn cg-btn-primario" onclick="cgFormCarregamento('')">+ Registrar carga</button>` : ''}
         <button type="button" class="cg-link" onclick="cgImprimirBoxes('mapa')">Imprimir o quadro</button></span></header>
-    ${cgFilaDocasHtml(false)}
-    <p class="cg-legenda-patio cg-sb-legenda"><span class="cg-sb-l lv">Livre</span><span class="cg-sb-l oc">Ocupado (veículo no box)</span><span class="cg-sb-l cr">Carregando</span><span class="cg-sb-l rs">Reservado (carga no box, veículo não chegou)</span><span class="cg-sb-l bl">Bloqueado</span>
+    <div class="cg-sb-cena">${cgFilaDocasHtml(false)}</div>
+    <p class="cg-legenda-patio cg-sb-legenda"><span class="cg-sb-l lv">Livre</span><span class="cg-sb-l oc">Ocupado (veículo no box)</span><span class="cg-sb-l cr">Carregando</span><span class="cg-sb-l rs">Reservado (veículo não chegou)</span><span class="cg-sb-l bl">Bloqueado</span>
       <span class="cg-sb-l vt">Truck / Toco</span><span class="cg-sb-l v3">3/4</span><span class="cg-sb-l vl">Leve</span><span class="cg-sb-l vo">Outro</span>
+      <span class="cg-sb-l cg-sb-l-c">carga: separação · conferência</span><span class="cg-sb-l cg-sb-l-24">24 h</span><span class="cg-sb-l cg-sb-l-lj">carga da loja</span>
       <span class="cg-sb-dica">${pode ? 'Toque na doca para as ações; arraste uma carga para a doca.' : 'Toque na doca para ver as cargas.'}</span></p>
   </section>
   ${cgPatioAlertasHtml()}
@@ -3601,13 +3912,17 @@ function cgSalvarObservacoes() { const t = el('cgc-obs') ? el('cgc-obs').value :
 const CG_QUADRO_CSS_IMPRESSAO = `.sbq { width: 100%; border-collapse: collapse; table-layout: fixed; page-break-inside: avoid; margin-top: 4px; }
   .sbq td { border: 1px solid #000; padding: 0; text-align: center; vertical-align: middle; white-space: normal; background: #fff; }
   .sbq tbody tr:nth-child(even) td { background: inherit; }
-  .sbq .pt td { background: #999 !important; height: 16mm; font-size: 7.5px; color: #111; border-color: #999 #FFCE00; }
-  .sbq .fx td { background: #999 !important; height: 26mm; border-color: #999 #FFCE00; }
+  .sbq .pt td { background: #4a4f57 !important; height: 30mm; font-size: 7.5px; color: #fff; border-color: #4a4f57 #FFCE00; vertical-align: bottom; position: relative; padding-bottom: 1mm; }
+  .sbq .pt td.bq { background: #4a4f57 repeating-linear-gradient(-45deg, rgba(255, 206, 0, .5) 0 2mm, transparent 2mm 4mm) !important; }
+  .sbq .pt img.cam, .sbq .pt .cam-svg { display: block; width: 5.2mm; height: auto; margin: 0 auto; } .sbq .pt .cam-svg svg { width: 100%; height: 100%; display: block; }
+  .sbq .pt .previsto { opacity: .45; } .sbq .pt .pl { display: block; margin: .6mm auto 0; background: #fff; color: #111; font: 700 6.5px Arial, sans-serif; border-top: 1.2px solid #1a3fa0; padding: 0 1px; overflow: hidden; white-space: nowrap; }
+  .sbq .pt .rs { color: #ffce00; }
+  .sbq .fx td { background: #6b7079 !important; height: 14mm; border-color: #6b7079 #FFCE00; }
   .sbq .vt { writing-mode: vertical-rl; transform: rotate(180deg); display: inline-block; font-size: 9px; letter-spacing: .02em; }
   .sbq td.v-t { background: #1C4E9D !important; color: #fff; } .sbq td.v-leve { background: #9FC5E8 !important; color: #000; } .sbq td.v-3 { background: #377AEE !important; color: #fff; }
   .sbq td.v-f { background: #0C343D !important; color: #fff; font-weight: 700; } .sbq td.v-outro { background: #351C75 !important; color: #fff; } .sbq td.previsto { opacity: .55; }
   .sbq .nm td { background: #FFCE00 !important; border: 1.5px solid #071277; font: 800 17px Arial, sans-serif; color: #000; height: 11mm; }
-  .sbq .st td { height: 30mm; font-size: 11px; }
+  .sbq .st td { height: 22mm; font-size: 11px; }
   .sbq td.e-livre { background: #ACEBCD !important; color: #274E13; } .sbq td.e-ocupado, .sbq td.e-carregando { background: #EA9999 !important; color: #660000; }
   .sbq td.e-reservado { background: #FFE599 !important; color: #5C4600; } .sbq td.e-bloqueado { background: #CCCCCC !important; color: #333; }
   .sbq .cg td { background: #D9D9D9 !important; height: 24mm; vertical-align: top; font-size: 8.5px; line-height: 1.35; padding-top: 2px; color: #222; }
@@ -3621,7 +3936,9 @@ function cgQuadroImpressaoHtml() {
   const filial = String(CG.dados.filial || 'Feira de Santana').replace(/^CD\s+/i, '').toUpperCase();
   const linha = (cls, f) => `<tr class="${cls}">${lista.map(f).join('')}</tr>`;
   return `<div class="sbq-cab"><b>BOX DE CARREGAMENTO ${esc(filial)}</b></div><table class="sbq"><tbody>
-    ${linha('pt', (b) => { const x = x0De(b); return `<td>${x && x.veiculo ? esc(x.veiculo) : ''}${b.loja && !x ? `<span class="rs">Reservado Loja ${esc(b.loja)}</span>` : ''}</td>`; })}
+    ${linha('pt', (b) => { const x = x0De(b), com = x && (b.estado === 'OCUPADO' || b.estado === 'CARREGANDO'), uri = x ? cgCamDataUri(x.tipo) : '';
+      const cam = x ? (uri ? `<img class="cam${com ? '' : ' previsto'}" src="${uri}" alt="">` : `<span class="cam-svg${com ? '' : ' previsto'}" style="height:${(CG_CAM_COMP[cgTipoVeiculoCli(x.tipo)] * 5.2).toFixed(1)}mm">${cgCamSvg(x.tipo)}</span>`) : '';
+      return `<td class="${b.estado === 'BLOQUEADO' ? 'bq' : ''}">${cam}${x && x.veiculo ? `<span class="pl">${esc(x.veiculo)}</span>` : ''}${b.loja && !x ? `<span class="rs">Reservado Loja ${esc(b.loja)}</span>` : ''}${b.estado === 'BLOQUEADO' ? '<span class="rs">BLOQUEADO</span>' : ''}</td>`; })}
     ${linha('fx', (b) => { const x = x0De(b), t = cgSbVeicTexto(x), com = x && (b.estado === 'OCUPADO' || b.estado === 'CARREGANDO');
       return `<td class="${x ? cgSbVeicCor(t) + (com ? '' : ' previsto') : ''}">${x ? `<span class="vt">${esc(t)}</span>` : ''}</td>`; })}
     ${linha('nm', (b) => `<td>${b.numero}</td>`)}

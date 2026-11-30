@@ -609,7 +609,7 @@ const PARAMETROS_NOVOS = [
   ['CARGA_BOXES_LOJA', 'Situação de Carga: boxes reservados para as cargas das lojas (box = loja; ex.: 1-2 = Feira de Santana; 3 = Vitória da Conquista; ou nenhum)', '1-2 = Feira de Santana; 3 = Vitória da Conquista'],
   ['CARGA_BOX_PERMANENCIA_MIN', 'Situação de Carga: minutos que um veículo pode ficar encostado no box antes do alerta', '120'],
   ['CARGA_SITUACOES_BOX', 'Situação de Carga: as situações do carregamento (separadas por ponto e vírgula)', CG_SITUACOES_PADRAO_TXT],
-  ['CARGA_FLOWRACK_RUAS', 'Situação de Carga: ruas de cada andar do flowrack do Nobre (um número para todos, ou térreo,1º,2º,3º,4º como 6,6,6,6,6)', '6'],
+  ['CARGA_FLOWRACK_RUAS', 'Situação de Carga: ruas de cada andar do flowrack do Nobre (um número para todos, ou 1º,2º,3º,4º como 6,6,8,8)', '6'],
   ['CARGA_SEQ_EM_CURSO', 'Situação de Carga: quantas cargas do começo da sequência devem estar em andamento ao mesmo tempo', '5']
 ];
 

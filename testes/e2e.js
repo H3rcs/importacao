@@ -5076,7 +5076,7 @@ async function rodar() {
     // deposito Nobre: andares do flowrack
     await f.click('.cg-aba[data-aba="NOBRE"]');
     const andares = await f.evaluate(() => Array.from(document.querySelectorAll('.cg-fr-rotulo span')).map((x) => x.textContent).join('|'));
-    afirmar(andares === '4º andar|3º andar|2º andar|1º andar|Térreo', 'andares do flowrack: ' + andares);
+    afirmar(andares === '4º andar|3º andar|2º andar|1º andar', 'andares do flowrack (30/11: 1º ao 4º, sem térreo): ' + andares);
     await foto(aba, 'carga-desktop-nobre');
     // o mesmo PDF de novo: a previa ja diz que nao e mais novo e o Salvar fica desligado
     await f.click('.cg-btn-primario');
@@ -5270,8 +5270,8 @@ async function rodar() {
     const umA = () => A[a++], umB = () => B[b++];
     [['GRANDEZA', 4], ['NOBRE_GRANDEZA', 2], ['PESAVEIS', 2], ['BLOCADO', 3], ['MIUDEZA', 3]].forEach(([dep, n]) => { for (let i = 0; i < n; i++) mover(i % 2 ? umB() : umA(), dep, 'SEPARADOR'); });
     [['GRANDEZA', 1], ['MIUDEZA', 1], ['NOBRE', 2], ['BLOCADO', 1]].forEach(([dep, n]) => { for (let i = 0; i < n; i++) mover(umA(), dep, 'CONFERENTE'); });
-    mover(umA(), 'NOBRE', 'SEPARADOR', 4, 1); mover(umB(), 'NOBRE', 'SEPARADOR', 3, 2); mover(umA(), 'NOBRE', 'SEPARADOR', 3, 2);
-    mover(umA(), 'NOBRE', 'SEPARADOR', 2); mover(umB(), 'NOBRE', 'SEPARADOR', 0, 5); mover(umA(), 'NOBRE', 'SEPARADOR', 1, 3);
+    mover(umA(), 'NOBRE', 'SEPARADOR', 4, 1); mover(umB(), 'NOBRE', 'SEPARADOR', 3, 2); mover(umA(), 'NOBRE', 'SEPARADOR', 3, 2);      // 30/11: andares 1 a 4
+    mover(umA(), 'NOBRE', 'SEPARADOR', 2); mover(umB(), 'NOBRE', 'SEPARADOR', 1, 5); mover(umA(), 'NOBRE', 'SEPARADOR', 1, 3);
     dono('equipamentoCarga', { tipo: 'PALETEIRA', numero: 4, estado: 'MANUTENCAO', obs: 'roda' });
     dono('equipamentoCarga', { tipo: 'PALETEIRA', numero: 9, estado: 'MANUTENCAO', obs: 'garfo' });
     dono('equipamentoCarga', { tipo: 'CHECKOUT', dep: 'NOBRE', numero: 2, estado: 'MANUTENCAO', obs: 'leitor' });
@@ -5436,11 +5436,11 @@ async function rodar() {
     await f.fill('#cg-pas-obs', 'Box 25 com a porta com defeito.');
     await f.click('.cg-passagem .cg-btn-primario');
     await f.waitForFunction(() => /aguardando ciente/.test(document.querySelector('.cg-passagem').textContent), null, { timeout: 8000 });
-    // NOBRE: o predio do flowrack (5 andares, 6 ruas)
+    // NOBRE: o predio do flowrack (4 andares, 6 ruas)
     await f.click('.cg-aba[data-aba="NOBRE"]');
     const fr = await f.evaluate(() => ({ andares: document.querySelectorAll('.cg-fr-andar').length, ruas: document.querySelectorAll('.cg-fr-rua').length,
       r32: document.querySelectorAll('.cg-fr-andar[data-andar="3"] .cg-fr-rua[data-rua="2"] .cg-boneco').length }));
-    afirmar(fr.andares === 5 && fr.ruas === 30 && fr.r32 === 2, 'flowrack ' + JSON.stringify(fr));
+    afirmar(fr.andares === 4 && fr.ruas === 24 && fr.r32 === 2, 'flowrack ' + JSON.stringify(fr));
     // HISTORICO: abrir o envio das 08:48 (so leitura) e o que andou ate agora
     await f.click('.cg-aba[data-aba="historico"]');
     await f.click('.cg-env-tr:nth-child(3) .cg-btn-claro');

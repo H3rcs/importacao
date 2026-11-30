@@ -613,13 +613,15 @@ function cgPessoa(k) {
 function cgContagem() {
   if (CG.dados.contagemFixa) return CG.dados.contagemFixa;
   const c = {};
-  (CG.dados.depositos || []).forEach((d) => { c[d.id] = { sep: 0, conf: 0, andares: [0, 0, 0, 0, 0] }; });
+  (CG.dados.depositos || []).forEach((d) => { c[d.id] = { sep: 0, conf: 0, andares: [0, 0, 0, 0] }; });
   (CG.dados.equipe || []).forEach((p) => {
     const x = c[p.dep]; if (!x) return;
-    if (p.papel === 'CONFERENTE') x.conf++; else { x.sep++; if (p.andar >= 0 && p.andar < 5) x.andares[p.andar]++; }
+    if (p.papel === 'CONFERENTE') x.conf++; else { x.sep++; if (p.andar >= 1 && p.andar <= 4) x.andares[p.andar - 1]++; }
   });
   return c;
 }
+/* 30/11: o flowrack tem os andares 1 a 4 (o do chao e o 1º; nao ha terreo). O numero do andar e o gravado. */
+function cgNomeAndar(a) { return (CG.dados && CG.dados.andares && CG.dados.andares.length === 4 && CG.dados.andares[a - 1]) || (a + 'º andar'); }
 const cgPaleteiras = () => (CG.dados.equipamentos || []).filter((e) => e.tipo === 'PALETEIRA');
 const cgCarrinhos = () => (CG.dados.equipamentos || []).filter((e) => e.tipo === 'CARRINHO');
 function cgDepInfo(id) { return (CG.dados.depositos || []).find((x) => x.id === id) || { id: id, nome: cgNomeDep(id) }; }
@@ -1130,7 +1132,7 @@ function cgDepositoHtml(id) {
 /* ---------------- ZONAS E BONECOS ---------------- */
 function cgZonas(dep) {
   const z = [];
-  if (dep.andares) for (let a = dep.andares - 1; a >= 0; a--) z.push({ dep: dep.id, papel: 'SEPARADOR', andar: a, nome: (CG.dados.andares || [])[a] || ('Andar ' + a) });
+  if (dep.andares) for (let a = dep.andares; a >= 1; a--) z.push({ dep: dep.id, papel: 'SEPARADOR', andar: a, nome: cgNomeAndar(a) });
   else z.push({ dep: dep.id, papel: 'SEPARADOR', andar: -1, nome: 'Separadores' });
   z.push({ dep: dep.id, papel: 'CONFERENTE', andar: -1, nome: 'Conferentes' });
   return z;
@@ -1375,7 +1377,7 @@ function cgMover(k, destino) {
     if (destino) lista.push({ k: k, nome: p.nome, funcao: p.funcao || '', equipe: p.equipe || '', dep: destino.dep, papel: destino.papel, andar: destino.andar >= 0 ? destino.andar : -1,
       rua: rua || 0, desde: mesmo ? atual.desde : '' });
     CG.dados.equipe = lista;
-  }, () => { CG.dados.equipe = antes; }, destino ? cgNomeCurto(p.nome) + ' → ' + cgNomeDep(destino.dep) + (destino.andar >= 0 ? ' (' + (CG.dados.andares || [])[destino.andar] + ')' : '') : cgNomeCurto(p.nome) + ' voltou para disponíveis');
+  }, () => { CG.dados.equipe = antes; }, destino ? cgNomeCurto(p.nome) + ' → ' + cgNomeDep(destino.dep) + (destino.andar >= 1 ? ' (' + cgNomeAndar(destino.andar) + ')' : '') : cgNomeCurto(p.nome) + ' voltou para disponíveis');
 }
 
 /* ---------------- CARRINHOS (Miudeza) — as paleteiras e os check-outs estao na fase 2 (cgPoolEquipHtml) ---------------- */
@@ -2314,17 +2316,17 @@ function cgColunaTodosHtml(id) {
   </section>`;
 }
 
-/* ---------------- FLOWRACK DO NOBRE (o predio: terreo e 1o ao 4o andar, ruas por andar) ---------------- */
+/* ---------------- FLOWRACK DO NOBRE (o predio: 1o ao 4o andar, ruas por andar; 30/11: sem terreo) ---------------- */
 function cgFlowrackHtml(dep) {
-  const d = CG.dados, ruas = (d.flowrack && d.flowrack.ruas) || [6, 6, 6, 6, 6], i = cgIndDep(dep.id), pode = d.podeEditar;
+  const d = CG.dados, ruas = (d.flowrack && d.flowrack.ruas) || [6, 6, 6, 6], i = cgIndDep(dep.id), pode = d.podeEditar;
   const naRua = (a, r) => cgNaZona({ dep: dep.id, papel: 'SEPARADOR', andar: a, rua: r });
   const andares = [];
-  for (let a = dep.andares - 1; a >= 0; a--) {
-    const n = cgNaZona({ dep: dep.id, papel: 'SEPARADOR', andar: a }).length;
+  for (let a = dep.andares; a >= 1; a--) {
+    const n = cgNaZona({ dep: dep.id, papel: 'SEPARADOR', andar: a }).length, nr = ruas[a - 1] || 6;
     andares.push(`<div class="cg-fr-andar" data-andar="${a}">
-      <div class="cg-fr-rotulo"><span>${esc((d.andares || [])[a] || ('Andar ' + a))}</span><b class="cg-num">${n}</b><small>${n === 1 ? 'separador' : 'separadores'}</small></div>
+      <div class="cg-fr-rotulo"><span>${esc(cgNomeAndar(a))}</span><b class="cg-num">${n}</b><small>${n === 1 ? 'separador' : 'separadores'}</small></div>
       <div class="cg-fr-corpo">
-        <div class="cg-fr-ruas" style="--ruas:${ruas[a]}">${Array.from({ length: ruas[a] }, (x, k) => k + 1).map((r) => {
+        <div class="cg-fr-ruas" style="--ruas:${nr}">${Array.from({ length: nr }, (x, k) => k + 1).map((r) => {
           const gente = naRua(a, r);
           return `<div class="cg-zona cg-fr-rua sep andar" data-dep="${esc(dep.id)}" data-papel="SEPARADOR" data-andar="${a}" data-rua="${r}"
             ${pode ? `ondragover="cgSobreZona(event, 'pessoa')" ondragleave="cgSaiuZona(event)" ondrop="cgSoltouPessoa(event, ${jsArg(dep.id)}, 'SEPARADOR', ${a}, ${r})"` : ''}>
@@ -2336,12 +2338,12 @@ function cgFlowrackHtml(dep) {
     </div>`);
   }
   return `<section class="cg-cartao cg-fr">
-    <header class="cg-cartao-cab"><h3>Flowrack do Nobre — térreo e quatro andares</h3>
+    <header class="cg-cartao-cab"><h3>Flowrack do Nobre — quatro andares</h3>
       <span class="cg-selo neutro">${i.eq.sep} separador${i.eq.sep === 1 ? '' : 'es'} · ${i.eq.conf} conferente${i.eq.conf === 1 ? '' : 's'}</span></header>
     ${i.r ? `<div class="cg-fr-topo"><span>Nobre: <b class="cg-num">${cgPct(i.ind.pctSep)}</b> separado · <b class="cg-num">${cgPct(i.ind.pctConf)}</b> conferido · <b class="cg-num">${cgN(i.r.restSep)}</b> lotes de separação${i.eq.sep ? ' (' + cgN(Math.round(i.r.restSep / i.eq.sep)) + ' por separador)' : ''}</span>
       <small>O relatório traz o andamento do Nobre inteiro: o andar de cada lote não vem no PDF.</small></div>` : ''}
     <div class="cg-fr-predio">${andares.join('')}
-      <div class="cg-fr-chao">${cgZonaHtml({ dep: dep.id, papel: 'CONFERENTE', andar: -1, nome: 'Conferência do flowrack (térreo)' })}</div>
+      <div class="cg-fr-chao">${cgZonaHtml({ dep: dep.id, papel: 'CONFERENTE', andar: -1, nome: 'Conferência do flowrack' })}</div>
     </div>
     ${pode ? '<p class="cg-nota">Arraste para a rua do andar (ou para "No andar"). As ruas de cada andar ficam em Turnos › Ajustes.</p>' : ''}
   </section>`;
@@ -2997,7 +2999,7 @@ function cgAjustesHtml() {
       <label><span>Boxes no CD</span><input id="cg-aj-boxes" type="number" min="1" max="99" value="${P.n || 26}"></label>
       <label><span>Ordem das docas (esquerda → direita)</span><input id="cg-aj-ordem" value="${esc(P.ordemTexto || '26-1')}" placeholder="26-1"></label>
       <label class="largo"><span>Boxes reservados para as lojas</span><input id="cg-aj-lojas" value="${esc(P.lojasTexto || '')}" placeholder="1-2 = Feira de Santana; 3 = Vitória da Conquista"></label>
-      <label><span>Ruas por andar do flowrack</span><input id="cg-aj-ruas" value="${esc(((d.flowrack || {}).ruas || [6, 6, 6, 6, 6]).every((x, i, a) => x === a[0]) ? String(((d.flowrack || {}).ruas || [6])[0]) : ((d.flowrack || {}).ruas || []).join(','))}" placeholder="6 ou 6,6,6,8,8"></label>
+      <label><span>Ruas por andar do flowrack</span><input id="cg-aj-ruas" value="${esc(((d.flowrack || {}).ruas || [6, 6, 6, 6]).every((x, i, a) => x === a[0]) ? String(((d.flowrack || {}).ruas || [6])[0]) : ((d.flowrack || {}).ruas || []).join(','))}" placeholder="6 ou 6,6,8,8 (1º ao 4º)"></label>
       <label><span>Cargas da sequência em andamento</span><input id="cg-aj-curso" type="number" min="1" max="30" value="${(d.sequencia && d.sequencia.nEmCurso) || 5}"></label>
       <button type="submit" class="cg-btn cg-btn-claro">Salvar ajustes</button>
     </form>
@@ -3012,7 +3014,7 @@ function cgSalvarAjustes() {
 function cgAplicarHistorico() {
   const v = CG.vivo, h = CG.hist;
   const cont = {};
-  (v.depositos || []).forEach((d) => { const e = ((h.snapshot.resumo || {}).equipe || {})[d.id] || {}; cont[d.id] = { sep: e.sep || 0, conf: e.conf || 0, andares: [0, 0, 0, 0, 0] }; });
+  (v.depositos || []).forEach((d) => { const e = ((h.snapshot.resumo || {}).equipe || {})[d.id] || {}; cont[d.id] = { sep: e.sep || 0, conf: e.conf || 0, andares: [0, 0, 0, 0] }; });
   CG.dados = Object.assign({}, v, { snapshot: h.snapshot, indicadores: h.indicadores, podeEditar: false, contagemFixa: cont, equipe: [], equipamentos: [], pessoas: [], sequencia: null, patio: null });
 }
 async function cgAbrirHistorico(id, comparar) {
@@ -3281,7 +3283,7 @@ function cgCandidatosPelaFuncao() {
   const aloc = {};
   (d.equipe || []).forEach((p) => { aloc[p.k] = true; });
   const andares = {};
-  (d.equipe || []).forEach((p) => { if (p.papel === 'SEPARADOR' && p.andar >= 0) { andares[p.dep] = andares[p.dep] || []; andares[p.dep][p.andar] = (andares[p.dep][p.andar] || 0) + 1; } });
+  (d.equipe || []).forEach((p) => { if (p.papel === 'SEPARADOR' && p.andar >= 1) { andares[p.dep] = andares[p.dep] || []; andares[p.dep][p.andar] = (andares[p.dep][p.andar] || 0) + 1; } });
   const itens = [], semDep = [];
   cgPessoasAtivas().forEach((p) => {
     if (aloc[p.k] || cgFaltou(p.k)) return;
@@ -3292,8 +3294,8 @@ function cgCandidatosPelaFuncao() {
     const info = cgDepInfo(z.dep), destino = { dep: z.dep, papel: z.papel };
     if (info.andares && z.papel === 'SEPARADOR') {
       const a = andares[z.dep] = andares[z.dep] || [];
-      let menor = 0;
-      for (let i = 0; i < info.andares; i++) if ((a[i] || 0) < (a[menor] || 0)) menor = i;
+      let menor = 1;                       // 30/11: andares 1 a 4
+      for (let i = 1; i <= info.andares; i++) if ((a[i] || 0) < (a[menor] || 0)) menor = i;
       a[menor] = (a[menor] || 0) + 1;
       destino.andar = menor;
     }

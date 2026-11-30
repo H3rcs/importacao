@@ -2660,7 +2660,7 @@ function cgTiposHtml(sel) {
   return `<fieldset class="cg-tipos"><legend>Tipo de veículo <small id="cgf-tipo-dica"></small></legend><div class="cg-tipos-grade">${P.tipos.map((t) => {
     const marcado = sel && t === sel;
     return `<label class="cg-tipo${marcado ? ' sel' : ''}" data-tipo="${t}"><input type="radio" name="cgf-tipo" value="${t}"${marcado ? ' checked' : ''} onchange="cgfTipoMudou(this, true)">
-      <span class="cg-tipo-img">${cgCamHorizHtml(t, 30)}</span><span class="cg-tipo-nome">${esc(CG_VEIC[t].nome)}</span></label>`;
+      <span class="cg-tipo-img">${cgCamHorizHtml(t, 24)}</span><span class="cg-tipo-nome">${esc(CG_VEIC[t].nome)}</span></label>`;
   }).join('')}</div></fieldset>`;
 }
 function cgfTipoMudou(inp, pessoa) {
@@ -3679,13 +3679,16 @@ const CG_SB_MAX_CARGAS = 7;
 
 /* ---- os veiculos vistos de cima ---- */
 /*
- * A imagem de cada tipo (CargaVeiculos.html; ver ferramentas/embutir-veiculos.js). O Leve e o Fiat Fiorino: quando
- * o fiorino.webp entrar na pasta das imagens (e a ferramenta rodar), ele aparece sozinho; ate la, o desenho abaixo.
- * O comprimento na tela (altura / largura) segue o comprimento de verdade: todos com a mesma largura.
+ * A imagem de cada tipo (CargaVeiculos.html; ver ferramentas/embutir-veiculos.js): o Leve e a Fiat Fiorino. Para
+ * trocar uma imagem basta por o .webp novo em ferramentas/imagens/veiculos e rodar a ferramenta: o comprimento na
+ * tela (altura / largura) vem da propria imagem, todas com a mesma largura (a carreta, a mais comprida; a Fiorino,
+ * a mais curta). CG_CAM_COMP: o comprimento antes de a imagem chegar (e o do desenho de reserva); CG_CAM_AJUSTE
+ * encurta um pouco a imagem do 3/4 (o desenho veio do tamanho do toco, e o 3/4 e menor).
  */
 const CG_CAM_IMG = { CARRETA: 'carreta', TRUCK: 'truck', TOCO: 'toco', MEDIO: 'tresquartos', VUC: 'vuc', LEVE: 'fiorino', OUTRO: 'truck' };
-const CG_CAM_COMP = { CARRETA: 4.12, TRUCK: 3.2, TOCO: 2.8, MEDIO: 2.45, VUC: 2.1, LEVE: 1.62, OUTRO: 3.2 };
-const CG_CAM_GUARDA = 'gsl_veiculos_cima';
+const CG_CAM_COMP = { CARRETA: 5.4, TRUCK: 3.16, TOCO: 2.72, MEDIO: 2.47, VUC: 2.1, LEVE: 1.92, OUTRO: 3.16 };
+const CG_CAM_AJUSTE = { tresquartos: 0.92 };
+const CG_CAM_GUARDA = 'gsl_veiculos_cima2';
 let CG_CAM = null, CG_CAM_FALHOU = 0, CG_CAM_DADOS = null;
 /* O desenho (SVG, de cima, cabine em cima) — do Leve e de quem ainda nao tem a imagem. */
 function cgCamSvg(tipo) {
@@ -3707,26 +3710,28 @@ function cgCamSvg(tipo) {
 /* O veiculo de cima (cabine em cima). cls: fantasma (o veiculo ainda nao chegou). */
 function cgCamHtml(tipo, cls) {
   const t = cgTipoVeiculoCli(tipo);
-  return `<span class="cg-cam ${cls || ''}" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" style="--l:${CG_CAM_COMP[t]}" role="img" aria-label="${esc(CG_VEIC[t].nome)}">${cgCamSvg(t)}${t === 'OUTRO' ? '<i class="cg-cam-q" aria-hidden="true">?</i>' : ''}</span>`;
+  return `<span class="cg-cam ${cls || ''}" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" role="img" aria-label="${esc(CG_VEIC[t].nome)}">${cgCamSvg(t)}${t === 'OUTRO' ? '<i class="cg-cam-q" aria-hidden="true">?</i>' : ''}</span>`;
 }
 /* O mesmo veiculo deitado (cabine a esquerda, traseira a direita): a altura h em px; o comprimento segue o tipo. */
 function cgCamHorizHtml(tipo, h, cls) {
   const t = cgTipoVeiculoCli(tipo);
-  return `<span class="cg-cam-h" style="--h:${h}px;--l:${CG_CAM_COMP[t]}">${cgCamHtml(t, cls)}</span>`;
+  return `<span class="cg-cam-h" data-tipo="${t}" data-img="${CG_CAM_IMG[t]}" style="--h:${h}px">${cgCamHtml(t, cls)}</span>`;
 }
 function cgB64Normal(b) { return String(b || '').replace(/-/g, '+').replace(/_/g, '/'); }
-/* As imagens viram regras de estilo (uma vez): a tela redesenha sem repetir os dados de cada caminhao. */
+/* As imagens viram regras de estilo (uma vez): a tela redesenha sem repetir os dados de cada caminhao. imgs: { nome: { b, r } } (r = altura / largura). */
 function cgCamAplicar(imgs) {
   CG_CAM_DADOS = imgs;
   let s = el('cg-cam-css');
   if (!s) { s = document.createElement('style'); s.id = 'cg-cam-css'; document.head.appendChild(s); }
-  s.textContent = Object.keys(imgs).filter((n) => /^[a-z0-9]+$/.test(n) && imgs[n]).map((n) =>
-    `.cg-cam[data-img="${n}"] { background-image: url("data:image/webp;base64,${cgB64Normal(imgs[n])}"); } .cg-cam[data-img="${n}"] > svg { visibility: hidden; }`).join('\n');
+  s.textContent = Object.keys(imgs).filter((n) => /^[a-z0-9]+$/.test(n) && imgs[n] && imgs[n].b).map((n) => {
+    const l = Math.max(1, Math.min(8, (Number(imgs[n].r) || 3) * (CG_CAM_AJUSTE[n] || 1))).toFixed(3);
+    return `.cg-cam[data-img="${n}"] { background-image: url("data:image/webp;base64,${cgB64Normal(imgs[n].b)}"); --l: ${l}; } .cg-cam-h[data-img="${n}"] { --l: ${l}; } .cg-cam[data-img="${n}"] > svg { visibility: hidden; }`;
+  }).join('\n');
   document.documentElement.classList.add('cg-cam-ok');
 }
 function cgCamDataUri(tipo) {
   const n = CG_CAM_IMG[cgTipoVeiculoCli(tipo)];
-  return CG_CAM_DADOS && CG_CAM_DADOS[n] ? 'data:image/webp;base64,' + cgB64Normal(CG_CAM_DADOS[n]) : '';
+  return CG_CAM_DADOS && CG_CAM_DADOS[n] ? 'data:image/webp;base64,' + cgB64Normal(CG_CAM_DADOS[n].b) : '';
 }
 /*
  * Pede as imagens ao servidor (acao leitorPdf, qual: 'veiculos') so quando a vista aparece; a copia fica na sessao
@@ -3745,7 +3750,7 @@ function cgCarregarVeiculos() {
       const r = await executarAcaoSrv('leitorPdf', { qual: 'veiculos' });
       if (!r || r.ok === false || !r.imgs) throw new Error((r && r.erro) || 'o servidor não mandou as imagens');
       x = { carimbo: r.carimbo, imgs: {} };
-      Object.keys(r.imgs).forEach((n) => { x.imgs[n] = r.imgs[n].b64; });
+      Object.keys(r.imgs).forEach((n) => { const i = r.imgs[n]; x.imgs[n] = { b: i.b64, r: i.w ? i.h / i.w : 3 }; });
       try { sessionStorage.setItem(CG_CAM_GUARDA, JSON.stringify(x)); } catch (e) { /* sem espaco: a proxima vez pede de novo */ }
     }
     cgCamAplicar(x.imgs);
@@ -3794,7 +3799,7 @@ function cgSbDocaHtml(b, compacto) {
     vaga = `<span class="cg-sb-barreira" aria-hidden="true"><i></i></span><span class="cg-sb-bloq-txt">${esc(b.obs || 'bloqueado')}</span>`;
   } else if (x0) {
     vaga = `<span class="cg-sb-faixa ${cgSbVeicCor(vt)}${comVeic ? '' : ' previsto'}">${esc(vt)}</span>
-      <span class="cg-sb-veic${comVeic ? '' : ' previsto'}">${cgCamHtml(x0.tipo, comVeic ? '' : 'fantasma')}${x0.veiculo ? `<span class="cg-sb-placa cg-num">${esc(x0.veiculo)}</span>` : ''}${!comVeic && x0.previsao ? `<span class="cg-sb-prev">${esc(x0.previsao)}</span>` : ''}</span>`;
+      <span class="cg-sb-veic${comVeic ? '' : ' previsto'}" data-tipo="${cgTipoVeiculoCli(x0.tipo)}">${cgCamHtml(x0.tipo, comVeic ? '' : 'fantasma')}${x0.veiculo ? `<span class="cg-sb-placa cg-num">${esc(x0.veiculo)}</span>` : ''}</span>${!comVeic && x0.previsao ? `<span class="cg-sb-prev">${esc(x0.previsao)}</span>` : ''}`;
   } else if (!b.loja) {
     vaga = `<svg class="cg-sb-seta" viewBox="0 0 24 40" aria-hidden="true"><path d="M4 4 L12 12 L20 4 M4 16 L12 24 L20 16 M4 28 L12 36 L20 28"/></svg>`;
   }
@@ -3879,7 +3884,7 @@ const CG_QUADRO_CSS_IMPRESSAO = `.sbq { width: 100%; border-collapse: collapse; 
   .sbq tbody tr:nth-child(even) td { background: inherit; }
   .sbq .pt td { background: #4a4f57 !important; height: 30mm; font-size: 7.5px; color: #fff; border-color: #4a4f57 #FFCE00; vertical-align: bottom; position: relative; padding-bottom: 1mm; }
   .sbq .pt td.bq { background: #4a4f57 repeating-linear-gradient(-45deg, rgba(255, 206, 0, .5) 0 2mm, transparent 2mm 4mm) !important; }
-  .sbq .pt img.cam, .sbq .pt .cam-svg { display: block; width: 6.2mm; margin: 0 auto; } .sbq .pt .cam-svg svg { width: 100%; height: 100%; display: block; }
+  .sbq .pt img.cam, .sbq .pt .cam-svg { display: block; width: 5.2mm; height: auto; margin: 0 auto; } .sbq .pt .cam-svg svg { width: 100%; height: 100%; display: block; }
   .sbq .pt .previsto { opacity: .45; } .sbq .pt .pl { display: block; margin: .6mm auto 0; background: #fff; color: #111; font: 700 6.5px Arial, sans-serif; border-top: 1.2px solid #1a3fa0; padding: 0 1px; overflow: hidden; white-space: nowrap; }
   .sbq .pt .rs { color: #ffce00; }
   .sbq .fx td { background: #6b7079 !important; height: 14mm; border-color: #6b7079 #FFCE00; }
@@ -3902,7 +3907,7 @@ function cgQuadroImpressaoHtml() {
   const linha = (cls, f) => `<tr class="${cls}">${lista.map(f).join('')}</tr>`;
   return `<div class="sbq-cab"><b>BOX DE CARREGAMENTO ${esc(filial)}</b></div><table class="sbq"><tbody>
     ${linha('pt', (b) => { const x = x0De(b), com = x && (b.estado === 'OCUPADO' || b.estado === 'CARREGANDO'), uri = x ? cgCamDataUri(x.tipo) : '';
-      const cam = x ? (uri ? `<img class="cam${com ? '' : ' previsto'}" src="${uri}" alt="" style="height:${(CG_CAM_COMP[cgTipoVeiculoCli(x.tipo)] * 6.2).toFixed(1)}mm">` : `<span class="cam-svg${com ? '' : ' previsto'}" style="height:${(CG_CAM_COMP[cgTipoVeiculoCli(x.tipo)] * 6.2).toFixed(1)}mm">${cgCamSvg(x.tipo)}</span>`) : '';
+      const cam = x ? (uri ? `<img class="cam${com ? '' : ' previsto'}" src="${uri}" alt="">` : `<span class="cam-svg${com ? '' : ' previsto'}" style="height:${(CG_CAM_COMP[cgTipoVeiculoCli(x.tipo)] * 5.2).toFixed(1)}mm">${cgCamSvg(x.tipo)}</span>`) : '';
       return `<td class="${b.estado === 'BLOQUEADO' ? 'bq' : ''}">${cam}${x && x.veiculo ? `<span class="pl">${esc(x.veiculo)}</span>` : ''}${b.loja && !x ? `<span class="rs">Reservado Loja ${esc(b.loja)}</span>` : ''}${b.estado === 'BLOQUEADO' ? '<span class="rs">BLOQUEADO</span>' : ''}</td>`; })}
     ${linha('fx', (b) => { const x = x0De(b), t = cgSbVeicTexto(x), com = x && (b.estado === 'OCUPADO' || b.estado === 'CARREGANDO');
       return `<td class="${x ? cgSbVeicCor(t) + (com ? '' : ' previsto') : ''}">${x ? `<span class="vt">${esc(t)}</span>` : ''}</td>`; })}

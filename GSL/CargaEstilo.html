@@ -1310,8 +1310,9 @@ html.cg-tv .cg-sb-titulo { font-size: 26px !important; }
 .cg-sb-doca.compacta { container-type: normal; }
 .cg-sb-doca.compacta .cg-sb-alvo { position: relative; }
 .cg-sb-doca.compacta .cg-sb-num { height: 34px; font-size: 17px; border-top-width: 3px; }
-.cg-sb-doca.compacta .cg-sb-st { height: 22px; gap: 3px; font: 800 8.5px 'Inter', sans-serif; text-transform: uppercase; letter-spacing: .01em; white-space: nowrap; padding: 0 2px; }
-.cg-sb-doca.compacta .cg-sb-st .cg-sb-luz { width: 5px; height: 5px; box-shadow: none; }
+.cg-sb-doca.compacta .cg-sb-st { height: 22px; gap: 3px; font: 800 7px 'Inter', sans-serif; text-transform: uppercase; letter-spacing: -.02em; white-space: nowrap; padding: 0 1px; overflow: hidden; }
+.cg-sb-doca.compacta .cg-sb-st .cg-sb-luz { display: none; }
+@media (min-width: 1700px) { .cg-sb-doca.compacta .cg-sb-st { font-size: 8.5px; } .cg-sb-doca.compacta .cg-sb-st .cg-sb-luz { display: inline-block; width: 5px; height: 5px; box-shadow: none; } }
 .cg-sb-qtd { height: 20px; display: flex; align-items: center; justify-content: center; background: #dfe2e8; font: 600 9.5px 'Inter', sans-serif; color: #222; white-space: nowrap; overflow: hidden; box-shadow: inset -1px 0 0 rgba(0, 0, 0, .1); }
 [data-tema="escuro"] .cg-sb-qtd { background: #1c2236; color: #dfe3ff; }
 .cg-sb-doca.compacta .cg-sb-aviso { top: -2px; right: 1px; }

@@ -816,8 +816,12 @@ caso('trava: grava a planilha (flush) antes de soltar a trava', () => {
   const flushOriginal = plan.flush;
   plan.flush = () => { ordem.push('flush'); return flushOriginal.call(plan); };
   c.LockService.getScriptLock = () => ({ tryLock: (ms) => trava.tryLock(ms), releaseLock: () => { ordem.push('solta'); soltarOriginal(); } });
-  c.comTrava(() => 1);
+  c.comTrava(() => { c.abaDe('PARAMETROS'); return 1; });
   afirmar(ordem.join(',') === 'flush,solta', 'ordem: ' + ordem.join(','));
+  // 28/11: trava que nao tocou na planilha (o buffer da Situacao de Carga) nao paga o flush
+  ordem.length = 0;
+  c.comTrava(() => 1);
+  afirmar(ordem.join(',') === 'solta', 'sem planilha, sem flush: ' + ordem.join(','));
 });
 
 /* ------------------------------------------------------------------ */

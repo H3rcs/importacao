@@ -1195,7 +1195,13 @@ function executarAcao(ctx, nomeAcao, params) {
   if (typeof executor !== 'function') {
     throw new Error('A ação "' + nomeAcao + '" aponta para ' + acao.funcao + ', que nao existe.');
   }
-  const texto = JSON.stringify(executor(usuario, params || {}) || { ok: true });
+  const resultado = executor(usuario, params || {}) || { ok: true };
+  // 28/11: toda gravacao da Situacao de Carga devolve o selo do Agente Sincronizador (quantas na fila).
+  if (acao.tela === 'carga' && !acao.leitura && resultado && typeof resultado === 'object' && resultado.buf === undefined &&
+      typeof bufResumoCurto_ === 'function') {
+    try { resultado.buf = bufResumoCurto_(); } catch (e) { /* o selo se acerta na proxima pergunta */ }
+  }
+  const texto = JSON.stringify(resultado);
   return typeof dspMarca_ === 'function' ? dspMarca_(texto, t0, false) : texto;
 }
 

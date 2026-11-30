@@ -463,12 +463,14 @@ function cgFaixasAmarelas(ops, lib, vp) {
  * Nobre Grandeza · Pesaveis · Blocado lado a lado, com o pool de paleteiras que os quatro dividem),
  * uma aba por deposito, Equipe (o quadro de alocacao inteiro) e Historico.
  *
- * AO VIVO: enquanto a tela esta aberta e visivel, a cada ~12 s ela pergunta a geracao
+ * AO VIVO: enquanto a tela esta aberta e visivel, a cada ~6 s (28/11; era 12) ela pergunta a geracao
  * (acaoGeracaoCarga, tres numeros) e so busca a tela de novo quando alguem mexeu. Sem ninguem mexer
  * no computador por 45 min a pergunta para (a sessao acaba como sempre) — menos no Modo TV.
  * Mover pessoa e mudar paleteira sao OTIMISTAS: a tela muda na hora e volta se o servidor recusar.
+ * 28/11 — AGENTE SINCRONIZADOR: o servidor grava na memoria dele e a planilha recebe tudo a cada 5 min
+ * (BufferCarga.gs). O selo do cabecalho diz "Planilha em dia" ou "N alteracoes na fila · Sincronizar".
  */
-const BUILD_CARGA_TELA = '2026.11.27';
+const BUILD_CARGA_TELA = '2026.11.28';
 const CG = {
   aba: lerLocal('gsl_carga_aba') || 'cargas', filtro: 'todas', fDep: '', fBox: '', fVeic: '', fGargalo: '', ordem: 'prioridade', busca: '',
   turno: cgTurnoGuardado(), funcao: '', buscaPessoa: '',
@@ -667,6 +669,7 @@ function pintarCarga(r) {
   // 27/11: copia rasa — o que a edicao troca (equipe, faltas) nao mexe na resposta guardada (CACHE_TELAS)
   CG.vivo = Object.assign({}, r.dados || {});
   CG.dados = CG.vivo;
+  if (CG.dados.buffer) CG.buf = { a: CG.dados.buffer.a, p: Number(CG.dados.buffer.p) || 0 };
   if (cgEditando()) cgReaplicarEdicao({ equipe: CG.vivo.equipe || [], faltas: CG.vivo.faltas || [] });
   CG.g = CG.dados.g || '';
   if (CG.hist) cgAplicarHistorico();
@@ -738,6 +741,52 @@ function cgCorpoHtml() {
   return cgGeralHtml();
 }
 
+/* ---------------- O AGENTE SINCRONIZADOR (28/11) ----------------
+ * O selo do cabecalho: "Planilha em dia" (verde) ou "N alteracoes na fila · Sincronizar" (amarelo; o botao
+ * so para quem edita). As alteracoes ja estao salvas no servidor; a planilha recebe a cada 5 minutos.
+ * Atualiza sozinho a cada pergunta ao vivo (r.buf) e a cada gravacao (r.buf na resposta da acao). */
+function cgSeloBufferHtml() {
+  const b = CG.buf;
+  if (!b || CG.hist) return '';
+  const p = Number(b.p) || 0;
+  const dica = 'As alterações ficam salvas no servidor na hora e descem para a planilha do banco a cada 5 minutos.';
+  if (!p) return `<span class="cg-buf ok" id="cg-buf" title="${esc(b.a ? dica : 'Gravação direta na planilha (o Agente Sincronizador está desligado).')}">Planilha em dia</span>`;
+  const txt = p + (p === 1 ? ' alteração' : ' alterações') + ' na fila';
+  if (CG.dados && CG.dados.podeEditar) {
+    return `<button type="button" class="cg-buf fila" id="cg-buf" onclick="cgSincronizarBuffer()" title="${esc(dica + ' Clique para gravar agora.')}">${txt} · <u>Sincronizar</u></button>`;
+  }
+  return `<span class="cg-buf fila" id="cg-buf" title="${esc(dica)}">${txt}</span>`;
+}
+function cgAtualizarSeloBuffer(b) {
+  if (!b || typeof b !== 'object') return;
+  CG.buf = { a: b.a, p: Number(b.p) || 0 };
+  const atual = el('cg-buf');
+  if (!atual || CG_SINCRONIZANDO) return;
+  const caixa = document.createElement('div');
+  caixa.innerHTML = cgSeloBufferHtml();
+  if (caixa.firstElementChild) atual.replaceWith(caixa.firstElementChild);
+}
+let CG_SINCRONIZANDO = false;
+async function cgSincronizarBuffer() {
+  if (CG_SINCRONIZANDO || !CG.dados || !CG.dados.podeEditar) return;
+  if (CANAL_BARRADO) { try { await agir('sincronizarBufferCarga', {}); } catch (e) { /* a pagina avisa */ } return; }
+  CG_SINCRONIZANDO = true;
+  const b = el('cg-buf');
+  if (b) { b.disabled = true; b.textContent = 'Sincronizando…'; }
+  let novo = null;
+  try {
+    const r = await executarAcaoSrv('sincronizarBufferCarga', {});
+    if (r && r.ok === false) throw new Error(r.erro || 'Não foi possível sincronizar.');
+    novo = r && r.buf;
+    if (r && r.recado) avisar(r.recado);
+  } catch (e) {
+    if (!(await painelSaiu(e, 'carga'))) avisar('A fila não desceu agora: ' + explicarErro(e) + ' As alterações continuam salvas no servidor.', true);
+  } finally {
+    CG_SINCRONIZANDO = false;
+    cgAtualizarSeloBuffer(novo || CG.buf);
+  }
+}
+
 /* ---------------- CABECALHO ---------------- */
 function cgHeroHtml() {
   const d = CG.dados, s = d.snapshot, pode = d.podeEditar;
@@ -749,7 +798,7 @@ function cgHeroHtml() {
   if (!s) {
     return `<section class="cg-hero cg-hero-vazio">
       <div class="cg-hero-topo">
-        <div><div class="cg-sobre">Situação de carga · ${esc(d.filial || '')}</div>
+        <div><div class="cg-sobre">Situação de carga · ${esc(d.filial || '')}${cgSeloBufferHtml()}</div>
           <h2 class="cg-hero-titulo">Nenhuma situação de carga enviada ainda</h2>
           <p class="cg-hero-sub">${pode ? 'Envie o PDF "Situação de Expedição das Cargas em Processo": o GSL lê as cargas, os depósitos e o andamento de cada um.' : 'Assim que alguém enviar o PDF da situação de carga, os indicadores aparecem aqui.'}</p></div>
         ${botoes}
@@ -773,7 +822,7 @@ function cgHeroHtml() {
   return `<section class="cg-hero">
     <div class="cg-hero-topo">
       <div>
-        <div class="cg-sobre">Situação de carga · ${esc(d.filial || '')}${CG.tv ? ` · <span class="cg-relogio" id="cg-relogio">${cgHoraAgora()}</span>` : ''}</div>
+        <div class="cg-sobre">Situação de carga · ${esc(d.filial || '')}${CG.tv ? ` · <span class="cg-relogio" id="cg-relogio">${cgHoraAgora()}</span>` : ''}${cgSeloBufferHtml()}</div>
         <h2 class="cg-hero-titulo"><span class="cg-num">${cgN(res.total)}</span> ${res.total === 1 ? 'carga' : 'cargas'} em processo</h2>
         <p class="cg-hero-sub">Emitida em ${esc(cgDataBr(s.emitido, true))} · enviada por ${esc(s.por || '—')} ${esc(cgDiaHora(s.enviado))}
           ${CG.hist ? '<span class="cg-fresco velho">histórico</span>' : `<span class="cg-fresco ${idade > 60 ? 'velho' : 'novo'}" id="cg-fresco">${cgIdadeTexto(idade)}</span>`}</p>
@@ -1540,6 +1589,7 @@ async function cgSalvarEdicao() {
     if (r.equipe) CG.dados.equipe = r.equipe;
     if (r.faltas) CG.dados.faltas = r.faltas;
     if (r.g) { CG.g = r.g; CG.dados.g = r.g; CG_VIVO.conhecer(r.g); }
+    if (r.buf) CG.buf = { a: r.buf.a, p: Number(r.buf.p) || 0 };
     esquecerTela('carga');
     if (paginaAtual === 'carga') cgDesenhar();
     avisar(r.recado || 'Alocação salva.', !!(r.falhas || []).length);
@@ -1566,6 +1616,7 @@ async function cgAoVivo(acao, params, aplicar, desfazer, recado) {
     ['sequencia', 'patio', 'faltas', 'passagens', 'subturnos', 'cadastro', 'automaticas'].forEach((k) => { if (r && r[k]) CG.dados[k] = r[k]; });
     if (cgEditando() && r && (r.equipe || r.faltas)) cgReaplicarEdicao({ equipe: CG.dados.equipe || [], faltas: CG.dados.faltas || [] });
     if (r && r.g) { CG.g = r.g; CG.dados.g = r.g; CG_VIVO.conhecer(r.g); }
+    if (r && r.buf) CG.buf = { a: r.buf.a, p: Number(r.buf.p) || 0 };
     esquecerTela('carga');
     if (paginaAtual === 'carga') cgDesenhar();
     if (r && r.recado) avisar(r.recado); else if (recado) avisar(recado);
@@ -1588,7 +1639,7 @@ async function cgAoVivo(acao, params, aplicar, desfazer, recado) {
  * quatro metodos.
  */
 const CG_VIVO = {
-  g: '', ligado: false, aoMudar: null, ultimo: 0, indo: false, intervalo: 12000, medidas: [],
+  g: '', ligado: false, aoMudar: null, ultimo: 0, indo: false, intervalo: 6000, medidas: [],   // 28/11: 6 s (era 12)
   iniciar(g, aoMudar) { this.g = g || ''; this.aoMudar = aoMudar; this.ligado = true; },
   parar() { this.ligado = false; this.aoMudar = null; },
   conhecer(g) { if (g) this.g = g; },
@@ -1600,6 +1651,7 @@ const CG_VIVO = {
       const t0 = Date.now();
       const r = await executarAcaoSrv('geracaoCarga', {});
       this.medidas.push(Date.now() - t0); if (this.medidas.length > 20) this.medidas.shift();
+      if (r && r.buf) cgAtualizarSeloBuffer(r.buf);       // 28/11: o selo do Agente Sincronizador
       if (this.ligado && r && r.g && r.g !== this.g) { const g = r.g; if (this.aoMudar) await this.aoMudar(g); this.g = g; }
     } catch (e) { /* ao vivo e silencioso: a proxima pergunta tenta de novo */ }
     finally { this.indo = false; }

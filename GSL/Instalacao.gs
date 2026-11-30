@@ -5,7 +5,7 @@
  * mesmos status, mesmo ciclo de entrega e validacao.
  */
 
-const BUILD_INSTALACAO = '2026.11.26';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_INSTALACAO = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
 const COLUNAS_CONTROLE = ['ID', 'CRIADO_EM', 'CRIADO_POR', 'ATUALIZADO_EM', 'ATUALIZADO_POR', 'EXCLUIDO'];
 
 const ESQUEMA = {
@@ -329,6 +329,8 @@ function instalar(emailAdmin) {
   PropertiesService.getScriptProperties().setProperty('EQUIPE_MIGRADA', 'SIM');
   esquecerProps();
 
+  // 28/11: o banco recem-criado sai completo (os equipamentos da Situacao de Carga estavam no buffer).
+  try { if (typeof sincronizarBufferCarga_ === 'function') sincronizarBufferCarga_({ forcar: true }); } catch (e) {}
   registrarLog(instalador, 'INSTALAR', 'SISTEMA', planilha.getId(), 'Banco criado');
   return { ok: true, banco: planilha.getUrl(), pasta: raiz.getUrl(), admin: instalador };
 }
@@ -387,7 +389,13 @@ function garantirEsquema() {
   // mudou — e cada filial tem a sua marca, porque cada uma tem o seu banco.
   const chaveVersao = 'VERSAO_ESQUEMA' + sufixoDaFilial();
   if (prop(chaveVersao, '') === VERSAO_ESQUEMA) return false;
+  // 28/11: a migracao le e mexe nas abas — a fila do buffer da Situacao de Carga desce antes, o buffer fica
+  // pausado durante (tudo direto na planilha) e as copias saem no fim (BufferCarga.gs).
+  if (typeof bufDuranteMigracao_ === 'function') return bufDuranteMigracao_(function () { return garantirEsquemaAgora_(chaveVersao); });
+  return garantirEsquemaAgora_(chaveVersao);
+}
 
+function garantirEsquemaAgora_(chaveVersao) {
   const principal = ehFilialPrincipal();
   const planilha = abrirBanco();
   let mexeu = false;
@@ -709,6 +717,8 @@ function migrarEquipeParaAcessos() {
 
 function sincronizarEsquema() {
   exigirPorta_();
+  // 28/11: a fila do buffer desce antes de mexer nas abas (e as copias saem no fim, com as colunas novas).
+  if (typeof bufDuranteMigracao_ === 'function' && !_bufPausado) return bufDuranteMigracao_(sincronizarEsquema);
   const planilha = abrirBanco();
   const novidades = [];
   tabelasDoBanco_(ehFilialPrincipal()).forEach(function (tabela) {

@@ -45,7 +45,7 @@
  * LIVRE (no pool), em USO num desses quatro depositos, ou em MANUTENCAO. CARRINHOS: 35, da Miudeza.
  * As duas quantidades mudam na tela (quem edita) e ficam gravadas.
  */
-const BUILD_CARGA = '2026.11.27';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_CARGA = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 const CG_DEPOSITOS = [
   { id: 'GRANDEZA',       nome: 'Grandeza',       equip: 'PALETEIRA', grupo: 'GNPB' },
@@ -523,7 +523,8 @@ function cgGeracao_() {
 
 function acaoGeracaoCarga(usuario) {
   cgAutoTurno_();          // a alocacao automatica da entrada/saida do turno (rapida quando ja foi feita)
-  return { ok: true, g: cgGeracao_() };
+  // 28/11: buf = o selo do Agente Sincronizador (quantas alteracoes ainda nao desceram para a planilha).
+  return { ok: true, g: cgGeracao_(), buf: typeof bufResumoCurto_ === 'function' ? bufResumoCurto_() : null };
 }
 
 /*
@@ -619,7 +620,9 @@ function dadosCarga(usuario, params) {
     turnoAdm: cgHorarioAdm_(),
     automaticas: cgAutoDaTela_(agora),
     cadastro: cgCadastro_(),
-    pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; })
+    pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; }),
+    // 28/11: o Agente Sincronizador (BufferCarga.gs) — o selo "Planilha em dia" / "N alteracoes na fila".
+    buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null
   };
   if (!ultimo) { base.sequencia = cgSequenciaDaTela_([]); base.patio = cgPatioDaTela_([]); return base; }
 
@@ -2086,6 +2089,9 @@ function acaoCarregamentoCarga(usuario, params) {
   if (['salvar', 'box', 'chegou', 'carregando', 'carregada', 'situacao', 'reabrir', 'excluir'].indexOf(op) === -1) throw new Error('Operação desconhecida no carregamento.');
   const quem = usuario.email, nomeQuem = cgTexto_(usuario.nome || quem, 60);
   let recado = '', idFinal = String(p.id || '');
+  // 28/11: as cargas do PDF (CARGA_SNAPSHOTS, fora do buffer) sao lidas ANTES da trava, da copia do cache: dentro
+  // dela a leitura ia a planilha (5 idas ao Google) so para achar o numero completo da carga.
+  const cargasPdf = op === 'salvar' ? cgCargasDoUltimo_() : null;
   comTrava(function () {
     const agora = cgAgoraIso_();
     const todos = cgCarregamentos_();
@@ -2103,7 +2109,7 @@ function acaoCarregamentoCarga(usuario, params) {
       atualizar('CARGA_CARREGAMENTO', atual.id, campos, quem);
     };
     if (op === 'salvar') {
-      const r = cgAplicarLinha_(atual, p, { todos: todos, cargas: cgCargasDoUltimo_(), conferirBox: conferirBox, agora: agora, quem: quem, nomeQuem: nomeQuem }, false);
+      const r = cgAplicarLinha_(atual, p, { todos: todos, cargas: cargasPdf, conferirBox: conferirBox, agora: agora, quem: quem, nomeQuem: nomeQuem }, false);
       idFinal = r.id; recado = r.recado;
       return;
     }
@@ -2260,8 +2266,9 @@ function acaoCarregamentoLoteCarga(usuario, params) {
   if (linhas.length > 300) throw new Error('No máximo 300 linhas de uma vez.');
   const quem = usuario.email, nomeQuem = cgTexto_(usuario.nome || quem, 60);
   const resultados = [];
+  const cargas = cgCargasDoUltimo_();      // 28/11: fora da trava (do cache), como no carregamentoCarga
   comTrava(function () {
-    const agora = cgAgoraIso_(), todos = cgCarregamentos_(), cargas = cgCargasDoUltimo_();
+    const agora = cgAgoraIso_(), todos = cgCarregamentos_();
     const nBoxes = cgNBoxes_(), gravados = cgBoxesGravados_();
     const conferirBox = function (b) {
       if (!b) return 0;

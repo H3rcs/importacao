@@ -1570,7 +1570,7 @@ function pintarCaixaFilial() {
  * parte dos arquivos no Apps Script e parte nao — e ai aparecem erros como
  * "Ação desconhecida". A faixa diz QUAIS arquivos faltam.
  */
-const BUILD_APP = '2026.11.27';
+const BUILD_APP = '2026.11.28';
 function mostrarResultadoAcao(x) {
   if (!x) return;
   // 27/11: a gravacao ainda rodava quando esta pagina foi montada (o servidor esperou 25 s): a tela pode estar sem ela.
@@ -1618,8 +1618,8 @@ function conferirVersao(r) {
   if (carimboDoEstilo() !== '2026.11.27') faltam.push('Estilo.html');
   if (carimboCss('--gsl-plano-estilo') !== '2026.11.26') faltam.push('PlanoEstilo.html (e a linha dele no Index.html)');
   // Situacao de Carga: include opcional — so confere quando a tela esta na pagina.
-  if (typeof BUILD_CARGA_TELA !== 'undefined' && BUILD_CARGA_TELA !== '2026.11.27') faltam.push('Carga.html');
-  if (typeof BUILD_CARGA_TELA !== 'undefined' && carimboCss('--gsl-carga-estilo') !== '2026.11.27') faltam.push('CargaEstilo.html');
+  if (typeof BUILD_CARGA_TELA !== 'undefined' && BUILD_CARGA_TELA !== '2026.11.28') faltam.push('Carga.html');
+  if (typeof BUILD_CARGA_TELA !== 'undefined' && carimboCss('--gsl-carga-estilo') !== '2026.11.28') faltam.push('CargaEstilo.html');
   let faixa = el('aviso-versao');
   if (!faltam.length && !pastaVelha) { if (faixa) faixa.remove(); return; }
   if (!faixa) {

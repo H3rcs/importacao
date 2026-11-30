@@ -5378,7 +5378,7 @@ async function rodar() {
     // BOXES E PATIO: o quadro como a aba "Situacao dos BOXs" (padrao) — uma fila de docas, 26 a 1
     await f.click('.cg-aba[data-aba="boxes"]');
     const fila = await f.evaluate(() => Array.from(document.querySelectorAll('.cg-sb-fila > .cg-sb-doca')).map((x) => ({ n: Number(x.dataset.box), st: x.querySelector('.cg-sb-st').textContent.trim(),
-      faixa: x.querySelector('.cg-sb-faixa').className, num: x.querySelector('.cg-sb-num').textContent.trim(), cargas: Array.from(x.querySelectorAll('.cg-sb-c')).map((c) => c.dataset.n),
+      faixa: (x.querySelector('.cg-sb-faixa') || {}).className || '', num: x.querySelector('.cg-sb-num').textContent.trim(), cargas: Array.from(x.querySelectorAll('.cg-sb-c')).map((c) => c.dataset.n),
       reserva: (x.querySelector('.cg-sb-reserva') || {}).textContent || '', top: Math.round(x.getBoundingClientRect().top) })));
     afirmar(fila.length === 26 && fila.map((x) => x.n).join() === Array.from({ length: 26 }, (_, i) => 26 - i).join() && fila.every((x) => x.top === fila[0].top && String(x.n) === x.num), 'fila 26->1 numa linha: ' + fila.map((x) => x.n));
     const doca = (n) => fila.find((x) => x.n === n);
@@ -5392,12 +5392,12 @@ async function rodar() {
     afirmar(!/prontaSemBox:763341|boxDiferente:763341|prontaSemBox:763356/.test(alQ) && !(await f.evaluate(() => CG.dados.patio.semRegistro.some((x) => x.n === '763341'))), 'sem avisos para as da loja: ' + alQ);
     // tocar na doca: o painel com as cargas e as acoes; "Chegou" muda a doca na hora
     await f.click('.cg-sb-doca[data-box="' + cd.bx.reservado + '"] .cg-sb-alvo');
-    await f.waitForSelector('#janela:not(.oculto) .cg-doca-painel', { timeout: 5000 });
+    await f.waitForSelector('#cg-gaveta.aberta .cg-doca-painel', { timeout: 5000 });
     afirmar(/Reservado/.test(await f.textContent('.cg-doca-painel .cg-dp-est')) && await f.$('.cg-doca-painel .cg-doca-acoes button:has-text("Chegou")'), 'painel da doca');
     await foto(aba, 'carga3-desktop-boxes-doca');
     await f.click('.cg-doca-painel .cg-doca-acoes button:has-text("Chegou")');
     await f.waitForFunction((b) => /Ocupado/.test(document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-st').textContent) && /Ocupado/.test(document.querySelector('.cg-doca-painel .cg-dp-est').textContent), cd.bx.reservado, { timeout: 8000 });
-    await f.evaluate(() => fecharJanela());
+    await f.evaluate(() => cgFecharGaveta());
     // a vista Detalhes: os cartoes das docas (a vista antiga)
     await f.click('.cg-box-nav .cg-chip[data-vista="detalhes"]');
     const docas = await f.evaluate(() => { const o = {}; document.querySelectorAll('.cg-doca').forEach((x) => { o[x.dataset.box] = x.querySelector('.cg-doca-est').textContent; }); return o; });
@@ -5760,14 +5760,14 @@ async function rodar() {
       d3: document.querySelector('.cg-sb-doca[data-box="3"]').textContent.replace(/\s+/g, ' ') }));
     afirmar(q3.n === 26 && q3.primeira === '26' && /Carregando/.test(q3.d5) && q3.d1 === '900130,900134' && /Loja Vitória da Conquista/.test(q3.d3), 'quadro dos boxes ' + JSON.stringify(q3));
     await f.click('.cg-sb-doca[data-box="1"] .cg-sb-alvo');
-    await f.waitForSelector('#janela:not(.oculto) .cg-doca-painel', { timeout: 5000 });
+    await f.waitForSelector('#cg-gaveta.aberta .cg-doca-painel', { timeout: 5000 });
     afirmar(/Reservado · Loja Feira de Santana/.test(await f.textContent('.cg-doca-painel')) && await f.$$eval('.cg-doca-painel .cg-doca-carga.loja', (l) => l.length) === 2, 'painel da doca da loja');
     await foto(aba, 'carga3-desktop-boxes-doca-loja');
-    await f.evaluate(() => fecharJanela());
+    await f.evaluate(() => cgFecharGaveta());
     await f.click('.cg-sb-doca[data-box="5"] .cg-sb-alvo');
-    await f.waitForSelector('#janela:not(.oculto) .cg-doca-painel', { timeout: 5000 });
+    await f.waitForSelector('#cg-gaveta.aberta .cg-doca-painel', { timeout: 5000 });
     await foto(aba, 'carga3-desktop-boxes-doca');
-    await f.evaluate(() => fecharJanela());
+    await f.evaluate(() => cgFecharGaveta());
     // imprimir so o quadro (A4 deitado, as cores da planilha)
     const [relQ] = await Promise.all([aba.page.context().waitForEvent('page'), f.click('.cg-sb .cg-link:has-text("Imprimir o quadro")')]);
     await relQ.waitForLoadState();
@@ -5814,8 +5814,8 @@ async function rodar() {
       CG.boxVista = 'controle'; cgIrAba('boxes'); r.celulas = document.querySelectorAll('.cg-ctl-cel').length; r.linhas = document.querySelectorAll('.cg-ctl tbody tr').length;
       CG.boxVista = 'cadastros'; cgDesenhar(); r.forms = document.querySelectorAll('.cg-cad-form, .cg-cad textarea, .cg-cad-x').length;
       CG.boxVista = 'mapa'; cgDesenhar(); r.mbotoes = document.querySelectorAll('.cg-sb [draggable="true"], .cg-sb .cg-btn-primario, .cg-sb-mini-cartao').length;
-      cgPainelDoca(5); r.docas = document.querySelectorAll('.cg-sb-fila > .cg-sb-doca').length; r.painel = !!document.querySelector('#janela:not(.oculto) .cg-doca-painel');
-      r.mbotoes += document.querySelectorAll('.cg-doca-painel .cg-doca-acoes, .cg-doca-painel .cg-opcao').length; fecharJanela();
+      cgPainelDoca(5); r.docas = document.querySelectorAll('.cg-sb-fila > .cg-sb-doca').length; r.painel = !!document.querySelector('#cg-gaveta.aberta .cg-doca-painel');
+      r.mbotoes += document.querySelectorAll('.cg-doca-painel .cg-doca-acoes, .cg-doca-painel .cg-opcao').length; cgFecharGaveta();
       return r;
     });
     afirmar(!so.caixas && !so.seg && !so.alocar && !so.desfazer && !so.botoes && !so.celulas && so.linhas === 9 && !so.forms && !so.mbotoes && so.docas === 26 && so.painel, 'so ver: ' + JSON.stringify(so));
@@ -5844,7 +5844,10 @@ async function rodar() {
     await f.evaluate(() => { CG.aba = 'cargas'; abrir('carga'); });
     await esperarCarga(f);
     await enviarPdfPelaTela(f, PDF_REAL, 47);
+    const antes = await f.evaluate(() => ({ css: !!document.getElementById('cg-cam-css'), html: document.documentElement.outerHTML.indexOf('GSL-VEICULOS'),
+      guardado: (() => { try { return !!sessionStorage.getItem('gsl_veiculos_cima2'); } catch (e) { return false; } })() }));
     const cd = montarCdFase2(s);
+    cd.antes = antes;
     cd.dono('cadastroCarga', { op: 'salvar', tipo: 'MOTORISTA', codigo: '900888', valor: 'Motorista Teste Oito', placa: 'TST8H88' });
     cd.dono('cadastroCarga', { op: 'salvar', tipo: 'DESTINO', valor: 'ROTA TESTE DESTINO' });
     await f.evaluate(() => { esquecerTela('carga'); CG.aba = 'boxes'; CG.boxVista = 'mapa'; abrir('carga'); });
@@ -5866,34 +5869,135 @@ async function rodar() {
     if (cheia) await aba.page.setViewportSize(vp);
   }
 
-  await cenario('boxes visual: fotos', async () => {
-    const { s, contexto, aba, f } = await abrirBoxesVisual(1440);
+  await cenario('boxes visual: as docas vistas de cima — os caminhoes chegam depois (so na vista dos boxes, guardados na sessao), 26 docas numa linha, a gaveta do box (Chegou, Carregando, Editar, Carregada, bloquear) e o formulario grande sem rolagem lateral', async () => {
+    const { s, contexto, aba, f, cd } = await abrirBoxesVisual(1440);
+    // 1. as imagens nao vem com a pagina: so quando a vista dos boxes aparece
+    afirmar(!cd.antes.css && !cd.antes.guardado && cd.antes.html === -1, 'antes dos boxes: ' + JSON.stringify(cd.antes));
     await f.waitForFunction(() => document.documentElement.classList.contains('cg-cam-ok'), null, { timeout: 15000 });
-    await f.evaluate(() => window.scrollTo(0, 0));
+    const img = await f.evaluate(() => {
+      const de = (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { bg: getComputedStyle(e).backgroundImage.slice(0, 30), svg: getComputedStyle(e.querySelector('svg')).visibility, w: Math.round(r.width), h: Math.round(r.height) }; };
+      let g = null; try { g = JSON.parse(sessionStorage.getItem('gsl_veiculos_cima2')); } catch (e) {}
+      return { carreta: de('.cg-sb-doca.com-veic .cg-cam[data-tipo="CARRETA"]'), truck: de('.cg-sb-doca.com-veic .cg-cam[data-tipo="TRUCK"]'), toco: de('.cg-sb-doca.com-veic .cg-cam[data-tipo="TOCO"]'),
+        leve: de('.cg-carreg .cg-cam[data-tipo="LEVE"]'), guardadas: g && g.imgs ? Object.keys(g.imgs).sort().join() : '' };
+    });
+    afirmar(img.carreta && /^url\("data:image\/webp;base64,/.test(img.carreta.bg) && img.carreta.svg === 'hidden' && /^url\("data:image\/webp/.test(img.truck.bg) && /^url\("data:image\/webp/.test(img.leve.bg),
+      'o caminhao da doca e a imagem: ' + JSON.stringify(img));
+    afirmar(img.guardadas === 'carreta,fiorino,toco,tresquartos,truck,vuc', 'guardadas na sessao: ' + img.guardadas);
+    afirmar(img.carreta.h > img.truck.h && img.truck.h > img.toco.h && img.truck.w === img.toco.w, 'comprimento pelo tipo (mesma largura): ' + JSON.stringify(img));
+    // a segunda vez vem da sessao (sem pedir ao servidor): uma marca na copia guardada aparece no estilo
+    const daSessao = await f.evaluate(async () => {
+      const g = JSON.parse(sessionStorage.getItem('gsl_veiculos_cima2'));
+      g.imgs.marca = { b: g.imgs.vuc.b, r: 2 };
+      sessionStorage.setItem('gsl_veiculos_cima2', JSON.stringify(g));
+      CG_CAM = null; await cgCarregarVeiculos();
+      return document.getElementById('cg-cam-css').textContent.indexOf('data-img="marca"') !== -1;
+    });
+    afirmar(daSessao, 'a segunda vez veio da copia da sessao');
+    // 2. as 26 docas numa linha, 26 -> 1, sem rolagem lateral na pagina; a luz e a situacao escrita
+    const q = await f.evaluate(() => {
+      const l = Array.from(document.querySelectorAll('.cg-sb-fila > .cg-sb-doca'));
+      return { ordem: l.map((x) => x.dataset.box).join(), linha: l.every((x) => Math.round(x.getBoundingClientRect().top) === Math.round(l[0].getBoundingClientRect().top)),
+        rola: document.documentElement.scrollWidth - document.documentElement.clientWidth, luzes: document.querySelectorAll('.cg-sb-parede .cg-sb-luz').length,
+        bloq: !!document.querySelector('.cg-sb-doca[data-box="25"] .cg-sb-barreira'), lojas: Array.from(document.querySelectorAll('.cg-sb-doca.loja')).map((x) => x.dataset.box).sort().join() };
+    });
+    afirmar(q.ordem === Array.from({ length: 26 }, (_, i) => 26 - i).join() && q.linha && q.rola <= 1 && q.luzes === 26 && q.bloq && q.lojas === '1,2,3', 'quadro: ' + JSON.stringify(q));
+    // 3. a gaveta do box: Chegou, Carregando, Editar (volta ao box), Carregada; bloquear e liberar
+    const B = cd.bx.reservado;
+    await f.click('.cg-sb-doca[data-box="' + B + '"] .cg-sb-alvo');
+    await f.waitForSelector('#cg-gaveta.aberta .cg-doca-painel[data-box="' + B + '"]', { timeout: 5000 });
+    await aba.page.waitForTimeout(350);
+    afirmar(await f.evaluate(() => { const r = document.querySelector('#cg-gaveta .cg-gaveta-painel').getBoundingClientRect(); return r.width >= 440 && Math.round(r.right) <= innerWidth; }), 'gaveta lateral');
+    await f.click('#cg-gaveta .cg-doca-acoes button:has-text("Chegou")');
+    await f.waitForFunction((b) => /Ocupado/.test(document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-st').textContent) && /Ocupado/.test(document.querySelector('#cg-gaveta .cg-dp-est').textContent) && !CG.pendentes, B, { timeout: 8000 });
+    await f.click('#cg-gaveta .cg-doca-acoes button:has-text("Carregando")');
+    await f.waitForFunction((b) => /Carregando/.test(document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-st').textContent) && !CG.pendentes, B, { timeout: 8000 });
+    await f.click('#cg-gaveta .cg-doca-acoes button:has-text("Editar")');
+    await f.waitForSelector('#cg-gaveta.aberta #cg-form-carreg', { timeout: 5000 });
+    afirmar(await f.$eval('#cgf-carga', (i) => i.readOnly) && /Voltar ao box/.test(await f.textContent('#cg-gaveta-rodape')), 'editar no formulario grande');
+    await f.fill('#cgf-veiculo', 'TESTE3B');
+    await f.press('#cgf-veiculo', 'Enter');
+    await f.waitForSelector('#cg-gaveta.aberta .cg-doca-painel[data-box="' + B + '"]', { timeout: 8000 });
+    afirmar(cd.ler().patio.mapa[B - 1].itens.some((x) => x.veiculo === 'TESTE3B'), 'editado no servidor');
+    await f.click('#cg-gaveta .cg-doca-acoes button.ok:has-text("Carregada")');
+    await f.waitForFunction((b) => /Livre/.test(document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-st').textContent) && !CG.pendentes, B, { timeout: 8000 });
+    await f.fill('#cg-box-obs', 'porta em teste');
+    await f.click('#cg-gaveta .cg-opcao:has-text("Bloquear o box")');
+    await f.waitForFunction((b) => /Bloqueado/.test(document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-st').textContent) && document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-barreira') && !CG.pendentes, B, { timeout: 8000 });
+    await f.click('#cg-gaveta .cg-opcao:has-text("Liberar o box")');
+    await f.waitForFunction((b) => /Livre/.test(document.querySelector('.cg-sb-doca[data-box="' + b + '"] .cg-sb-st').textContent) && !CG.pendentes, B, { timeout: 8000 });
+    await aba.page.keyboard.press('Escape');
+    await f.waitForFunction(() => !document.querySelector('#cg-gaveta.aberta'), null, { timeout: 3000 });
+    // 4. o formulario grande: sem rolagem lateral em 1366, 1440 e 390; motorista do cadastro poe a placa; Enter salva
+    const semRolar = async (largura) => {
+      await aba.page.setViewportSize({ width: largura, height: largura < 500 ? 844 : 900 });
+      await f.evaluate(() => cgFormCarregamento(''));
+      await f.waitForSelector('#cg-gaveta.aberta #cg-form-carreg', { timeout: 5000 });
+      await aba.page.waitForTimeout(350);
+      const m = await f.evaluate(() => {
+        const c = document.getElementById('cg-gaveta-corpo'), p = document.querySelector('#cg-gaveta .cg-gaveta-painel').getBoundingClientRect();
+        const fora = Array.from(c.querySelectorAll('input:not([type="radio"]), select, textarea, .cg-tipo')).filter((x) => { const r = x.getBoundingClientRect(); return r.width && (r.right > p.right + 1 || r.left < p.left - 1); }).map((x) => x.id || x.className);
+        return { rola: c.scrollWidth - c.clientWidth, pagina: document.documentElement.scrollWidth - document.documentElement.clientWidth, fora, largura: Math.round(p.width), cols: getComputedStyle(c.querySelector('.cg-fc-grade')).gridTemplateColumns.split(' ').length,
+          altura: Math.round(document.getElementById('cgf-carga').getBoundingClientRect().height) };
+      });
+      afirmar(m.rola <= 1 && m.pagina <= 1 && !m.fora.length && m.altura >= 44, 'formulario em ' + largura + ': ' + JSON.stringify(m));
+      afirmar(largura >= 1366 ? (m.cols === 3 && m.largura >= 1100) : m.cols === 1, 'colunas em ' + largura + ': ' + JSON.stringify(m));
+      return m;
+    };
+    await semRolar(1366);
+    await semRolar(390);
+    await semRolar(1440);
+    const n12 = cd.n[12];
+    await f.fill('#cgf-carga', n12.slice(-4));
+    await f.waitForFunction((n) => (document.getElementById('cgf-carga-info').textContent || '').indexOf(n) !== -1, n12, { timeout: 3000 });
+    await f.fill('#cgf-motorista', 'motorista teste oito');
+    await f.dispatchEvent('#cgf-motorista', 'change');
+    afirmar(await f.inputValue('#cgf-veiculo') === 'TST8H88' && /Do cadastro/.test(await f.textContent('#cgf-mot-info')), 'motorista do cadastro poe a placa');
+    afirmar(await f.evaluate(() => { const o = Array.from(document.querySelectorAll('#cgf-box optgroup')); return o.length >= 2 && /^Livres/.test(o[0].label); }), 'os livres primeiro');
+    await f.selectOption('#cgf-box', '24');
+    await f.click('#cg-gaveta .cg-tipo:has-text("Carreta")');
+    await f.press('#cgf-motorista', 'Enter');
+    await f.waitForFunction(() => !document.querySelector('#cg-gaveta.aberta') && !CG.pendentes, null, { timeout: 8000 });
+    const reg = cd.ler().patio.mapa[23].itens.find((x) => x.n === n12);
+    afirmar(reg && reg.veiculo === 'TST8H88' && reg.tipo === 'CARRETA', 'registrado no box 24: ' + JSON.stringify(reg && [reg.veiculo, reg.tipo]));
+    await f.waitForFunction(() => document.querySelector('.cg-sb-doca[data-box="24"] .cg-cam[data-tipo="CARRETA"].fantasma'), null, { timeout: 8000 });
+    // 5. a impressao do quadro leva os caminhoes
+    const [rel] = await Promise.all([aba.page.context().waitForEvent('page'), f.click('.cg-sb .cg-link:has-text("Imprimir o quadro")')]);
+    await rel.waitForLoadState();
+    afirmar(await rel.$$eval('table.sbq tr.pt img.cam', (l) => l.length) >= 4, 'impressao com os caminhoes');
+    if (FOTOS_BV) await rel.screenshot({ path: path.join(FOTOS_BV, 'impressao-quadro.png'), fullPage: true });
+    await rel.close();
+    // 6. as fotos (claro e escuro; computador, TV e celular; a gaveta e o formulario)
     for (const tema of ['claro', 'escuro']) {
       await f.evaluate((x) => { aplicarTema(x); cgDesenhar(); window.scrollTo(0, 0); }, tema);
       await aba.page.setViewportSize({ width: 1440, height: 1000 });
-      await fotoBv(aba, 'desktop-1440-' + tema, true);
-      await f.evaluate(() => cgPainelDoca(CG.dados.patio.mapa.find((b) => b.estado === 'OCUPADO').numero));
+      await f.evaluate(() => { const r = document.querySelector('.cg-sb'); if (r) r.scrollIntoView({ block: 'start' }); });
+      await fotoBv(aba, 'desktop-1440-' + tema);
+      await f.evaluate(() => cgPainelDoca(CG.dados.patio.mapa.find((b) => b.estado === 'OCUPADO' && b.loja).numero));
       await fotoBv(aba, 'desktop-1440-' + tema + '-gaveta');
       await f.evaluate(() => cgFormCarregamento(''));
+      await f.fill('#cgf-carga', cd.n[13].slice(-3));
       await fotoBv(aba, 'desktop-1440-' + tema + '-form');
       await f.evaluate(() => cgFecharGaveta());
       await aba.page.setViewportSize({ width: 1920, height: 1080 });
       await f.evaluate(() => { cgModoTv(); });
       await aba.page.waitForTimeout(400);
       await f.evaluate(() => { const r = document.querySelector('.cg-sb'); if (r) r.scrollIntoView({ block: 'start' }); });
+      const tv = await f.evaluate(() => { const l = Array.from(document.querySelectorAll('.cg-sb-fila > .cg-sb-doca')).map((x) => x.getBoundingClientRect()); const r = document.querySelector('.cg-sb-rolo');
+        return { linha: l.every((b) => Math.round(b.top) === Math.round(l[0].top)), cabe: r.scrollWidth <= r.clientWidth + 1, larg: Math.round(l[0].width) }; });
+      afirmar(tv.linha && tv.cabe && tv.larg >= 64, 'TV: 26 docas numa linha, largas ' + JSON.stringify(tv));
       await fotoBv(aba, 'tv-1920-' + tema);
       await f.evaluate(() => { cgModoTv(); });
       await aba.page.setViewportSize({ width: 390, height: 844 });
-      await f.evaluate(() => window.scrollTo(0, 0));
-      await fotoBv(aba, 'celular-390-' + tema, true);
+      await f.evaluate(() => { window.scrollTo(0, 0); const r = document.querySelector('.cg-sb'); if (r) r.scrollIntoView({ block: 'start' }); const o = document.querySelector('.cg-sb-rolo'); o.scrollLeft = o.scrollWidth; });
+      await semRolagemLateral(f, 'celular ' + tema);
+      await fotoBv(aba, 'celular-390-' + tema);
       await f.evaluate(() => cgPainelDoca(CG.dados.patio.mapa.find((b) => b.estado === 'CARREGANDO').numero));
       await fotoBv(aba, 'celular-390-' + tema + '-gaveta');
       await f.evaluate(() => cgFormCarregamento(''));
       await fotoBv(aba, 'celular-390-' + tema + '-form');
       await f.evaluate(() => cgFecharGaveta());
     }
+    await f.evaluate(() => { aplicarTema('claro'); });
     afirmar(!aba.erros.length, 'erros: ' + aba.erros.join(' | '));
     await contexto.close(); await s.fechar();
   });

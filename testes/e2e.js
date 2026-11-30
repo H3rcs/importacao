@@ -5199,6 +5199,15 @@ async function rodar() {
     afirmar(p1.estado === 'MANUTENCAO' && p1.obs === 'roda', 'paleteira no servidor: ' + JSON.stringify(p1));
     afirmar(servidor.equipe.length === 3 && servidor.equipe.filter((p) => p.k === k).length === 1, 'equipe no servidor: ' + JSON.stringify(servidor.equipe));
     await foto(B.aba, 'carga-desktop-supervisao-ao-vivo');
+    // 28/11 — AGENTE SINCRONIZADOR: o selo diz quantas alteracoes estao na fila; "Sincronizar" desce para a planilha
+    // e os dois navegadores voltam a "Planilha em dia" (o outro, na proxima pergunta ao vivo).
+    await A.f.waitForFunction(() => /alteraç(ão|ões) na fila/.test((document.getElementById('cg-buf') || {}).textContent || ''), null, { timeout: 15000 });
+    const naPlanilha = () => { const c = s.contexto(DONO); c._porta = true; return c.abaDe('CARGA_EQUIPE').getLastRow() - 1; };
+    const antesDoSelo = naPlanilha();
+    await A.f.click('#cg-buf');
+    await A.f.waitForFunction(() => /Planilha em dia/.test((document.getElementById('cg-buf') || {}).textContent || ''), null, { timeout: 15000 });
+    await B.f.waitForFunction(() => /Planilha em dia/.test((document.getElementById('cg-buf') || {}).textContent || ''), null, { timeout: 15000 });
+    afirmar(naPlanilha() > antesDoSelo, 'a fila desceu para a planilha: ' + antesDoSelo + ' -> ' + naPlanilha());
     const medidas = await A.f.evaluate(() => CG_VIVO.medidas.slice());
     console.log('        geracao pelo navegador (emulador): ' + medidas.length + ' perguntas, mediana ' + medidas.sort((a, b) => a - b)[Math.floor(medidas.length / 2)] + ' ms');
     afirmar(!A.aba.erros.length && !B.aba.erros.length, 'erros: ' + A.aba.erros.concat(B.aba.erros).join(' | '));

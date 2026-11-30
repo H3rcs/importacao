@@ -24,7 +24,7 @@ const APP = {
    * arquivosForaDaVersao_ (cada arquivo com o carimbo da entrega em que
    * mudou por ultimo).
    */
-  build: '2026.11.27'
+  build: '2026.11.28'
 };
 
 /*
@@ -42,16 +42,19 @@ const APP = {
  *                 fotos HEIC e painel desativado fora do menu
  *   2026.10.20  = fotos e gravacoes pela pagina quando o Google barra a conversa; excluir item do estoque de verdade
  *   2026.10.21  = ferias com programacao, acoes so para os citados, relatorios nas cores da Bartofil, planilha do aprendiz
+ *   2026.11.27  = desempenho (medidor, abertura em partes, aquecimento de 5 em 5 min), login, leitor de PDF no projeto
+ *   2026.11.28  = Agente Sincronizador da Situacao de Carga (BufferCarga.gs): as 10 tabelas leves gravam na
+ *                 memoria do servidor e descem para a planilha a cada 5 min
  */
 function arquivosForaDaVersao_(comHtml) {
-  // Cada .gs com o carimbo da entrega em que mudou por ultimo (27/11: desempenho; os outros sao de 26/11).
-  const ANTES = '2026.11.26', ENTREGA = APP.build;
+  // Cada .gs com o carimbo da entrega em que mudou por ultimo (28/11: o buffer da carga; 27/11: desempenho; os outros sao de 26/11).
+  const ANTES = '2026.11.26', D27 = '2026.11.27', ENTREGA = APP.build;
   const carimbos = {
     'Acoes.gs':     [ANTES, typeof BUILD_ACOES === 'undefined' ? '' : BUILD_ACOES],
     'Estoque.gs':   [ANTES, typeof BUILD_ESTOQUE === 'undefined' ? '' : BUILD_ESTOQUE],
     'Limpeza.gs':   [ANTES, typeof BUILD_LIMPEZA === 'undefined' ? '' : BUILD_LIMPEZA],
-    'Emails.gs':    [ENTREGA, typeof BUILD_EMAILS === 'undefined' ? '' : BUILD_EMAILS],
-    'Instalacao.gs':[ANTES, typeof BUILD_INSTALACAO === 'undefined' ? '' : BUILD_INSTALACAO],
+    'Emails.gs':    [D27, typeof BUILD_EMAILS === 'undefined' ? '' : BUILD_EMAILS],
+    'Instalacao.gs':[ENTREGA, typeof BUILD_INSTALACAO === 'undefined' ? '' : BUILD_INSTALACAO],
     'Filiais.gs':   [ANTES, typeof BUILD_FILIAIS === 'undefined' ? '' : BUILD_FILIAIS],
     'Aprendiz.gs':  [ANTES, typeof BUILD_APRENDIZ === 'undefined' ? '' : BUILD_APRENDIZ],
     'Permissoes.gs':[ANTES, typeof BUILD_PERMISSOES === 'undefined' ? '' : BUILD_PERMISSOES],
@@ -61,7 +64,8 @@ function arquivosForaDaVersao_(comHtml) {
     'Calendario.gs':[ANTES, typeof BUILD_CALENDARIO === 'undefined' ? '' : BUILD_CALENDARIO],
     'Config.gs':    [ANTES, typeof BUILD_CONFIG === 'undefined' ? '' : BUILD_CONFIG],
     'Carga.gs':     [ENTREGA, typeof BUILD_CARGA === 'undefined' ? '' : BUILD_CARGA],
-    'Desempenho.gs':[ENTREGA, typeof BUILD_DESEMPENHO === 'undefined' ? '' : BUILD_DESEMPENHO]
+    'Desempenho.gs':[D27, typeof BUILD_DESEMPENHO === 'undefined' ? '' : BUILD_DESEMPENHO],
+    'BufferCarga.gs':[ENTREGA, typeof BUILD_BUFFER_CARGA === 'undefined' ? '' : BUILD_BUFFER_CARGA]
   };
   const fora = Object.keys(carimbos).filter(function (k) { return carimbos[k][1] !== carimbos[k][0]; });
   // Na entrada (comHtml): os arquivos HTML que a pagina nao confere sozinha — os leitores de PDF da
@@ -944,6 +948,8 @@ const ACOES = {
   alocarLoteCarga:     { tela: 'carga', funcao: 'acaoAlocarLoteCarga' },
   carregamentoLoteCarga: { tela: 'carga', funcao: 'acaoCarregamentoLoteCarga' },
   cadastroCarga:       { tela: 'carga', funcao: 'acaoCadastroCarga' },
+  // 28/11: o selo "N alteracoes na fila · Sincronizar" — a fila do buffer desce para a planilha agora (BufferCarga.gs).
+  sincronizarBufferCarga: { tela: 'carga', funcao: 'acaoSincronizarBufferCarga' },
 
   // gerais, da propria pessoa
   // Bolinha do menu (acoes em aberto por modulo): so leitura; so conta o que a pessoa ve (nivelNaTela).
@@ -1082,8 +1088,16 @@ function aquecerCache(e) {
   try { if (typeof podarSessoes_ === 'function') podarSessoes_(500); } catch (e) {}
   // 27/11: o gatilho de antes (15 em 15) passa sozinho para o intervalo do aquecimento (5 em 5).
   try { if (typeof ajustarGatilhoDoAquecimento_ === 'function') ajustarGatilhoDoAquecimento_(); } catch (e) {}
+  /*
+   * 28/11 — O SINCRONIZADOR. A fila do buffer da Situacao de Carga desce para a planilha aqui, de 5 em 5 min
+   * e a QUALQUER hora (antes do corte das 5h-21h: o turno da noite tambem grava). Sem fila: ~20 ms, sem abrir
+   * a planilha.
+   */
+  let buffer = null;
+  try { if (typeof sincronizarBufferCarga_ === 'function') buffer = sincronizarBufferCarga_(); }
+  catch (x) { console.error('GSL: sincronizador da carga: ' + ((x && x.message) || x)); }
   const hora = Number(Utilities.formatDate(new Date(), fuso(), 'H'));
-  if (hora < 5 || hora > 21) return { ok: true, pulou: 'fora de horario' };
+  if (hora < 5 || hora > 21) return { ok: true, pulou: 'fora de horario', buffer: buffer };
   if (!bancoInstalado()) return { ok: true, pulou: 'sem banco' };
   /*
    * 27/11 — MANTER AQUECIDO. O gatilho roda de 5 em 5 min: cada vez o Apps Script carrega o projeto
@@ -1133,6 +1147,7 @@ const TABELAS_AQUECIDAS = ['ATIVIDADES', 'SETORES', 'ROTINAS', 'PARAMETROS', 'CO
 function executarAcaoETela(ctx, nomeAcao, params, idTela, paramsTela) {
   const t0 = Date.now();
   const r = JSON.parse(executarAcao(ctx, nomeAcao, params)) || {};
+  delete r._srv;   // o tempo desta chamada inteira vai no fim (dspMarca_)
   let tela = null, menu = null;
   if (!r.invalidarTudo && idTela && idTela !== 'modulos') {
     try { esquecerUsuario(); tela = JSON.parse(carregarTela(ctx, idTela, paramsTela || {})); } catch (e) { tela = null; }
@@ -1165,6 +1180,7 @@ function menuDaSessao_(ctx) {
 }
 
 function executarAcao(ctx, nomeAcao, params) {
+  const t0 = Date.now();   // 28/11: o tempo do servidor de cada acao vai para o medidor (_srv), como o das telas
   const codigoFilial = contextoDaChamada_(ctx);
   const usuario = usuarioAtual();
   entrarNaFilial(usuario, codigoFilial);
@@ -1179,7 +1195,8 @@ function executarAcao(ctx, nomeAcao, params) {
   if (typeof executor !== 'function') {
     throw new Error('A ação "' + nomeAcao + '" aponta para ' + acao.funcao + ', que nao existe.');
   }
-  return JSON.stringify(executor(usuario, params || {}) || { ok: true });
+  const texto = JSON.stringify(executor(usuario, params || {}) || { ok: true });
+  return typeof dspMarca_ === 'function' ? dspMarca_(texto, t0, false) : texto;
 }
 
 /* --- Acoes gerais --- */

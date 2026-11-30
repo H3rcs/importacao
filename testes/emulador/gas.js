@@ -159,8 +159,24 @@ class Mundo {
     this.gatilhos = [];
     this.logs = [];
     this.chamadasPlanilha = 0;
+    /*
+     * 28/11 — CONTADORES E LATENCIA POR SERVICO (o buffer da Situacao de Carga). chamadas conta as idas
+     * a cada servico (planilha, cache, propriedades); latencia (opcional, ms por chamada) faz cada ida
+     * esperar de verdade, para medir antes/depois com um modelo do Google. falhar.<servico>(detalhe)
+     * devolvendo true faz a chamada lancar (o Google fora do ar, a cota estourada).
+     */
+    this.chamadas = { planilha: 0, cache: 0, props: 0 };
+    this.latencia = this.opcoes.latencia || null;
+    this.falhar = {};
     const raiz = this.novaPasta('Meu Drive', null);
     this.raiz = raiz.id;
+  }
+  ida(servico, detalhe) {
+    this.chamadas[servico] = (this.chamadas[servico] || 0) + 1;
+    const f = this.falhar && this.falhar[servico];
+    if (f && f(detalhe)) throw erroGAS('[emulador] falha simulada em ' + servico + (detalhe ? ' (' + detalhe + ')' : ''));
+    const ms = this.latencia && this.latencia[servico];
+    if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   }
   novoId(prefixo) { return (prefixo || 'id') + '_' + (++this.seq).toString(36) + crypto.randomBytes(12).toString('hex'); }  // tamanho de ID do Drive (>= 20)
   novaPasta(nome, pai) {
@@ -274,12 +290,12 @@ function fazerIntervalo(aba, l, c, nl, nc) {
     vals.forEach((r) => { if (!Array.isArray(r) || r.length !== nc) throw erroGAS('The number of columns in the data does not match the number of columns in the range. The data has ' + (r && r.length) + ' but the range has ' + nc + '.'); });
   };
   const self = {
-    getValues() { m.chamadasPlanilha++; const out = []; for (let i = 0; i < nl; i++) { const r = []; for (let j = 0; j < nc; j++) { const v = aba.ler(l - 1 + i, c - 1 + j); r.push(ehData(v) ? new m.DataDoScript(v.getTime()) : v); } out.push(r); } return out; },
+    getValues() { m.chamadasPlanilha++; m.ida('planilha'); const out = []; for (let i = 0; i < nl; i++) { const r = []; for (let j = 0; j < nc; j++) { const v = aba.ler(l - 1 + i, c - 1 + j); r.push(ehData(v) ? new m.DataDoScript(v.getTime()) : v); } out.push(r); } return out; },
     getDisplayValues() { return self.getValues().map((r) => r.map(textoExibido)); },
     getValue() { return self.getValues()[0][0]; },
     getDisplayValue() { return textoExibido(self.getValue()); },
-    setValues(vals) { m.chamadasPlanilha++; conferir(vals); for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, vals[i][j]); return self; },
-    setValue(v) { m.chamadasPlanilha++; for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, v); return self; },
+    setValues(vals) { m.chamadasPlanilha++; m.ida('planilha'); conferir(vals); for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, vals[i][j]); return self; },
+    setValue(v) { m.chamadasPlanilha++; m.ida('planilha'); for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.gravar(l - 1 + i, c - 1 + j, v); return self; },
     setNumberFormat(f) { for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.formatos.set((l - 1 + i) + ',' + (c - 1 + j), f); if (nl >= aba.maxL - l + 1) for (let j = 0; j < nc; j++) aba.formatoColuna.set(c - 1 + j, f); return self; },
     setNumberFormats(fs) { for (let i = 0; i < nl; i++) for (let j = 0; j < nc; j++) aba.formatos.set((l - 1 + i) + ',' + (c - 1 + j), fs[i][j]); return self; },
     getNumberFormat() { return aba.formato(l - 1, c - 1) || 'General'; },
@@ -294,7 +310,7 @@ function fazerIntervalo(aba, l, c, nl, nc) {
     // celulas mescladas: so a de cima a esquerda guarda o valor (como no Sheets)
     merge() { (aba.mescladas = aba.mescladas || []).push([l, c, nl, nc]); return self; },
     getMergedRanges() {
-      m.chamadasPlanilha++;
+      m.chamadasPlanilha++; m.ida('planilha');
       return (aba.mescladas || []).filter(([ml, mc, mnl, mnc]) => ml <= l + nl - 1 && ml + mnl - 1 >= l && mc <= c + nc - 1 && mc + mnc - 1 >= c)
         .map(([ml, mc, mnl, mnc]) => fazerIntervalo(aba, ml, mc, mnl, mnc));
     },
@@ -329,8 +345,8 @@ function fazerAba(aba) {
       return fazerIntervalo(aba, a, b, cn === undefined ? 1 : cn, d === undefined ? 1 : d);
     },
     getDataRange() { return fazerIntervalo(aba, 1, 1, Math.max(1, aba.ultimaLinha()), Math.max(1, aba.ultimaColuna())); },
-    getLastRow() { m.chamadasPlanilha++; return aba.ultimaLinha(); },
-    getLastColumn() { m.chamadasPlanilha++; return aba.ultimaColuna(); },
+    getLastRow() { m.chamadasPlanilha++; m.ida('planilha'); return aba.ultimaLinha(); },
+    getLastColumn() { m.chamadasPlanilha++; m.ida('planilha'); return aba.ultimaColuna(); },
     getMaxRows() { return aba.maxL; },
     getMaxColumns() { return aba.maxC; },
     insertRowsAfter(depois, n) {
@@ -363,7 +379,7 @@ function fazerAba(aba) {
     deleteRow(l) { return self.deleteRows(l, 1); },
     deleteColumns(ini, n) { aba.dados.forEach((r) => { if (r) r.splice(ini - 1, n); }); aba.maxC -= n; return self; },
     appendRow(vals) {
-      m.chamadasPlanilha++;
+      m.chamadasPlanilha++; m.ida('planilha');
       const l = aba.ultimaLinha() + 1;
       if (l > aba.maxL) aba.maxL = l;
       if (vals.length > aba.maxC) aba.maxC = vals.length;
@@ -395,7 +411,7 @@ function fazerPlanilha(p) {
     rename(n) { p.nome = n; const a = p.arquivo; if (a) a.nome = n; return self; },
     getUrl() { return 'https://docs.google.com/spreadsheets/d/' + p.id + '/edit'; },
     getSheets() { return p.abas.map(fazerAba); },
-    getSheetByName(n) { m.chamadasPlanilha++; const a = p.abas.find((x) => x.nome === n); return a ? fazerAba(a) : null; },
+    getSheetByName(n) { m.chamadasPlanilha++; m.ida('planilha'); const a = p.abas.find((x) => x.nome === n); return a ? fazerAba(a) : null; },
     getSheetById(id) { const a = p.abas.find((x) => x.id === id); return a ? fazerAba(a) : null; },
     insertSheet(nome, indice) {
       let n = typeof nome === 'string' ? nome : null;
@@ -500,6 +516,7 @@ function servicos(m, execucao) {
 
   const SpreadsheetApp = estrito('SpreadsheetApp', {
     openById(id) {
+      m.ida('planilha', 'openById');
       const p = m.planilhas.get(String(id));
       if (!p || (p.arquivo && p.arquivo.lixo)) throw erroGAS('Unexpected error while getting the method or property openById on object SpreadsheetApp.');
       return fazerPlanilha(p);
@@ -510,7 +527,7 @@ function servicos(m, execucao) {
       return fazerPlanilha(m.planilhas.get(k[1]));
     },
     create(nome, l, c) { return fazerPlanilha(m.novaPlanilha(nome, l, c)); },
-    flush() {},
+    flush() { m.ida('planilha', 'flush'); },
     getActiveSpreadsheet() { return null; },
     getActive() { return null; },
     newDataValidation() { return encadeavel('DataValidationBuilder'); },
@@ -533,32 +550,54 @@ function servicos(m, execucao) {
     Permission: Enum('Permission', ['VIEW', 'EDIT', 'COMMENT', 'OWNER', 'ORGANIZER', 'NONE'])
   });
 
+  /*
+   * Os limites do PropertiesService (28/11): 9 KB por valor e 500 KB no total da loja (chaves + valores,
+   * em bytes). Passou: "Argument too large" / cota excedida, como no Google — e nada e gravado.
+   */
+  const bytesDe = (t) => Buffer.byteLength(String(t), 'utf8');
+  const conferirLoja = (tipo, novos) => {
+    Object.keys(novos).forEach((k) => {
+      if (bytesDe(novos[k]) > 9 * 1024) throw erroGAS('Argument too large: value (' + k + ')');
+    });
+    const junto = Object.assign({}, m.props[tipo], novos);
+    let total = 0;
+    Object.keys(junto).forEach((k) => { total += bytesDe(k) + bytesDe(junto[k]); });
+    if (total > 500 * 1024) throw erroGAS('You have exceeded the property storage quota. Please remove some properties and try again.');
+  };
   const loja = (tipo) => estrito('Properties', {
-    getProperty(k) { const v = m.props[tipo][k]; return v === undefined ? null : v; },
-    setProperty(k, v) { m.props[tipo][k] = String(v); return this; },
-    setProperties(o, apagarOutras) { if (apagarOutras) m.props[tipo] = {}; Object.keys(o).forEach((k) => { m.props[tipo][k] = String(o[k]); }); return this; },
-    getProperties() { return Object.assign({}, m.props[tipo]); },
-    getKeys() { return Object.keys(m.props[tipo]); },
-    deleteProperty(k) { delete m.props[tipo][k]; return this; },
-    deleteAllProperties() { m.props[tipo] = {}; return this; }
+    getProperty(k) { m.ida('props', 'get'); const v = m.props[tipo][k]; return v === undefined ? null : v; },
+    setProperty(k, v) { m.ida('props', 'set:' + k); const o = {}; o[k] = String(v); conferirLoja(tipo, o); m.props[tipo][k] = String(v); return this; },
+    setProperties(o, apagarOutras) {
+      m.ida('props', 'set:' + Object.keys(o).join(','));
+      const novos = {}; Object.keys(o).forEach((k) => { novos[k] = String(o[k]); });
+      if (apagarOutras) { conferirLoja(tipo, {}); m.props[tipo] = {}; }
+      conferirLoja(tipo, novos);
+      Object.keys(novos).forEach((k) => { m.props[tipo][k] = novos[k]; }); return this;
+    },
+    getProperties() { m.ida('props', 'getAll'); return Object.assign({}, m.props[tipo]); },
+    getKeys() { m.ida('props', 'getKeys'); return Object.keys(m.props[tipo]); },
+    deleteProperty(k) { m.ida('props', 'delete:' + k); delete m.props[tipo][k]; return this; },
+    deleteAllProperties() { m.ida('props', 'deleteAll'); m.props[tipo] = {}; return this; }
   });
   const PropertiesService = estrito('PropertiesService', {
     getScriptProperties: () => loja('script'), getUserProperties: () => loja('user'), getDocumentProperties: () => loja('document')
   });
 
   const agora = () => Date.now();
+  const lerCache = (k) => { const e = m.cache.get(String(k)); if (!e) return null; if (e.expira < agora()) { m.cache.delete(String(k)); return null; } return e.v; };
+  const gravarCache = (k, v, s) => {
+    k = String(k); v = String(v);
+    if (k.length > 250) throw erroGAS('Argument too large: key');
+    if (Buffer.byteLength(v, 'utf8') > 100 * 1024) throw erroGAS('Argument too large: value');
+    m.cache.set(k, { v: v, expira: agora() + Math.min(Number(s || 600), 21600) * 1000 });
+  };
   const cache = estrito('Cache', {
-    get(k) { const e = m.cache.get(String(k)); if (!e) return null; if (e.expira < agora()) { m.cache.delete(String(k)); return null; } return e.v; },
-    getAll(ks) { const o = {}; ks.forEach((k) => { const v = cache.get(k); if (v !== null) o[k] = v; }); return o; },
-    put(k, v, s) {
-      k = String(k); v = String(v);
-      if (k.length > 250) throw erroGAS('Argument too large: key');
-      if (Buffer.byteLength(v, 'utf8') > 100 * 1024) throw erroGAS('Argument too large: value');
-      m.cache.set(k, { v: v, expira: agora() + Math.min(Number(s || 600), 21600) * 1000 });
-    },
-    putAll(o, s) { Object.keys(o).forEach((k) => cache.put(k, o[k], s)); },
-    remove(k) { m.cache.delete(String(k)); },
-    removeAll(ks) { ks.forEach((k) => m.cache.delete(String(k))); }
+    get(k) { m.ida('cache', 'get'); return lerCache(k); },
+    getAll(ks) { m.ida('cache', 'getAll'); const o = {}; ks.forEach((k) => { const v = lerCache(k); if (v !== null) o[k] = v; }); return o; },
+    put(k, v, s) { m.ida('cache', 'put:' + k); gravarCache(k, v, s); },
+    putAll(o, s) { m.ida('cache', 'putAll:' + Object.keys(o).join(',')); Object.keys(o).forEach((k) => gravarCache(k, o[k], s)); },
+    remove(k) { m.ida('cache', 'remove'); m.cache.delete(String(k)); },
+    removeAll(ks) { m.ida('cache', 'removeAll'); ks.forEach((k) => m.cache.delete(String(k))); }
   });
   const CacheService = estrito('CacheService', { getScriptCache: () => cache, getUserCache: () => cache, getDocumentCache: () => null });
 

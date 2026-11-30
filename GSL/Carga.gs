@@ -45,7 +45,7 @@
  * LIVRE (no pool), em USO num desses quatro depositos, ou em MANUTENCAO. CARRINHOS: 35, da Miudeza.
  * As duas quantidades mudam na tela (quem edita) e ficam gravadas.
  */
-const BUILD_CARGA = '2026.11.27';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_CARGA = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 const CG_DEPOSITOS = [
   { id: 'GRANDEZA',       nome: 'Grandeza',       equip: 'PALETEIRA', grupo: 'GNPB' },
@@ -517,7 +517,8 @@ function cgGeracao_() {
 
 function acaoGeracaoCarga(usuario) {
   cgAutoTurno_();          // a alocacao automatica da entrada/saida do turno (rapida quando ja foi feita)
-  return { ok: true, g: cgGeracao_() };
+  // 28/11: buf = o selo do Agente Sincronizador (quantas alteracoes ainda nao desceram para a planilha).
+  return { ok: true, g: cgGeracao_(), buf: typeof bufResumoCurto_ === 'function' ? bufResumoCurto_() : null };
 }
 
 /*
@@ -590,7 +591,9 @@ function dadosCarga(usuario, params) {
     turnoAdm: cgHorarioAdm_(),
     automaticas: cgAutoDaTela_(agora),
     cadastro: cgCadastro_(),
-    pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; })
+    pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; }),
+    // 28/11: o Agente Sincronizador (BufferCarga.gs) — o selo "Planilha em dia" / "N alteracoes na fila".
+    buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null
   };
   if (!ultimo) { base.sequencia = cgSequenciaDaTela_([]); base.patio = cgPatioDaTela_([]); return base; }
 

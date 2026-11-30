@@ -18,7 +18,7 @@
  * Uma leitura so por execucao, guardada aqui.
  */
 var _props = null;
-const BUILD_BANCO = '2026.11.27';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_BANCO = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 function prop(chave, padrao) {
   // 4.2.2: as propriedades guardam o SEGREDO_PIN e os IDs do banco. Sem esta
@@ -201,6 +201,7 @@ let _tabelas = {};
  */
 function abrirBanco(tabela) {
   exigirPorta_();
+  if (_travaAberta > 0) _planilhaEscreveu = true;   // 28/11: o flush do fim da trava so quando a planilha foi tocada
   const id = tabela ? idBancoDaTabela(tabela) : idBancoDaFilial();
   if (!id) throw new Error('O banco ainda não foi instalado.');
   if (_bancos[id]) return _bancos[id];
@@ -219,10 +220,13 @@ function esquecerLeituras() {
   // montado antes da gravacao dentro da mesma requisicao.
   if (typeof _equipeMemo !== 'undefined') _equipeMemo = null;
   if (typeof _digitosMat !== 'undefined') _digitosMat = null;   // RH_DIGITOS_MATRICULA e da filial
+  // 28/11: a memoria do buffer da Situacao de Carga (BufferCarga.gs). Dentro da trava ela fica (e a verdade).
+  if (typeof bufLimparMemoria_ === 'function') bufLimparMemoria_();
 }
 
 var _abasMemo = {};   // banco|tabela -> Sheet (so nesta execucao): cada getSheetByName e uma ida ao Google
 function abaDe(tabela) {
+  if (_travaAberta > 0) _planilhaEscreveu = true;
   const k = (tabela ? idBancoDaTabela(tabela) : '') + '|' + tabela;
   if (_abasMemo[k]) return _abasMemo[k];
   const aba = abrirBanco(tabela).getSheetByName(tabela);
@@ -273,6 +277,14 @@ const CACHE_SO_FORA_DA_TRAVA = {
 };
 
 function listar(tabela, incluirExcluidos) {
+  /*
+   * 28/11 — AS 10 TABELAS LEVES DA SITUACAO DE CARGA vem do buffer (BufferCarga.gs): memoria, cache e a
+   * copia de seguranca; a planilha recebe tudo a cada 5 min. O obter() passa por aqui tambem.
+   */
+  if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
+    const b = bufListar_(tabela, incluirExcluidos);
+    if (b !== undefined) return b;
+  }
   const chave = espacoDaTabela(tabela) + tabela + (incluirExcluidos ? ':todos' : '');
   if (_tabelas[chave]) return _tabelas[chave];
 
@@ -402,6 +414,10 @@ function linhaDoId(aba, id) {
 /* ------------------------------------------------------------------ */
 
 function inserir(tabela, campos, quem) {
+  if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
+    const b = bufInserir_(tabela, campos, quem);
+    if (b !== undefined) return b;
+  }
   return comTrava(function () {
     const aba = abaDe(tabela);
     const colunas = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0]
@@ -441,6 +457,10 @@ function inserir(tabela, campos, quem) {
 /** Insere varios registros de uma vez. Devolve os IDs, na ordem. */
 function inserirVarios(tabela, registros, quem) {
   if (!registros || !registros.length) return [];
+  if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
+    const b = bufInserirVarios_(tabela, registros, quem);
+    if (b !== undefined) return b;
+  }
   return comTrava(function () {
     const aba = abaDe(tabela);
     const colunas = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0]
@@ -482,6 +502,10 @@ function inserirVarios(tabela, registros, quem) {
  */
 function atualizarVarios(tabela, mudancas, quem) {
   if (!mudancas || !mudancas.length) return { ok: true, alterados: 0 };
+  if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
+    const b = bufAtualizarVarios_(tabela, mudancas, quem);
+    if (b !== undefined) return b;
+  }
   return comTrava(function () {
     const aba = abaDe(tabela);
     const ultima = aba.getLastRow(), nCol = aba.getLastColumn();
@@ -537,6 +561,10 @@ function atualizarVarios(tabela, mudancas, quem) {
 
 /** Atualiza so as colunas enviadas, numa unica escrita por bloco contiguo. */
 function atualizar(tabela, id, campos, quem) {
+  if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
+    const b = bufAtualizar_(tabela, id, campos, quem);
+    if (b !== undefined) return b;
+  }
   return comTrava(function () {
     const aba = abaDe(tabela);
     const alvo = linhaDoId(aba, id);
@@ -562,6 +590,10 @@ function atualizar(tabela, id, campos, quem) {
 
 /** Exclusao logica: o registro sai das listas, mas continua no banco. */
 function excluir(tabela, id, quem) {
+  if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
+    const b = bufExcluir_(tabela, id, quem);
+    if (b !== undefined) return b;
+  }
   return comTrava(function () {
     const aba = abaDe(tabela);
     const alvo = linhaDoId(aba, id);
@@ -595,6 +627,11 @@ function excluir(tabela, id, quem) {
  * trava ja aberta, comTrava so executa.
  */
 var _travaAberta = 0;
+/*
+ * 28/11: o flush do fim da trava so quando a planilha foi aberta dentro dela (abrirBanco/abaDe). A gravacao
+ * do buffer da Situacao de Carga nao toca na planilha — e o flush era uma ida ao Google a toa em cada clique.
+ */
+var _planilhaEscreveu = false;
 /*
  * 10/10 — A GERACAO NOVA SO SAI DEPOIS QUE A PLANILHA TEM A LINHA. Antes a
  * geracao era publicada no meio da trava, antes do flush: quem lesse a
@@ -641,7 +678,10 @@ function comTrava(funcao, espera) {
   _geracao = null;
   _geracaoTb = {};
   _geracoesPendentes = null; _removerDepois = null;
+  _planilhaEscreveu = false;
   esquecerLeituras();
+  // 28/11: a memoria do buffer tambem cai — outra execucao pode ter gravado a mesma tabela enquanto esta esperava.
+  if (typeof bufLimparMemoria_ === 'function') bufLimparMemoria_(true);
   try {
     return funcao();
   } finally {
@@ -649,7 +689,8 @@ function comTrava(funcao, espera) {
     // Grava o que ficou pendente ANTES de soltar a trava (recomendacao da
     // documentacao do LockService): sem isso, quem pega a trava em seguida
     // pode ler a planilha sem a linha que acabou de ser gravada.
-    try { SpreadsheetApp.flush(); } catch (e) {}
+    if (_planilhaEscreveu) { try { SpreadsheetApp.flush(); } catch (e) {} }
+    _planilhaEscreveu = false;
     try { publicarGeracoes_(); }
     catch (e) {
       // As geracoes novas nao sairam: esta execucao nao guarda mais tela nem copia com numeros
@@ -680,7 +721,9 @@ function registrarLog(quem, acao, tabela, registro, detalhe) {
     const balde = JSON.parse(cache.get(CHAVE_LOG) || '[]');
     balde.push([agoraTexto(), quem, acao, tabela, registro, detalhe || '']);
 
-    if (balde.length >= LOTE_LOG) {
+    // 28/11: nas tabelas do buffer da Situacao de Carga o balde desce a cada 50 (e a cada descida do buffer).
+    const lote = (typeof BUF_TABELAS !== 'undefined' && BUF_TABELAS[String(tabela || '').toUpperCase()]) ? BUF_LOTE_LOG : LOTE_LOG;
+    if (balde.length >= lote) {
       cache.remove(CHAVE_LOG);
       const aba = abaDe('LOG');   // era abaDe('LOG') duas vezes na mesma linha
       aba.getRange(aba.getLastRow() + 1, 1, balde.length, 6).setValues(balde);
@@ -852,6 +895,9 @@ function comCache(chaveBase, funcao) {
 function limparCache(tabela) {
   exigirPorta_();
   esquecerLeituras();
+  // 28/11: buffer da Situacao de Carga. Gravacao direta numa das 10 tabelas: a copia do buffer sai.
+  // Limpeza total ("Atualizar dados", migracao): a fila desce para a planilha e as copias saem.
+  if (typeof bufAoGravarDireto_ === 'function') { if (tabela) bufAoGravarDireto_(tabela); else bufAoLimparTudo_(); }
   const cache = CacheService.getScriptCache();
 
   if (!tabela) {

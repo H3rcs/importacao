@@ -43,6 +43,7 @@ Esta entrega vai **por cima da de 27/11**. O banco não muda (continua na 8.16) 
 ### O que você vai notar
 - **A Situação de Carga grava na hora.** Antes, cada clique (mover uma pessoa, salvar a alocação, registrar uma carga, chegou, box, paleteira…) abria a planilha do banco, escrevia, esperava o Google confirmar e só então respondia. Agora o servidor guarda a alteração na memória dele (o cache do Apps Script) e numa **cópia de segurança** (as propriedades do script) e responde em seguida. A planilha recebe tudo **de uma vez, a cada 5 minutos**. No teste com o modelo de tempo do Google, o servidor passou de **~3 s para ~0,4 s** por clique (salvar 5 pessoas em lote: de ~8 s para ~0,9 s). Os números de verdade aparecem no painel **Desempenho** (a coluna **Servidor** agora inclui as gravações).
 - **Selo no cabeçalho da Situação de Carga:** **"Planilha em dia"** (verde) ou **"N alterações na fila · Sincronizar"** (amarelo). As alterações da fila **já estão salvas** e já aparecem para todo mundo; o selo só diz que a planilha do banco ainda não as recebeu. Quem edita a Situação de Carga pode clicar em **Sincronizar** para gravar na planilha na hora.
+- **Alocação em lote mais leve:** o **Salvar** da Equipe (várias pessoas de uma vez) grava a cópia de segurança uma vez por tabela, não uma vez por pessoa.
 - **Ao vivo mais rápido:** as outras telas e a TV do CD veem a alteração em até **6 s** (antes, 12 s).
 - **Funciona de madrugada também:** a descida para a planilha roda a qualquer hora (o turno da noite grava normalmente), no mesmo gatilho do aquecimento (de 5 em 5 minutos). Ele precisa estar ligado (**Ligar rotinas automáticas**, como antes).
 
@@ -847,7 +848,7 @@ node testes/atividades.js             # calendário, Central, avisos, rotinas qu
 node testes/paineis.js                # Nobreaks, Limpeza, Estoque, Filiais, Configuração, PIN, Jovem Aprendiz, bolinha, Quadro do CD, Férias, fotos HEIC, marcar pessoa, ações só para os citados, situações e parecer do Plano de Ação (105 casos)
 node testes/perfis.js                 # as 3 faixas menu por menu e ação por ação, ajustes por pessoa, migração do banco antigo (15 casos)
 node testes/api.js                    # a API da versão local (GSL-Local) e a montagem da pasta (10 casos)
-node testes/buffer.js                 # Agente Sincronizador: planilha idêntica à das gravações diretas, trava, recuperação, cotas, desligar, medida antes/depois (15 casos)
+node testes/buffer.js                 # Agente Sincronizador: planilha idêntica à das gravações diretas, trava, recuperação, cotas, desligar, medida antes/depois (16 casos)
 node testes/carga.js                  # Situação de Carga: leitor do PDF real, contas por depósito, equilíbrio, equipe, paleteiras e check-outs, turnos e faltas, sequência, histórico, boxes, passagem, migração (30 casos)
 node testes/desempenho.js             # sessão que sobrevive ao cache, gravar pela página, cópias no cache, colagem pela metade (23 casos)
 node testes/e2e.js                    # todas as telas num Chromium de verdade, inclusive a versão local, o Plano de Ação novo e a Situação de Carga (117 cenários)

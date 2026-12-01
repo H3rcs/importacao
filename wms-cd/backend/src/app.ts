@@ -8,6 +8,9 @@ import countRoutes from './routes/counts.js';
 import loadingRoutes from './routes/loading.js';
 import inventoryRoutes from './routes/inventory.js';
 import situacaoRoutes from './routes/situacao.js';
+import torreRoutes from './routes/torre.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024 });
@@ -33,7 +36,20 @@ export function buildApp(opts: { logger?: boolean } = {}) {
     await api.register(loadingRoutes);
     await api.register(inventoryRoutes);
     await api.register(situacaoRoutes);
+    await api.register(torreRoutes);
   }, { prefix: '/api/v1' });
+
+  // Torre de controle (painel 3D no navegador): arquivos estáticos de web-control-tower/
+  const WEB = fileURLToPath(new URL('../../web-control-tower/', import.meta.url));
+  const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', svg: 'image/svg+xml' };
+  const serve = (name: string, reply: any) => {
+    if (!/^[\w.-]+$/.test(name) || !existsSync(WEB + name)) return reply.code(404).send('não encontrado');
+    return reply.type(TYPES[name.split('.').pop() ?? ''] ?? 'application/octet-stream').header('cache-control', 'no-store').send(readFileSync(WEB + name));
+  };
+  app.get('/', async (_req, reply) => reply.redirect('/torre/'));
+  app.get('/torre', async (_req, reply) => reply.redirect('/torre/'));
+  app.get('/torre/', async (_req, reply) => serve('index.html', reply));
+  app.get('/torre/:arquivo', async (req, reply) => serve((req.params as { arquivo: string }).arquivo, reply));
 
   return app;
 }

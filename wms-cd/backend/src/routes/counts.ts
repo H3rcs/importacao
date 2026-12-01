@@ -5,41 +5,10 @@ import { requireRole, RBAC } from '../lib/auth.js';
 import { idempotent } from '../lib/idem.js';
 import { derivedUuid } from '../lib/ids.js';
 import { audit, outbox } from '../lib/ops.js';
+import { applyAdjustment, approveCount } from '../lib/actions.js';
 
 /** Acima desta diferença (em unidades) o ajuste vai para a alçada do coordenador. */
 const AUTO_APPROVE_LIMIT = Number(process.env.COUNT_AUTO_APPROVE_UNITS ?? 60);
-
-async function applyAdjustment(db: Db, c: any, counted: number, actorId: string, key: string) {
-  const quants = await all(db,
-    `SELECT q.*, lt.expiration_date FROM stock_quants q LEFT JOIN lots lt ON lt.id = q.lot_id
-      WHERE q.location_id = $1 AND q.product_id = $2 AND q.status = 'AVAILABLE' AND q.lpn_id IS NULL
-      ORDER BY lt.expiration_date DESC NULLS LAST, q.lot_id NULLS FIRST`, [c.location_id, c.product_id]);
-  const system = quants.reduce((s, q) => s + Number(q.qty_on_hand), 0);
-  let diff = counted - system;
-  const loss = await one(db, `SELECT id FROM locations WHERE usage = 'INVENTORY_LOSS' LIMIT 1`);
-  let i = 0, adjusted = 0;
-  if (diff < 0) {
-    // falta: tira do saldo LIVRE (o reservado pertence a tarefas que ainda vão ser bipadas)
-    for (const q of quants) {
-      if (diff >= 0) break;
-      const free = Number(q.qty_on_hand) - Number(q.qty_reserved);
-      const take = Math.min(free, -diff);
-      if (take <= 0) continue;
-      await db.query(
-        `SELECT fn_execute_stock_move($1, 'CYCLE_COUNT_ADJ', $2, $3, NULL, $4, $5, 'AVAILABLE', 'AVAILABLE', $6, $7, 'CONTAGEM', $8)`,
-        [derivedUuid(key, `adj-${i++}`), c.product_id, q.lot_id, c.location_id, loss.id, take, `CC-${c.id.slice(0, 8)}`, actorId]);
-      diff += take; adjusted -= take;
-    }
-  } else if (diff > 0) {
-    // sobra: entra no lote mais recente do endereço (ou sem lote)
-    const lot = quants[0]?.lot_id ?? null;
-    await db.query(
-      `SELECT fn_execute_stock_move($1, 'CYCLE_COUNT_ADJ', $2, $3, NULL, $4, $5, 'AVAILABLE', 'AVAILABLE', $6, $7, 'CONTAGEM', $8)`,
-      [derivedUuid(key, 'adj-in'), c.product_id, lot, loss.id, c.location_id, diff, `CC-${c.id.slice(0, 8)}`, actorId]);
-    adjusted = diff; diff = 0;
-  }
-  return { system, adjusted, unresolved: diff };
-}
 
 export default async function countRoutes(app: FastifyInstance) {
   /** Contagem cega: o auditor recebe endereço e produto, nunca a quantidade do sistema. */
@@ -94,13 +63,7 @@ export default async function countRoutes(app: FastifyInstance) {
   app.post('/cycle-counts/:id/approve', { preHandler: requireRole(RBAC.approve) }, async (req, reply) =>
     idempotent(req, reply, 'POST /cycle-counts/:id/approve', async (db, key) => {
       const { id } = req.params as { id: string };
-      const c = await one(db, 'SELECT * FROM cycle_count_tasks WHERE id = $1 FOR UPDATE', [id]);
-      if (!c) throw notFound('Contagem');
-      if (c.status !== 'PENDING_APPROVAL') throw conflict('COUNT_STATUS', `Contagem está ${c.status}.`);
-      const r = await applyAdjustment(db, c, Number(c.counted_qty), req.user!.id, key);
-      await db.query(`UPDATE cycle_count_tasks SET status = 'APPROVED', approved_by = $2, resolved_at = NOW() WHERE id = $1`, [id, req.user!.id]);
-      await db.query(`UPDATE locations SET is_pickable = TRUE WHERE id = $1 AND usage IN ('PICKING','FLOW_RACK')`, [c.location_id]);
-      await audit(db, 'CYCLE_COUNT', id, 'COUNT_APPROVED', c.counted_by, { ...r }, req.user!.id);
+      const r = await approveCount(db, id, req.user!.id, key);
       return { status: 'APPROVED', adjusted: r.adjusted, severity: 'INFO' };
     }));
 }

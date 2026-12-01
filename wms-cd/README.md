@@ -37,6 +37,20 @@ Sistema de gestão de armazém para CD atacadista. Etapa atual: **gêmeo digital
 
 Depois de mudar o layout ou o seed, rode `./db/scripts/reset_demo.sh` de novo.
 
+## Torre de Controle (gestão do CD com o mapa 3D ao vivo)
+
+O painel de gestão: o CD em 3D no navegador, ligado direto no banco do WMS (`web-control-tower/`, servido pela API em `/torre/`).
+
+- **Mapa ao vivo:** porta-paletes, flowrack e blocado posição por posição. O palete aparece quando o endereço tem saldo e some quando esvazia (lê o Kardex a cada 1,5 s). Os boxes mudam de cor pela situação da carga e o caminhão aparece quando encosta.
+- **Clique no mapa:** prédio (posições, produtos, saldo, reservado, palete, validade, bloqueio, tarefas abertas), box (cartão da carga) e operador (tarefa atual, passar para outro, devolver para a fila, seguir com a câmera).
+- **Equipe ao vivo:** separadores andam até o endereço da tarefa; empilhadeiras vão até o prédio, sobem o garfo até o nível do palete, descem e levam até a apanha.
+- **Semi-autônomo por tipo de ação** (`autonomy_rules`, aba Autonomia): cada ação é **Automático** (o sistema faz e registra) ou **Com aprovação** (o sistema propõe em `control_decisions` e a coordenação aprova ou rejeita). O padrão é ressuprimento automático; liberar onda, cortar item e ajuste de contagem com aprovação. Toda decisão vai para a auditoria.
+- **Alertas:** carga atrasada, carga pronta sem caminhão, ruptura (endereço bloqueado), fila na conferência, ressuprimento parado e erro na integração com o ERP.
+- **Ações:** aprovar ou rejeitar decisão, liberar onda, priorizar carga (sobe na liberação, na alocação e na fila do chão), passar tarefa para outro operador.
+
+Para rodar no Colab, use o notebook `colab/WMS_Torre_Controle.ipynb`. Ele sobe tudo, liga a equipe robô (`pipeline.sh torre`) e abre a torre no navegador. Login: CRACHA-0100 / 9999.
+No computador: `bash colab/pipeline.sh torre` com a API ligada e abra `http://localhost:3000/torre/`.
+
 ## Rodar no Google Colab + gêmeo digital no JaamSim (forma de apresentação)
 
 1. Abra o Google Colab (colab.research.google.com) e vá em **Arquivo › Fazer upload de notebook**.

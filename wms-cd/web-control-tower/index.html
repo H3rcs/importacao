@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torre de Controle · WMS do CD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": {
+    "three": "./three.module.js",
+    "three/addons/controls/OrbitControls.js": "./OrbitControls.js"
+} }
+</script>
+</head>
+<body>
+<div id="login" class="login">
+  <form id="loginForm" class="loginCard">
+    <div class="brand"><span class="stripe"></span><h1>Torre de Controle</h1><p>WMS do CD · Feira de Santana</p></div>
+    <label>Crachá<input id="badge" value="CRACHA-0100" autocomplete="username"></label>
+    <label>PIN<input id="pin" type="password" inputmode="numeric" value="9999" autocomplete="current-password"></label>
+    <button type="submit">Entrar</button>
+    <p id="loginErr" class="err"></p>
+    <p class="hint">Ambiente de demonstração com dados fictícios. Coordenação: crachá CRACHA-0100, PIN 9999.</p>
+  </form>
+</div>
+
+<header class="top">
+  <div class="title"><span class="dot"></span><b>Torre de Controle</b><span class="sub">CD Feira de Santana</span></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="clock" id="clock">--:--</div>
+</header>
+
+<div class="main">
+  <div class="stage" id="stage">
+    <div class="views" id="views">
+      <button data-cam="geral" class="on">Visão geral</button>
+      <button data-cam="docas">Docas</button>
+      <button data-cam="cima">Planta</button>
+      <button data-cam="seguir" id="btnSeguir" title="A câmera acompanha o operador selecionado">Seguir</button>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="card" id="card" hidden><button class="x" id="cardClose" aria-label="Fechar">×</button><div id="cardBody"></div></div>
+    <div class="toast" id="toast" hidden></div>
+    <div class="loading" id="loading">Carregando o CD...</div>
+  </div>
+  <aside class="side">
+    <nav class="tabs" id="tabs">
+      <button data-tab="decisoes" class="on">Decisões <i id="nDec"></i></button>
+      <button data-tab="alertas">Alertas <i id="nAl"></i></button>
+      <button data-tab="cargas">Cargas</button>
+      <button data-tab="equipe">Equipe</button>
+      <button data-tab="autonomia">Autonomia</button>
+    </nav>
+    <div class="panel" id="panel"></div>
+  </aside>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

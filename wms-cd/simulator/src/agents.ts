@@ -161,10 +161,17 @@ export async function loader(s: Session, coordBadge: { badge: string; pin: strin
   }
 }
 
-/** Coordenação: libera ondas em ordem de partida (sem sobrecarregar o chão) e aprova contagens na alçada. */
-export async function coordinator(s: Session, maxActive: number, mine: Set<string>) {
+/**
+ * Coordenação robô.
+ *  - modo "turno" (padrão): faz o papel do coordenador humano: libera ondas em ordem de partida e aprova
+ *    as decisões que a torre propõe (corte, ressuprimento, ajuste de contagem), como faria no painel;
+ *  - modo "torre" (SIM_COORD=manual): não decide nada. Quem decide é você na Torre de Controle
+ *    (ou o próprio sistema, nas ações que estiverem em automático).
+ */
+export async function coordinator(s: Session, maxActive: number, mine: () => Set<string>, manual: boolean) {
   while (world.running) {
-    const loads = ((await s.get('/loads')).body ?? []).filter((l: any) => mine.has(l.load_number));
+    if (manual) { await wait(5000, 5000); continue; }
+    const loads = ((await s.get('/loads')).body ?? []).filter((l: any) => mine().has(l.load_number));
     const active = loads.filter((l: any) => ['WAVED', 'PICKING', 'PACKING'].includes(l.status)).length;
     const planned = loads.filter((l: any) => l.status === 'PLANNED')
       .sort((a: any, b: any) => Number(b.is_24h) - Number(a.is_24h) || +new Date(a.planned_departure_at) - +new Date(b.planned_departure_at));
@@ -182,6 +189,13 @@ export async function coordinator(s: Session, maxActive: number, mine: Set<strin
     for (const c of pend) {
       const r = await s.rf('POST', `/cycle-counts/${c.id}/approve`, {});
       if (r.ok) log('info', `Coordenação aprovou ajuste de contagem em ${c.location} (${c.sku})`);
+    }
+    // propostas da torre (corte sem estoque, ressuprimento): no turno simulado o coordenador aprova
+    const est = (await s.get('/torre/estado')).body;
+    for (const d of est?.decisoes?.pendentes ?? []) {
+      if (!['CUT_LINE', 'REPLENISH'].includes(d.acao)) continue;
+      const r = await s.rf('POST', `/torre/decisoes/${d.id}/aprovar`, {});
+      if (r.ok) log(d.acao === 'CUT_LINE' ? 'bad' : 'info', `Coordenação aprovou: ${d.titulo}`);
     }
     await wait(4000, 6000);
   }

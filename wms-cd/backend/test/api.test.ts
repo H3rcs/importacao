@@ -275,10 +275,46 @@ describe('fluxo completo da carga com travas', () => {
                        WHERE product_id = (SELECT id FROM products WHERE sku = 'SKU-1015')`);
     const id = await importLoad('T-VALID', 3, [[{ sku: 'SKU-1015', qty: 2 }, { sku: 'SKU-1001', qty: 1 }]]);
     expect((await call('coord', 'POST', `/loads/${id}/release-wave`)).statusCode).toBe(200);
+    // corte pede aprovação (autonomia padrão): o sistema propõe e a carga espera a coordenação
+    await plannerTick();
+    const est = (await call('coord', 'GET', '/torre/estado', undefined, null)).json();
+    const d = est.decisoes.pendentes.find((x: any) => x.acao === 'CUT_LINE' && x.titulo.includes('SKU-1015'));
+    expect(d).toBeTruthy();
+    const ap = await call('coord', 'POST', `/torre/decisoes/${d.id}/aprovar`, {});
+    expect(ap.statusCode).toBe(200);
+    expect(ap.json().resultado.cortados).toBe(1);
     await workUntilStaged(id);
     const line = (await pool.query(`SELECT ol.qty_shorted FROM outbound_order_lines ol JOIN outbound_orders o ON o.id = ol.order_id
       JOIN products p ON p.id = ol.product_id WHERE o.load_id = $1 AND p.sku = 'SKU-1015'`, [id])).rows[0];
     expect(Number(line.qty_shorted)).toBe(2);
+    expect(await drift()).toBe(0);
+  });
+
+  it('torre: liberar onda pede aprovação; em automático o sistema libera sozinho e registra', async () => {
+    const { torreTick } = await import('../src/workers/torre.js');
+    const id = await importLoad('T-TORRE', 1, [[{ sku: 'SKU-1001', qty: 1 }]]);
+    await torreTick();
+    let est = (await call('coord', 'GET', '/torre/estado', undefined, null)).json();
+    expect(est.decisoes.pendentes.some((x: any) => x.acao === 'RELEASE_WAVE' && x.load_id === id)).toBe(true);
+    // separador não pode mudar a autonomia
+    expect((await call('picker', 'POST', '/torre/autonomia/RELEASE_WAVE', { modo: 'AUTO' })).statusCode).toBe(403);
+    expect((await call('coord', 'POST', '/torre/autonomia/RELEASE_WAVE', { modo: 'AUTO' })).statusCode).toBe(200);
+    await torreTick();
+    const st = (await pool.query('SELECT status FROM shipment_loads WHERE id = $1', [id])).rows[0].status;
+    expect(st).toBe('WAVED');
+    est = (await call('coord', 'GET', '/torre/estado', undefined, null)).json();
+    expect(est.decisoes.pendentes.some((x: any) => x.load_id === id)).toBe(false);
+    expect(est.decisoes.recentes.some((x: any) => x.status === 'AUTO' && x.titulo.includes('T-TORRE'))).toBe(true);
+    await call('coord', 'POST', '/torre/autonomia/RELEASE_WAVE', { modo: 'APPROVAL' });
+    // priorizar e passar tarefa para outro separador
+    expect((await call('coord', 'POST', `/torre/cargas/${id}/prioridade`, { prioridade: 1 })).json().prioridade).toBe(1);
+    const t = (await pool.query(`SELECT id, priority FROM warehouse_tasks WHERE load_id = $1 AND task_type = 'PICK'`, [id])).rows[0];
+    expect(t.priority).toBe(1);
+    const other = (await pool.query(`SELECT id FROM users WHERE badge_code = 'CRACHA-0501'`)).rows[0].id;
+    expect((await call('coord', 'POST', `/torre/tarefas/${t.id}/atribuir`, { operadorId: other })).statusCode).toBe(200);
+    const t2 = (await pool.query('SELECT status, assigned_operator_id FROM warehouse_tasks WHERE id = $1', [t.id])).rows[0];
+    expect(t2).toMatchObject({ status: 'ASSIGNED', assigned_operator_id: other });
+    await workUntilStaged(id);
     expect(await drift()).toBe(0);
   });
 

@@ -16,6 +16,9 @@ const SEED = Number(process.env.SIM_SEED ?? Date.now() % 100000);
 const MAX_ACTIVE = Number(process.env.SIM_MAX_ACTIVE ?? 7);
 const MAX_MINUTES = Number(process.env.SIM_MAX_MIN ?? 40);
 const QUIET = process.env.SIM_QUIET === '1';
+/** Modo torre: roda sem parar (o ERP manda mais cargas quando o turno esvazia) e quem decide é a Torre de Controle. */
+const CONTINUOUS = process.env.SIM_CONTINUOUS === '1';
+const MANUAL = process.env.SIM_COORD === 'manual';
 
 const TEAM = {
   coord: ['CRACHA-0100', '9999'],
@@ -80,6 +83,16 @@ async function main() {
   if (!imp.ok) throw new Error(`importação: ${JSON.stringify(imp.body)}`);
   log('info', `Importadas ${imp.body.imported} cargas, ${imp.body.orders} pedidos, ${imp.body.lines} itens (cenário ${SEED})`);
   const ourLoads = new Set(scenario.map((l) => l.number));
+  let batch = 0, nextNumber = first + LOADS, lastBatch = Date.now();
+  /** Modo contínuo: o "ERP" manda um novo lote de cargas quando sobram poucas por despachar. */
+  async function moreLoads() {
+    batch++;
+    const more = buildScenario({ seed: SEED + batch * 7919, loads: Math.max(6, Math.round(LOADS / 2)), shiftMinutes: SHIFT_MIN, firstNumber: nextNumber })
+      .map((l, i) => ({ ...l, box: l.store ? l.box : 4 + ((batch * 7 + i) % 23) }));
+    nextNumber += more.length;
+    const r = await coord.rf('POST', '/integrations/import/loads', { source: 'SIMULADOR', key: `turno-${SEED}-lote-${batch}`, loads: more });
+    if (r.ok) { more.forEach((l) => ourLoads.add(l.number)); log('info', `ERP mandou mais ${r.body.imported} cargas (lote ${batch})`); }
+  }
 
   const login = (b: string[]) => new Session(b[0], b[1]).login();
   const pickers = await Promise.all(TEAM.pickers.map(login));
@@ -90,7 +103,7 @@ async function main() {
 
   const claimed = new Set<string>();
   const jobs = [
-    coordinator(coord, MAX_ACTIVE, ourLoads),
+    coordinator(coord, MAX_ACTIVE, () => ourLoads, MANUAL),
     ...pickers.map((s) => picker(s)),
     ...forklifts.map((s) => forklift(s)),
     ...packers.map((s, i) => packer(s, TEAM.packers[i][1])),
@@ -100,13 +113,14 @@ async function main() {
 
   const started = Date.now();
   let last: any = {};
-  while (Date.now() - started < MAX_MINUTES * 60000) {
+  while (CONTINUOUS || Date.now() - started < MAX_MINUTES * 60000) {
     const sit = (await coord.get('/situacao-carga')).body;
     sit.cargas = (sit.cargas ?? []).filter((c: any) => ourLoads.has(c.carga));
     last = sit;
     if (!QUIET) render(sit, started);
-    const done = sit.cargas.length > 0 && sit.cargas.every((c: any) => c.status === 'DISPATCHED');
-    if (done) break;
+    const open = sit.cargas.filter((c: any) => c.status !== 'DISPATCHED').length;
+    if (CONTINUOUS) { if (sit.cargas.length > 0 && open <= 4 && Date.now() - lastBatch > 60000) { lastBatch = Date.now(); await moreLoads(); } }
+    else if (sit.cargas.length > 0 && open === 0) break;
     await sleep(2000);
   }
   world.running = false;

@@ -44,6 +44,7 @@ step_setup() {
     apt-get -qq install -y nodejs >/dev/null
   fi
   npm i -g pnpm@10 >/dev/null 2>&1
+  if [ "${SEM_JAAMSIM:-0}" = "1" ]; then echo "OK: $(psql --version | head -1) · node $(node -v) · pnpm $(pnpm -v)"; return; fi
   say "Instalando Java 17 (para o JaamSim)"
   java -version 2>&1 | grep -qE 'version "(1[7-9]|2[0-9])' || DEBIAN_FRONTEND=noninteractive apt-get -qq install -y openjdk-17-jre-headless >/dev/null
   say "Baixando o JaamSim $JAAM_VERSION"
@@ -176,4 +177,17 @@ step_package() {
   echo "OK: $WORK/gemeo_digital_cd.zip ($(du -h gemeo_digital_cd.zip | cut -f1))"
 }
 
-for s in "$@"; do "step_$s"; done
+# Torre de Controle: operadores robôs trabalhando sem parar; quem decide é você na torre (ou o sistema, no que estiver automático).
+step_torre() {
+  say "Ligando a operação simulada (modo torre)"
+  pkill -f "tsx src/index.ts" 2>/dev/null || true
+  # setsid + stdin/stdout desligados (como a API): a equipe roda solta e a célula do Colab termina
+  setsid nohup bash -c "cd '$ROOT/simulator' && SIM_CONTINUOUS=1 SIM_COORD=manual SIM_QUIET=1 SIM_SPEED='${SIM_SPEED:-1}' SIM_LOADS='${SIM_LOADS:-24}' exec npx tsx src/index.ts" \
+    > "$WORK/torre_sim.log" 2>&1 < /dev/null &
+  disown || true
+  sleep 8
+  if pgrep -f "src/index.ts" >/dev/null; then echo "OK: equipe no chão (separadores, empilhadeiras, conferentes, carregadores e auditor)"; else tail -20 "$WORK/torre_sim.log"; exit 1; fi
+}
+step_torre_parar() { pkill -f "tsx src/index.ts" 2>/dev/null || true; echo "OK: operação simulada parada"; }
+
+for s in "$@"; do "step_${s//-/_}"; done

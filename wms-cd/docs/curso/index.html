@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curso prático do WMS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: manual de treinamento de chão de CD: direto, confiante, de quem opera
+   IDEA: as placas de rua penduradas no corredor viram a navegação; cada laboratório é uma "rua"
+   PICTURE: a esteira da operação (ERP → coordenador → separador → conferente → carregador → 3D) como estações clicáveis
+   COLOUR and TYPE: azul da marca dominante, verde de apoio, amarelo de destaque; Barlow Condensed nas placas, Barlow no texto
+   LAYOUT: faixa azul com a esteira, trilho de placas rolável, um laboratório por vez abaixo */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fa,#0b1220);--card:light-dark(#fff,#121c30);--ink:light-dark(#0f1a2e,#e8edf6);--mut:light-dark(#4d5b73,#9fb0cc);--line:light-dark(#d9dfea,#24324d);--az:#0e3d8c;--az2:light-dark(#0e3d8c,#5d8fe6);--vd:#00964a;--am:#fac800}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.pl{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:.2px}
+a{color:var(--az2)}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.hero{background:var(--az);color:#fff;padding-bottom:0}
+.hero .in{max-width:1240px;margin:auto}
+.hero h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+.hero p{margin:0;color:#d6e2f7;max-width:62ch}
+.by{margin-top:10px!important;color:#fff!important;font-weight:600}
+.stripe{height:8px;background:linear-gradient(var(--vd) 0 50%,var(--am) 50% 100%)}
+.flow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:28px 0 0;padding-bottom:26px}
+.st{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:#fff;font:600 14px/1.25 Barlow,sans-serif;border-radius:14px;padding:12px 6px;position:relative}
+.st:hover,.st:focus-visible{background:#ffffff1a;outline:2px solid var(--am);outline-offset:2px}
+.st svg{width:min(84px,100%);height:auto}
+.st small{color:#c7d6f2;font-weight:500}
+.st:not(:last-child)::after{content:"";position:absolute;right:-10px;top:44px;width:10px;height:4px;background:var(--am)}
+.prog{display:flex;align-items:center;gap:12px;margin-top:4px;color:#d6e2f7;font-size:15px}
+.bar{flex:1;max-width:360px;height:10px;background:#ffffff26;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--am);width:0;transition:width .4s}
+.rail{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.scroll{display:flex;gap:8px;overflow-x:auto;padding:10px max(5vw,16px);max-width:1240px;margin:auto;scroll-snap-type:x proximity}
+.pl{flex:none;scroll-snap-align:start;border:0;cursor:pointer;background:var(--az);color:#fff;font-size:18px;padding:6px 14px 9px;border-radius:6px;border-bottom:4px solid var(--am);min-height:44px;font-weight:700}
+.pl.ext{background:var(--vd);border-bottom-color:var(--az)}
+.pl[aria-current=true]{outline:3px solid var(--am);outline-offset:2px}
+.pl.ok::after{content:" ✓";color:var(--am)}
+main{max-width:980px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,32px)}
+.card h2{font-size:clamp(30px,4vw,40px);line-height:1.05;margin:0 0 4px}
+.role{display:inline-block;font-weight:600;color:var(--az2);margin-bottom:10px}
+.card h3{font-size:22px;margin:22px 0 6px}
+.say{border-left:5px solid var(--vd);background:light-dark(#eef8f2,#0f2a1d);padding:12px 16px;border-radius:0 10px 10px 0;margin:14px 0}
+.say b{display:block;font-size:14px;color:light-dark(#0a6b37,#5fd197)}
+pre{background:light-dark(#0f1a2e,#060b16);color:#e6edf8;padding:14px;border-radius:10px;font:14px/1.5 ui-monospace,Consolas,monospace;margin:8px 0;position:relative}
+.cp{position:absolute;top:8px;right:8px;background:var(--am);color:#111;border:0;border-radius:6px;padding:6px 10px;font:600 13px Barlow;cursor:pointer;min-height:32px}
+ol,ul{padding-left:1.3em}li{margin:4px 0}
+.btn{background:var(--az);color:#fff;border:0;border-radius:10px;padding:11px 18px;font:600 16px Barlow;cursor:pointer;min-height:44px}
+.btn.alt{background:transparent;color:var(--az2);border:2px solid var(--az2)}
+.btn:focus-visible,.pl:focus-visible,summary:focus-visible{outline:3px solid var(--am);outline-offset:2px}
+.ans{margin-top:10px;border:1px dashed var(--az2);border-radius:10px;padding:12px 16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+.done{display:flex;gap:10px;align-items:center;font-weight:600;cursor:pointer;min-height:44px}
+.done input{width:22px;height:22px;accent-color:var(--vd)}
+details{border-bottom:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;font-weight:600;padding:10px 0;min-height:44px}
+dl{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:8px 18px;margin:0}
+dt{font-weight:600;color:var(--az2)}dd{margin:0}
+@media(max-width:600px){dl{grid-template-columns:1fr}dd{margin-bottom:8px}.flow{grid-template-columns:repeat(3,minmax(0,1fr))}.st:nth-child(3)::after{display:none}}
+.q{margin:18px 0}.q p{font-weight:600;margin:0 0 8px}
+.op{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:10px;padding:10px 14px;margin:6px 0;font:16px Barlow;cursor:pointer;min-height:44px}
+.op.c{border-color:var(--vd);background:light-dark(#e8f7ee,#0f2a1d)}.op.x{border-color:#c0392b;opacity:.8}
+.fb{font-size:15px;color:var(--mut)}
+.score{font:700 clamp(28px,4vw,40px) "Barlow Condensed";color:var(--az2)}
+.note{font-size:14px;color:var(--mut)}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band hero">
+  <div class="in">
+    <h1>Curso prático do WMS</h1>
+    <p>Você opera o sistema de ponta a ponta no Google Colab: manda a carga, libera a onda, separa, confere, carrega, audita e gera o 3D.</p>
+    <p class="by">Projeto e desenvolvimento: Hércules Santos da Silva Lima</p>
+    <nav class="flow" id="flow" aria-label="Etapas da operação"></nav>
+    <div class="prog"><div class="bar"><i id="pbar"></i></div><span id="ptxt">0 de 12 laboratórios</span></div>
+  </div>
+</header>
+<div class="stripe"></div>
+<div class="rail"><div class="scroll" id="rail"></div></div>
+<main class="band"><article class="card" id="view"></article>
+<p class="note">Os laboratórios usam o notebook <b>WMS_Curso_Pratico.ipynb</b>, que fica na pasta <code>wms-cd/colab</code> do repositório. Para abrir: entre em colab.research.google.com › Arquivo › Fazer upload de notebook. Os dados do curso são fictícios.</p></main>
+
+<script>
+{
+const ic={
+erp:'<rect x="14" y="10" width="52" height="60" rx="6" fill="#fff"/><rect x="22" y="22" width="36" height="5" fill="#0e3d8c"/><rect x="22" y="33" width="28" height="5" fill="#00964a"/><rect x="22" y="44" width="36" height="5" fill="#0e3d8c"/><rect x="22" y="55" width="20" height="5" fill="#fac800"/>',
+coord:'<circle cx="40" cy="24" r="12" fill="#fff"/><path d="M16 70c2-16 12-24 24-24s22 8 24 24z" fill="#fff"/><rect x="30" y="48" width="20" height="14" rx="2" fill="#fac800"/>',
+sep:'<rect x="10" y="12" width="26" height="58" fill="none" stroke="#fff" stroke-width="4"/><rect x="14" y="22" width="18" height="12" fill="#fac800"/><rect x="14" y="44" width="18" height="12" fill="#00964a"/><circle cx="54" cy="26" r="8" fill="#fff"/><path d="M44 70l4-28h12l4 28z" fill="#fff"/>',
+conf:'<rect x="8" y="44" width="64" height="8" fill="#fff"/><rect x="16" y="52" width="6" height="18" fill="#fff"/><rect x="58" y="52" width="6" height="18" fill="#fff"/><rect x="22" y="22" width="26" height="22" fill="#fac800"/><rect x="50" y="28" width="16" height="16" fill="#00964a"/>',
+carga:'<rect x="6" y="20" width="44" height="34" fill="#fff"/><path d="M50 30h14l10 12v12H50z" fill="#fac800"/><circle cx="20" cy="58" r="7" fill="#00964a"/><circle cx="60" cy="58" r="7" fill="#00964a"/>',
+d3:'<path d="M40 8l30 16v32L40 72 10 56V24z" fill="none" stroke="#fff" stroke-width="4"/><path d="M40 8v64M10 24l30 16 30-16" stroke="#fac800" stroke-width="4" fill="none"/>'};
+const flow=[['erp','ERP','manda a carga',3],['coord','Coordenador','libera a onda',4],['sep','Separador','bipa e separa',5],['conf','Conferente','confere no checkout',6],['carga','Carregador','LIFO e despacho',7],['d3','Gêmeo 3D','reproduz o turno',10]];
+const C=s=>`<pre><button class="cp">Copiar</button><code>${s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</code></pre>`;
+const labs=[
+{t:'Preparar o ambiente',r:'Você: o técnico',m:'Subir o WMS inteiro no Colab: PostgreSQL, Node, Java, JaamSim, o CD com dados fictícios e a API.',p:['Abra colab.research.google.com, vá em <b>Arquivo › Fazer upload de notebook</b> e escolha <b>WMS_Curso_Pratico.ipynb</b>.','Rode a primeira célula de código (Shift + Enter) e, quando aparecer <b>Escolher arquivos</b>, selecione o <b>wms-cd.zip</b>.','Espere uns 6 minutos. A última linha deve dizer <b>OK: API em http://localhost:3000/api/v1</b>.','Rode a célula <b>Ferramentas do curso</b>.'],v:'HTTP 200 com <code>"ok": true</code> e o seu nome em <code>"autor"</code>.',s:'O sistema sobe do zero numa máquina limpa em minutos, com um comando. Não depende de licença nem de servidor caro para a demonstração.',d:'Se a API cair durante o curso, como você a liga de novo sem refazer tudo?',a:'Rode só a etapa da API: '+C('!bash colab/pipeline.sh api')+'Se o banco também tiver caído: '+C('!bash colab/pipeline.sh db api')},
+{t:'O CD dentro do banco',r:'Você: o analista',m:'Ver que o layout real (39 ruas, 120 prédios, 5 níveis, apanhas inteira, meia e 1/3) existe posição por posição no banco.',p:['Rode a consulta que conta as posições por zona e uso.','Rode a consulta do prédio 10 da rua 18.'],v:'As zonas GRANDEZA, MIUDEZA, NOBRE, NOBRE_GRANDEZA e BLOCADO; o uso PICKING (apanha), BULK_STORAGE (pulmão), FLOW_RACK, PACKING_STATION (checkouts) e SHIPPING_DOCK (os 26 boxes). No prédio 18-10: duas posições de apanha no nível 1 e um pulmão em cada nível de 2 a 5.',s:'O endereço do sistema é o endereço do CD: zona-rua-prédio-nível-posição. Ninguém precisa aprender um mapa novo.',d:'Quantas posições de apanha de 1/3 (posição 03) existem na Miudeza?',a:'<b>785</b> no layout atual. A consulta:'+C("sql('''\nSELECT COUNT(*) AS tercos FROM locations\n WHERE zone = 'MIUDEZA' AND usage = 'PICKING' AND position = '03'\n''')")},
+{t:'Estoque e Kardex',r:'Você: o auditor',m:'Achar um produto, ver onde ele está (apanha e paletes no pulmão) e provar que o Kardex bate com os saldos.',p:['Rode a célula que escolhe o produto (ele fica guardado em SKU).','Rode a célula que mostra onde ele está.','Rode a prova real (diferenças).'],v:'O produto na apanha e os paletes dele no pulmão, cada um com etiqueta PLT-. A prova real deve dar <b>diferencas = 0</b>.',s:'“Cada unidade que entrou ou saiu está registrada, e a soma dos registros bate 100% com o saldo. Não existe ajuste escondido.”',d:'Qual o total de unidades do produto SKU somando todas as posições?',a:'O número muda conforme o produto sorteado. A consulta:'+C("sql(f'''\nSELECT SUM(qty_on_hand) AS total FROM stock_quants\n WHERE product_id = (SELECT id FROM products WHERE sku = '{SKU}')\n''')")},
+{t:'Você é o ERP',r:'Você: o ERP',m:'Mandar a carga CURSO-01 (box 5, TRUCK, 2 clientes, 3 itens) para o WMS.',p:['Rode a célula da carga.','Rode a mesma célula de novo, sem mudar nada.','Rode a consulta que lista a CURSO-01.'],v:'Primeiro HTTP 200 com <code>imported: 1</code>. Na segunda vez também 200, mas a carga não duplica: só existe uma CURSO-01.',s:'Idempotência: se a integração reenviar o mesmo arquivo, por queda de rede ou erro humano, nada duplica. Cada envio tem uma chave única.',d:'Por que a segunda chamada não criou outra carga?',a:'Porque ela levou a mesma <b>Idempotency-Key</b> (<code>curso-carga-01</code>). O banco guarda a chave com a resposta. Quando a chave se repete com o mesmo conteúdo, a API devolve a resposta guardada em vez de executar de novo. Com a mesma chave e conteúdo diferente, ela recusa com conflito.'},
+{t:'Você é o coordenador',r:'Você: a coordenação',m:'Liberar a onda da CURSO-01 e ver as tarefas de separação nascerem.',p:['Rode a célula de liberação.','Confira as tarefas PICK listadas, cada uma com a posição de origem.'],v:'<code>"wave": "ONDA-CURSO-01"</code>, <code>pickTasks: 3</code> e uma tarefa PENDING por item, já com a apanha de origem.',s:'O sistema reserva o estoque na hora da liberação: dois separadores nunca são mandados atrás da mesma caixa.',d:'Libere a onda de novo. O que a API responde, e por quê?',a:'HTTP <b>409 WAVE_ALREADY_RELEASED</b>: a carga já saiu do estado PLANNED. As cargas seguem uma máquina de estados (PLANNED → RELEASED → PICKING → PACKING → STAGED → LOADING → DISPATCHED), e o banco recusa pular ou repetir etapa.'+C("mostrar(rf('coordenador', 'POST', f'/loads/{LOAD}/release-wave'))")},
+{t:'Você é o separador',r:'Você: o separador (crachá 0500)',m:'Pegar tarefa no coletor, errar o dígito verificador de propósito e depois separar certo.',p:['Rode a célula do erro proposital (dígito 00).','Rode a célula que confirma com o dígito certo e separa o resto.'],v:'Com o dígito errado: HTTP <b>409 WRONG_LOCATION</b> “Endereço errado”. Com o certo: 200 e <code>picked</code>.',s:'O separador só confirma depois de provar que está no endereço certo. O estoque não se mexe com erro de endereço.',d:'Mostre os movimentos de separação no Kardex dos últimos 10 minutos.',a:C("sql('''\nSELECT m.executed_at, m.move_kind, m.quantity, l.barcode AS origem\n  FROM stock_moves m JOIN locations l ON l.id = m.source_location_id\n WHERE m.move_kind IN ('PICK', 'PACK', 'SHIP')\n   AND m.executed_at > now() - interval '10 minutes'\n ORDER BY 1\n''')")+'Aparece um PICK por item, saindo da apanha.'},
+{t:'Você é o conferente',r:'Você: o conferente (crachá 0600)',m:'Conferir a carga no checkout.',p:['Rode a célula do conferente.'],v:'<code>Conferências: 3</code> e a carga em <b>STAGED</b> (pronta na doca).',s:'Cada etapa muda o status sozinha, e a Situação de Carga acompanha em tempo real, sem ninguém atualizar planilha.',d:'Em que tabela os volumes conferidos ganham etiqueta?',a:'Em <code>outbound_packages</code>, ligada a <code>lpns</code> (a etiqueta VOL-...). Veja:'+C("sql(f\"SELECT x.lpn_code, pk.order_id FROM outbound_packages pk JOIN lpns x ON x.id = pk.lpn_id WHERE pk.load_id = '{LOAD}'\")")},
+{t:'Você é o carregador',r:'Você: o carregador (crachá 0700)',m:'Registrar o caminhão no box, bipar fora da ordem para ver o alerta LIFO e despachar.',p:['Rode a célula de chegada e do primeiro volume.','Rode a célula que bipa o resto e despacha.'],v:'O primeiro volume (cliente da entrega 1) dá <b>WARNING</b> “Fora da sequência”. O despacho volta <code>loaded: 5, total: 5</code>.',s:'O coletor ensina a carregar na ordem inversa da rota, o que evita descarregar o caminhão inteiro no cliente.',d:'Bipe "VOL-FALSO". E se fosse um volume de outra carga?',a:'"VOL-FALSO": HTTP <b>404</b> “Volume não encontrado”. Volume de outra carga: HTTP <b>409 WRONG_LOAD</b> “VOLUME DE OUTRA CARGA. Não carregue!”. Teste com a CARGA-240101:'+C("L2 = sql(\"SELECT id FROM shipment_loads WHERE load_number = 'CARGA-240101'\").iloc[0]['id']\nmostrar(rf('carregador', 'POST', f'/rf/loads/{L2}/scan-volume', {'label': 'VOL-CURSO-01-P1-01'}))")},
+{t:'Situação de Carga',r:'Você: a supervisão',m:'Ver a Situação de Carga calculada pelo banco.',p:['Rode a célula da Situação de Carga.'],v:'A CURSO-01 com status DISPATCHED, etapa CARREGADA, 100%, 5 de 5 volumes; e as duas cargas de exemplo em FILA.',s:'A mesma informação da planilha de hoje, sem digitação: ela sai direto do que foi bipado.',d:'Qual coluna mostra o gargalo da carga (o depósito mais atrasado)?',a:'<code>gargalo</code> e <code>gargalo_pct</code>. Numa carga em andamento, elas apontam o depósito com menor percentual separado.'},
+{t:'Tente fraudar o estoque',r:'Você: o mal-intencionado',m:'Apagar e alterar o Kardex e a trilha de auditoria direto no banco.',p:['Rode a célula das três tentativas.','Rode a auditoria completa.'],v:'Três vezes <b>O BANCO RECUSOU: APPEND_ONLY_VIOLATION</b>. Na auditoria, a diferença Kardex × saldos é 0.',s:'“Nem quem tem acesso ao banco consegue apagar ou alterar um movimento. Corrigir é lançar um movimento novo, que fica registrado com quem fez.”',d:'Então como se corrige um erro de estoque?',a:'Com um <b>movimento de ajuste</b> (por exemplo, a contagem cíclica aprovada pelo coordenador), que entra no Kardex com motivo, operador e aprovador. O histórico nunca é reescrito.'},
+{t:'Turno inteiro e o 3D',r:'Você: o diretor do espetáculo',m:'Rodar 24 cargas com os robôs e gerar o gêmeo digital, depois gerar outro com o turno da tarde.',p:['Rode <code>%run colab/run_shift.py --speed 8</code> e acompanhe a Situação de Carga.','Rode <code>audit twin</code>: a tabela de validação deve dar tudo OK.','Rode a célula do turno da tarde e baixe o zip.','Abra no JaamSim: File › Open › wms_cd.cfg › Play.'],v:'Validação com separações, viagens, cargas, caminhões e paletes batendo entre o banco e o 3D.',s:'O 3D não é animação inventada: cada movimento é um registro do banco, no horário em que aconteceu.',d:'No modelo do turno da tarde: a que horas o relógio começa? Quantos caminhões estão estacionados na frota?',a:'Começa às <b>14:00</b> (veio do <code>--start 14:00</code>). A frota tem <b>5</b> veículos parados: 2 carretas, 1 truck, 1 toco e 1 VUC. Em Views › Passeio_Automatico, a câmera percorre o CD sozinha.'},
+{t:'Mexer no código',r:'Você: o desenvolvedor',m:'Trocar a cor da Grandeza no 3D e ver a mudança.',p:['No Colab, clique no ícone de pasta à esquerda.','Abra wms-cd › twin › gen_jaamsim.py.','Troque <code>\'GRANDEZA\': (35, 95, 200)</code> por <code>(80, 85, 95)</code> e salve com Ctrl + S.','Rode a célula do laboratório.'],v:'As fotos do 3D com as ruas da Grandeza em cinza.',s:'O sistema é seu: muda quando a operação precisar, sem esperar fornecedor.',d:'Volte a cor original e mude o texto da legenda para "Grandeza (pesados)".',a:'No mesmo arquivo, procure a linha <code>LEG = [(\'Grandeza\', DEPOT_RGB[\'GRANDEZA\']), ...</code> e troque <code>\'Grandeza\'</code> por <code>\'Grandeza (pesados)\'</code>. Depois rode de novo:'+C('!bash colab/pipeline.sh twin preview')}];
+const faq=[
+['Quem fez esse sistema?','Eu concebi, especifiquei e conduzi o projeto: o pacote técnico, o levantamento do CD, as regras e a validação. Usei ferramentas gratuitas (PostgreSQL, Node, Python, JaamSim) e um assistente de IA para acelerar a escrita do código, sob a minha direção e revisão. A autoria está registrada com data no repositório (arquivo AUTORIA.md e tag da versão).'],
+['E se a Wi-Fi cair no meio de uma bipagem?','O coletor reenvia com a mesma chave. O servidor reconhece e não executa duas vezes (Lab 3). A tarefa que estava com o operador volta para ele quando o aparelho reconecta.'],
+['Dois separadores podem pegar a mesma tarefa?','Não. A fila entrega cada tarefa a um operador só (o banco trava a linha e pula as já pegas), e o estoque fica reservado desde a liberação da onda (Lab 4).'],
+['O sistema trava com muita gente bipando ao mesmo tempo?','O motor trava os registros sempre na mesma ordem, o que elimina o impasse entre duas operações. Num teste de estresse com 50 mil transações concorrentes, deu zero impasses e o Kardex sem diferença.'],
+['E se alguém mexer direto no banco?','O Kardex e a auditoria só aceitam inclusão: alteração e exclusão são recusadas pelo próprio banco (Lab 9). Os lotes da auditoria são selados periodicamente.'],
+['Como conversa com o ERP?','Na entrada, a importação de cargas é idempotente. Na saída, cada evento entra numa fila dentro do mesmo registro da operação e é enviado ao ERP com nova tentativa automática. O que falhar demais vai para uma fila de erro, para análise, sem se perder.'],
+['O 3D é real ou é animação?','Real no sentido de dado: cada separador, palete e caminhão é um registro do banco, no horário gravado. A validação compara as contagens do banco com as do 3D, e elas batem (Lab 10). O layout é o do CD: ruas, prédios, níveis, boxes.'],
+['E o produto com validade curta?','O sistema não manda separar lote abaixo da validade mínima de saída. Se o saldo da apanha está vencendo, ele desce um palete com lote bom ou corta o item, e a carga não fica presa.'],
+['Quanto custa?','O banco, a linguagem e o simulador usados são gratuitos e de código aberto. Não há licença por usuário. O custo está no servidor (a empresa já tem servidor próprio), nos coletores e no tempo de implantação.'],
+['O que falta para usar de verdade?','A demonstração cobre expedição de ponta a ponta. Para produção faltam as fases seguintes: telas do coletor (PWA), torre de controle, etiquetas ZPL, integração com o ERP real, recebimento e inventário com dados reais, e o endurecimento (backup, monitoramento e plano de virada).']];
+const glos=[['Kardex','Histórico de todos os movimentos de estoque. Só aceita inclusão.'],['Quant','Uma linha de saldo: produto + lote + palete + posição + status.'],['LPN','Etiqueta única de um palete ou volume (PLT-..., VOL-...).'],['Apanha','Posição de picking no nível 1 (inteira, meia ou 1/3).'],['Pulmão','Posições dos níveis 2 a 5, onde ficam os paletes de reserva.'],['Onda','O conjunto de tarefas gerado ao liberar uma carga.'],['Dígito verificador','Código de 2 dígitos na etiqueta da posição. Prova que o operador está no lugar certo.'],['Idempotência','Repetir o mesmo pedido não repete o efeito.'],['Ressuprimento','Descida de palete do pulmão para a apanha, pela empilhadeira.'],['Ruptura / corte','Falta do produto na hora de separar. O item é cortado e o ERP é avisado.'],['LIFO no carregamento','Último a ser entregue entra primeiro no caminhão.'],['Outbox / DLQ','Fila de eventos para o ERP, com nova tentativa automática. A DLQ guarda o que falhou demais.'],['Máquina de estados','A sequência obrigatória de status da carga e da tarefa. O banco recusa pular etapa.'],['Gêmeo digital','Modelo 3D que reproduz o turno usando os registros do WMS.']];
+const quiz=[
+['A prova real do Kardex deve dar quanto?',['0 diferenças','100%','O total de movimentos'],0,'Zero diferenças: a soma dos movimentos bate com o saldo.'],
+['O que acontece se o ERP reenviar a mesma carga com a mesma chave?',['Duplica a carga','Recebe a mesma resposta, sem duplicar','Dá erro 500'],1,'É a idempotência (Lab 3).'],
+['Separador bipou o dígito errado. Resultado?',['Separa mesmo assim','409 WRONG_LOCATION e nada se mexe','O sistema corta o item'],1,'O estoque só se mexe com a posição comprovada.'],
+['Em que ordem se carrega o caminhão?',['Pela ordem da entrega','Inversa da entrega (LIFO)','Tanto faz'],1,'Quem é entregue por último entra primeiro.'],
+['Como se corrige um erro no Kardex?',['UPDATE no movimento','Apagando a linha','Lançando um movimento de ajuste'],2,'O histórico nunca é reescrito.'],
+['O que é BULK_STORAGE?',['A apanha','O pulmão (níveis 2 a 5)','O box'],1,'Pulmão é a reserva acima da apanha.'],
+['Quem pode liberar a onda?',['Separador','Coordenador','Carregador'],1,'Liberar a onda é papel da coordenação.'],
+['Volume de outra carga bipado no caminhão:',['409 WRONG_LOAD','Carrega com aviso','404'],0,'"Não carregue!": bloqueio total.'],
+['O que o 3D usa para mover os separadores?',['Sorteio','Os registros do banco, no horário gravado','Um vídeo'],1,'É um replay do turno do WMS.'],
+['Status de uma carga separada e conferida, esperando na doca:',['PICKING','STAGED','DISPATCHED'],1,'STAGED: pronta na doca.']];
+const views=[...labs.map((_,i)=>'lab-'+i),'defesa','glossario','teste'];
+let done={};try{done=JSON.parse(localStorage.getItem('wmsCursoDone')||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem('wmsCursoDone',JSON.stringify(done))}catch(e){}};
+const $=id=>document.getElementById(id);
+$('flow').innerHTML=flow.map(([k,n,s,l])=>`<button class="st" data-go="lab-${l}"><svg viewBox="0 0 80 80" aria-hidden="true">${ic[k]}</svg>${n}<small>${s}</small></button>`).join('');
+function rail(cur){$('rail').innerHTML=labs.map((l,i)=>`<button class="pl${done[i]?' ok':''}" data-go="lab-${i}" aria-current="${cur==='lab-'+i}" title="${l.t}">LAB ${String(i).padStart(2,'0')}</button>`).join('')+[['defesa','PERGUNTAS'],['glossario','GLOSSÁRIO'],['teste','TESTE']].map(([v,t])=>`<button class="pl ext" data-go="${v}" aria-current="${cur===v}">${t}</button>`).join('');
+  const n=Object.values(done).filter(Boolean).length;$('pbar').style.width=(n/labs.length*100)+'%';$('ptxt').textContent=`${n} de ${labs.length} laboratórios concluídos`;
+  const a=$('rail').querySelector('[aria-current=true]');a&&a.scrollIntoView({block:'nearest',inline:'center'})}
+function lab(i){const l=labs[i];return `<span class="role">LAB ${String(i).padStart(2,'0')} · ${l.r}</span><h2>${l.t}</h2>
+<h3>Missão</h3><p>${l.m}</p><h3>Passo a passo no notebook</h3><ol>${l.p.map(x=>`<li>${x}</li>`).join('')}</ol>
+<h3>O que você deve ver</h3><p>${l.v}</p><div class="say"><b>Para dizer na apresentação</b>${l.s}</div>
+<h3>Desafio</h3><p>${l.d}</p><button class="btn alt" data-ans>Ver resposta</button><div class="ans" hidden>${l.a}</div>
+<div class="row"><label class="done"><input type="checkbox" data-done="${i}" ${done[i]?'checked':''}> Concluí este laboratório</label>
+${i>0?`<button class="btn alt" data-go="lab-${i-1}">← Anterior</button>`:''}${i<labs.length-1?`<button class="btn" data-go="lab-${i+1}">Próximo →</button>`:`<button class="btn" data-go="teste">Fazer o teste →</button>`}</div>`}
+function render(){let v=location.hash.slice(1);if(!views.includes(v))v='lab-0';const el=$('view');
+  if(v.startsWith('lab-'))el.innerHTML=lab(+v.slice(4));
+  else if(v==='defesa')el.innerHTML='<span class="role">Preparação</span><h2>Perguntas que vão te fazer</h2><p>Respostas curtas, cada uma apoiada num laboratório que você mesmo rodou.</p>'+faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('');
+  else if(v==='glossario')el.innerHTML='<span class="role">Consulta rápida</span><h2>Glossário</h2><dl>'+glos.map(([t,d])=>`<dt>${t}</dt><dd>${d}</dd>`).join('')+'</dl>';
+  else{el.innerHTML='<span class="role">Fixação</span><h2>Teste rápido</h2><p>Toque na resposta. A explicação aparece em seguida.</p>'+quiz.map(([p,o,c,e],qi)=>`<div class="q" data-q="${qi}"><p>${qi+1}. ${p}</p>${o.map((x,oi)=>`<button class="op" data-o="${oi}">${x}</button>`).join('')}<div class="fb" hidden>${e}</div></div>`).join('')+'<p class="score" id="score">0 de 10</p><button class="btn alt" id="redo">Refazer</button>'}
+  rail(v);}
+document.addEventListener('click',ev=>{const g=ev.target.closest('[data-go]');if(g){location.hash=g.dataset.go;window.scrollTo({top:document.querySelector('.rail').offsetTop,behavior:'smooth'});return}
+  if(ev.target.matches('[data-ans]')){const a=ev.target.nextElementSibling;a.hidden=!a.hidden;ev.target.textContent=a.hidden?'Ver resposta':'Esconder resposta';return}
+  if(ev.target.matches('.cp')){const t=ev.target.nextElementSibling.textContent;navigator.clipboard.writeText(t).then(()=>{ev.target.textContent='Copiado'},()=>{ev.target.textContent='Selecione e copie'});return}
+  const o=ev.target.closest('.op');if(o){const q=o.closest('.q');if(q.dataset.r)return;const c=quiz[+q.dataset.q][2];q.dataset.r=1;q.querySelectorAll('.op').forEach((b,i)=>{if(i===c)b.classList.add('c')});if(+o.dataset.o!==c)o.classList.add('x');else q.dataset.ok=1;q.querySelector('.fb').hidden=false;$('score').textContent=document.querySelectorAll('.q[data-ok]').length+' de 10';return}
+  if(ev.target.id==='redo')render();});
+document.addEventListener('change',ev=>{if(ev.target.matches('[data-done]')){done[ev.target.dataset.done]=ev.target.checked;save();rail(location.hash.slice(1)||'lab-0')}});
+addEventListener('hashchange',render);render();
+}
+</script>
+</body>
+</html>

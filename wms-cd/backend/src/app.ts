@@ -43,13 +43,13 @@ export function buildApp(opts: { logger?: boolean } = {}) {
   const WEB = fileURLToPath(new URL('../../web-control-tower/', import.meta.url));
   const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', svg: 'image/svg+xml' };
   const serve = (name: string, reply: any) => {
-    if (!/^[\w.-]+$/.test(name) || !existsSync(WEB + name)) return reply.code(404).send('não encontrado');
+    if (!/^[\w.-]+(\/[\w.-]+)*$/.test(name) || name.includes('..') || !existsSync(WEB + name)) return reply.code(404).send('não encontrado');
     return reply.type(TYPES[name.split('.').pop() ?? ''] ?? 'application/octet-stream').header('cache-control', 'no-store').send(readFileSync(WEB + name));
   };
   app.get('/', async (_req, reply) => reply.redirect('/torre/'));
   app.get('/torre', async (_req, reply) => reply.redirect('/torre/'));
   app.get('/torre/', async (_req, reply) => serve('index.html', reply));
-  app.get('/torre/:arquivo', async (req, reply) => serve((req.params as { arquivo: string }).arquivo, reply));
+  app.get('/torre/*', async (req, reply) => serve((req.params as { '*': string })['*'], reply));
 
   return app;
 }

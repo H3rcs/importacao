@@ -2,6 +2,12 @@
 // Projeto e desenvolvimento: Hércules Santos da Silva Lima.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makePalletLoad } from './visual.js';
 
 const API = '/api/v1';
 const $ = (id) => document.getElementById(id);
@@ -132,7 +138,8 @@ function buildGeo(L, locais) {
 }
 
 // ======================= cena =======================
-let G, scene, camera, renderer, controls, raycaster, pallets, bayPick, boxMarks = {}, trucks = {}, selBox;
+let G, scene, camera, renderer, controls, raycaster, pallets, palletBase, bayPick, boxMarks = {}, trucks = {}, selBox;
+let depColors = true;
 const byBarcode = new Map();   // barcode -> { i (instância do palete), loc, geo }
 const pickInfo = [];           // índice da coluna clicável -> { rua, predio, titulo }
 const stage = $('stage');
@@ -146,113 +153,179 @@ function textSprite(txt, { size = 2.2, color = '#ffffff', bg = null, bold = true
   if (bg) { ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(0, 0, w, c.height, 14); ctx.fill(); }
   ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(txt, 14, c.height / 2 + 2);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, depthTest: false, transparent: true, toneMapped: false }));
   s.scale.set(size * w / c.height, size, 1);
+  s.userData.label = true;
   return s;
 }
 function box(w, h, d, color, opts = {}) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color, ...opts }));
-  return m;
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...opts }));
 }
 /** Caixa no plano: x0..x1, y0..y1, z0..z1 (metros do CD). */
 function slab(x0, y0, z0, x1, y1, z1, color, opts) {
-  const m = box(Math.abs(x1 - x0), Math.abs(z1 - z0), Math.abs(y1 - y0), color, opts);
+  const m = color instanceof THREE.Material ? new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(z1 - z0), Math.abs(y1 - y0)), color)
+    : box(Math.abs(x1 - x0), Math.abs(z1 - z0), Math.abs(y1 - y0), color, opts);
   m.position.copy(V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  m.receiveShadow = true; m.castShadow = Math.abs(z1 - z0) > 0.3;
   return m;
+}
+const texMat = (tex, rx, ry, o = {}) => { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, ...o }); };
+
+let composer, gtao, quality = 'alta', sun;
+const labelScene = new THREE.Scene();
+function setQuality(q) {
+  quality = q;
+  renderer.shadowMap.enabled = q === 'alta';
+  sun.castShadow = q === 'alta';
+  renderer.setPixelRatio(q === 'alta' ? Math.min(2, devicePixelRatio) : 1);
+  scene.traverse((m) => { if (m.material) m.material.needsUpdate = true; });
+  if (gtao) gtao.enabled = q === 'alta';
+  try { localStorage.setItem('torreQualidade', q); } catch { /* ok */ }
+  const b = $('btnQual'); if (b) b.textContent = `Qualidade: ${q}`;
+  resize();
 }
 
 function buildScene(mapa) {
   G = buildGeo(mapa.layout, mapa.locais);
   const { W, D, LH, NL } = G;
+  buildTextures(); buildMaterials();
   scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0b1322');
-  scene.fog = new THREE.Fog('#0b1322', 260, 620);
-  camera = new THREE.PerspectiveCamera(45, 1, 0.5, 2000);
-  renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+  scene.background = skyTexture();
+  scene.fog = new THREE.Fog('#d3dde6', 320, 900);
+  camera = new THREE.PerspectiveCamera(42, 1, 0.5, 3000);
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.82;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   stage.appendChild(renderer.domElement);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49; controls.screenSpacePanning = false;
-  scene.add(new THREE.HemisphereLight('#dfe8ff', '#3a3f48', 1.1));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.5); sun.position.set(-80, 160, 120); scene.add(sun);
+  controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.485; controls.screenSpacePanning = false; controls.maxDistance = 700;
+  scene.add(new THREE.HemisphereLight('#e8f0ff', '#6b6456', 0.55));
+  sun = new THREE.DirectionalLight('#fff3df', 2.4);
+  sun.position.copy(V(W * 0.25, -D * 0.4, 160)); sun.target.position.copy(V(W / 2, D / 2, 0)); scene.add(sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 130, bottom: -130, near: 10, far: 500 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+  scene.add(sun);
 
-  // piso, pátio, faixas e paredes baixas
-  scene.add(slab(-40, -70, -0.25, W + 40, D + 40, -0.2, '#2b3a2c'));
-  scene.add(slab(0, 0, -0.1, W, D, 0, '#5b616b'));
-  scene.add(slab(-15, -48, -0.15, W + 15, 0, -0.05, '#353a42'));
-  for (const c of mapa.layout.plan.circulation) for (const yy of [c.y, c.y + c.d]) scene.add(slab(c.x, yy - 0.1, 0, c.x + c.w, yy + 0.1, 0.02, '#fac800'));
-  const wall = '#8a929e';
-  scene.add(slab(-0.4, 0, 0, 0, D, 2.2, wall)); scene.add(slab(W, 0, 0, W + 0.4, D, 2.2, wall)); scene.add(slab(-0.4, D, 0, W + 0.4, D + 0.4, 2.2, wall));
-  scene.add(slab(-0.4, D, 2.2, W + 0.4, D + 0.4, 3.2, '#0e3d8c'));
+  // terreno, pátio, piso de concreto, faixas
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), texMat(TEX.grass, 200, 200, { roughness: 1 }));
+  grass.rotation.x = -Math.PI / 2; grass.position.y = -0.3; grass.receiveShadow = true; scene.add(grass);
+  scene.add(slab(-20, -75, -0.25, W + 20, 0, -0.05, texMat(TEX.asphalt, 30, 10, { roughness: 0.95 })));
+  scene.add(slab(0, 0, -0.1, W, D, 0, texMat(TEX.concrete, W / 10, D / 10, { roughness: 0.55, metalness: 0.05 })));
+  const yel = new THREE.MeshStandardMaterial({ color: '#f5c400', roughness: 0.5 });
+  for (const c of mapa.layout.plan.circulation) {
+    for (const yy of [c.y, c.y + c.d]) scene.add(slab(c.x, yy - 0.08, 0, c.x + c.w, yy + 0.08, 0.012, yel));
+    for (let x = c.x + 4; x < c.x + c.w - 4; x += 9) scene.add(slab(x, c.y + c.d / 2 - 0.06, 0, x + 4, c.y + c.d / 2 + 0.06, 0.012, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })));
+  }
+  // vagas pintadas no pátio
+  const white = new THREE.MeshStandardMaterial({ color: '#e8e8e8', roughness: 0.7 });
+  for (const x of Object.values(G.boxX)) for (const dx of [-2.3, 2.3]) scene.add(slab(x + dx - 0.07, -30, -0.04, x + dx + 0.07, -2, -0.02, white));
+
+  // galpão: paredes de chapa ondulada com faixa azul, pilares, docas com portas e abrigos
+  const WH = 11, wallMat = texMat(TEX.wall, 60, 1, { roughness: 0.5, metalness: 0.35 });
+  scene.add(slab(-0.4, 0, 0, 0, D, WH, wallMat)); scene.add(slab(W, 0, 0, W + 0.4, D, WH, wallMat)); scene.add(slab(-0.4, D, 0, W + 0.4, D + 0.4, WH, wallMat));
+  for (const [x0, y0, x1, y1] of [[-0.5, 0, -0.4, D], [W + 0.4, 0, W + 0.5, D], [-0.5, D + 0.4, W + 0.5, D + 0.5]]) {
+    scene.add(slab(x0, y0, WH - 2.6, x1, y1, WH - 0.8, MAT.paintBlue)); scene.add(slab(x0, y0, WH - 3.0, x1, y1, WH - 2.6, MAT.green)); scene.add(slab(x0, y0, WH - 3.3, x1, y1, WH - 3.0, MAT.yellow));
+  }
+  const pil = new THREE.MeshStandardMaterial({ color: '#d4d4cf', roughness: 0.8 });
+  for (let x = 15; x < W - 2; x += 15) scene.add(slab(x - 0.35, D - 0.75, 0, x + 0.35, D - 0.05, WH, pil));
+  for (let y = 15; y < D - 2; y += 15) { scene.add(slab(0.05, y - 0.35, 0, 0.75, y + 0.35, WH, pil)); scene.add(slab(W - 0.75, y - 0.35, 0, W - 0.05, y + 0.35, WH, pil)); }
+  const doorMat = new THREE.MeshStandardMaterial({ map: TEX.door, roughness: 0.5, metalness: 0.3 });
+  const xs = Object.values(G.boxX).sort((a, b) => a - b);
+  let xprev = -0.4;
+  for (const x of xs) {
+    scene.add(slab(xprev, -0.3, 0, x - 1.8, 0, 5.2, wallMat));
+    scene.add(slab(x - 1.8, -0.3, 4.0, x + 1.8, 0, 5.2, wallMat));
+    scene.add(slab(x - 1.6, -0.25, 3.0, x + 1.6, -0.2, 4.0, doorMat));                           // porta seccional meio aberta
+    scene.add(slab(x - 1.85, -0.55, 1.0, x - 1.7, -0.3, 4.1, MAT.black)); scene.add(slab(x + 1.7, -0.55, 1.0, x + 1.85, -0.3, 4.1, MAT.black)); // vedação da doca
+    scene.add(slab(x - 1.85, -0.55, 3.95, x + 1.85, -0.3, 4.1, MAT.black));
+    scene.add(slab(x - 2.05, -0.45, 1.6, x - 1.9, -0.3, 2.2, MAT.yellow));
+    scene.add(slab(x - 1.5, -0.6, 0.85, x + 1.5, 0, 1.15, MAT.steel));                           // nivelador
+    xprev = x + 1.8;
+  }
+  scene.add(slab(xprev, -0.3, 0, W + 0.4, 0, 5.2, wallMat));
+  scene.add(slab(-0.5, -0.45, 4.6, W + 0.5, -0.3, 5.2, MAT.paintBlue));
   for (const c of mapa.layout.plan.supervision_centers ?? []) {
-    scene.add(slab(c.x, c.y, 0, c.x + c.w, c.y + c.d, 2.6, '#e9ecf1'));
-    scene.add(slab(c.x - 0.15, c.y - 0.15, 2.6, c.x + c.w + 0.15, c.y + c.d + 0.15, 2.8, '#0e3d8c'));
+    scene.add(slab(c.x, c.y, 0, c.x + c.w, c.y + c.d, 1.0, MAT.white));
+    scene.add(slab(c.x, c.y, 1.0, c.x + c.w, c.y + c.d, 2.5, new THREE.MeshStandardMaterial({ color: '#9cc3e6', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.45 })));
+    scene.add(slab(c.x - 0.15, c.y - 0.15, 2.5, c.x + c.w + 0.15, c.y + c.d + 0.15, 2.75, MAT.paintBlue));
+    const t = textSprite(c.label.replace('Central de supervisão', 'Central'), { size: 1.2, color: '#0e3d8c', bg: '#ffffffd0' }); t.position.copy(V(c.x + c.w / 2, c.y + c.d / 2, 3.6)); labelScene.add(t);
   }
   for (const b of mapa.layout.plan.blocks) {
-    if (b.kind === 'conveyor') scene.add(slab(b.x, b.y + 0.4, 0.7, b.x + b.w, b.y + b.d - 0.4, 0.9, '#444a55'));
+    if (b.kind === 'conveyor') {
+      scene.add(slab(b.x, b.y + 0.4, 0.75, b.x + b.w, b.y + b.d - 0.4, 0.9, MAT.black));
+      for (let x = b.x + 1; x < b.x + b.w; x += 2.5) scene.add(slab(x - 0.06, b.y + 0.45, 0, x + 0.06, b.y + b.d - 0.45, 0.75, MAT.steel));
+    }
     if (b.kind === 'checkout') {
       const n2 = G.checkoutN[b.id] ?? 6;
-      for (let k = 0; k < n2; k++) { const x = b.x + (k + 0.5) * b.w / n2, y = b.y + b.d / 2; scene.add(slab(x - 0.9, y - 0.45, 0, x + 0.9, y + 0.45, 0.95, '#aab0bb')); }
-      const t = textSprite(b.label, { size: 1.8, color: '#fac800' }); t.position.copy(V(b.x + b.w / 2, b.y - 1.5, 1)); scene.add(t);
+      for (let k = 0; k < n2; k++) {
+        const x = b.x + (k + 0.5) * b.w / n2, y = b.y + b.d / 2;
+        scene.add(slab(x - 0.9, y - 0.45, 0, x + 0.9, y + 0.45, 0.95, MAT.cartGray));
+        scene.add(slab(x - 0.25, y + 0.15, 0.95, x + 0.25, y + 0.2, 1.35, MAT.black));
+        scene.add(slab(x - 0.7, y - 0.35, 0.95, x - 0.3, y + 0.05, 1.05, MAT.paintBlue));
+      }
+      const t = textSprite(b.label, { size: 1.6, color: '#0e3d8c', bg: '#ffffffd0' }); t.position.copy(V(b.x + b.w / 2, b.y - 1.5, 1.2)); labelScene.add(t);
     }
     if (b.kind === 'rack' || b.kind === 'blocado' || b.kind === 'flowrack') {
-      const t = textSprite(b.label, { size: 2.6, color: '#dbe6ff' }); t.position.copy(V(b.x + b.w / 2, b.y + b.d + 3, 3)); scene.add(t);
+      const t = textSprite(b.label, { size: 2.6, color: '#ffffff', bg: '#0e3d8cd0' }); t.position.copy(V(b.x + b.w / 2, b.y + b.d + 3, 9)); labelScene.add(t);
     }
   }
 
-  // estrutura dos porta-paletes (montantes e longarinas) por rua
+  // porta-paletes: montantes com furação e longarinas laranja
   const upGeo = new THREE.BoxGeometry(1, 1, 1);
   const ups = [], beams = [];
   for (const a of Object.keys(G.aisleBlock).map(Number)) {
     const ab = G.aisleBlock[a]; if (ab.b.kind !== 'rack') continue;
-    const { xc, y0, y1, off } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
+    const { xc, y0, y1, off } = G.aisle(a), { count } = G.bays[a] ?? { count: 120 };
     const pairs = Math.ceil(count / 2), BL = (y1 - y0) / pairs;
     for (const side of [-1, 1]) {
       const x = xc + side * off;
       for (let k = 0; k <= pairs; k++) ups.push([x, y0 + k * BL, NL * LH + 0.2]);
       for (let lv = 1; lv < NL; lv++) beams.push([x, (y0 + y1) / 2, lv * LH, y1 - y0]);
     }
-    const lab = textSprite(String(a).padStart(2, '0'), { size: 2.4, color: '#ffffff', bg: '#0e3d8c' });
-    lab.position.copy(V(xc, y0 - 2.2, 1.6)); scene.add(lab);
+    const lab = textSprite(String(a).padStart(2, '0'), { size: 2.2, color: '#ffffff', bg: '#0e3d8c' });
+    lab.position.copy(V(xc, y0 - 1.6, 7.5)); labelScene.add(lab);
   }
-  const upMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshLambertMaterial({ color: '#2f63b8' }), ups.length * 2);
+  const upMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.upright, roughness: 0.45, metalness: 0.4 }), ups.length * 2);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   let ui = 0;
-  for (const [x, y, h] of ups) for (const dx of [-G.DEPTH / 2 + 0.05, G.DEPTH / 2 - 0.05]) {
-    m4.compose(V(x + dx, y, h / 2), q, sc.set(0.08, h, 0.08)); upMesh.setMatrixAt(ui++, m4);
-  }
-  scene.add(upMesh);
-  const bmMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshLambertMaterial({ color: '#e07b22' }), beams.length * 2);
+  for (const [x, y, h] of ups) for (const dx of [-G.DEPTH / 2 + 0.05, G.DEPTH / 2 - 0.05]) { m4.compose(V(x + dx, y, h / 2), q, sc.set(0.09, h, 0.09)); upMesh.setMatrixAt(ui++, m4); }
+  upMesh.castShadow = true; upMesh.receiveShadow = true; scene.add(upMesh);
+  const bmMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ color: '#e46d14', roughness: 0.4, metalness: 0.3 }), beams.length * 2);
   let bi = 0;
-  for (const [x, y, z, len] of beams) for (const dx of [-G.DEPTH / 2 + 0.03, G.DEPTH / 2 - 0.03]) {
-    m4.compose(V(x + dx, y, z - 0.06), q, sc.set(0.06, 0.12, len)); bmMesh.setMatrixAt(bi++, m4);
-  }
-  scene.add(bmMesh);
-  // flowrack: armação por letra
+  for (const [x, y, z, len] of beams) for (const dx of [-G.DEPTH / 2 + 0.03, G.DEPTH / 2 - 0.03]) { m4.compose(V(x + dx, y, z - 0.07), q, sc.set(0.06, 0.13, len)); bmMesh.setMatrixAt(bi++, m4); }
+  bmMesh.castShadow = true; bmMesh.receiveShadow = true; scene.add(bmMesh);
   for (const [Lt, f] of Object.entries(G.flow)) {
-    for (const side of [-1, 1]) for (let fl = 0; fl < 4; fl++) scene.add(slab(f.xc + side * f.off - 0.45, f.y0, fl * G.FL_H + 0.42, f.xc + side * f.off + 0.45, f.y1, fl * G.FL_H + 0.47, '#59606c'));
-    const lab = textSprite(`FLOW ${Lt}`, { size: 1.6, color: '#ffffff', bg: '#5b2f91' }); lab.position.copy(V(f.xc, f.y0 - 2, 1.4)); scene.add(lab);
+    for (const side of [-1, 1]) for (let fl = 0; fl < 4; fl++) {
+      scene.add(slab(f.xc + side * f.off - 0.48, f.y0, fl * G.FL_H + 0.42, f.xc + side * f.off + 0.48, f.y1, fl * G.FL_H + 0.47, MAT.steel));
+      scene.add(slab(f.xc + side * f.off - 0.5, f.y0, fl * G.FL_H + 0.47, f.xc + side * f.off - 0.46, f.y1, fl * G.FL_H + 0.62, MAT.yellow));
+    }
+    for (const side of [-1, 1]) for (const yy of [f.y0, (f.y0 + f.y1) / 2, f.y1 - 0.1]) scene.add(slab(f.xc + side * f.off - 0.5, yy, 0, f.xc + side * f.off - 0.42, yy + 0.08, 4 * G.FL_H + 0.3, TEX.upright ? new THREE.MeshStandardMaterial({ color: '#2f62b6' }) : MAT.steel));
+    const lab = textSprite(`FLOW ${Lt}`, { size: 1.4, color: '#ffffff', bg: '#5b2f91' }); lab.position.copy(V(f.xc, f.y0 - 1.6, 4)); labelScene.add(lab);
   }
   for (const a of Object.keys(G.bloc)) {
     const ab = G.aisleBlock[Number(a)]; if (!ab) continue;
     const x = ab.b.x + (ab.i + 0.5) * ab.b.w / ab.n;
-    const lab = textSprite(a, { size: 2.4, color: '#ffffff', bg: '#1f7a55' }); lab.position.copy(V(x, ab.b.y - 2.2, 1.6)); scene.add(lab);
+    const lab = textSprite(a, { size: 2.2, color: '#ffffff', bg: '#1f7a55' }); lab.position.copy(V(x, ab.b.y - 1.6, 4.5)); labelScene.add(lab);
   }
 
-  // paletes / caixas: uma instância por endereço de armazenagem (escondida quando vazio)
+  // paletes: base de madeira + carga de caixas com filme (uma instância por endereço; some quando vazio)
   const store = mapa.locais.filter((l) => ['PICKING', 'BULK_STORAGE', 'FLOW_RACK'].includes(l[2]));
-  pallets = new THREE.InstancedMesh(upGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), store.length);
+  pallets = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.78 }), store.length);
+  palletBase = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.pallet, roughness: 0.9 }), store.length);
   pallets.userData.base = [];
   store.forEach((l, i) => {
     const g = G.where(l);
     if (!g) { pallets.userData.base.push(null); return; }
-    const c = rgb(DEP[l[1]] ?? DEP.PESAVEIS).offsetHSL(0, 0, ((hash(l[0]) % 17) - 8) / 100);
-    pallets.setColorAt(i, c);
     pallets.userData.base.push(g);
-    byBarcode.set(l[0], { i, loc: l, g });
+    byBarcode.set(l[0], { i, loc: l, g, zone: l[1] });
   });
-  pallets.instanceColor.needsUpdate = true;
-  scene.add(pallets);
+  paintPallets();
+  pallets.castShadow = palletBase.castShadow = true; pallets.receiveShadow = palletBase.receiveShadow = true;
+  scene.add(pallets); scene.add(palletBase);
   setOccupied(new Set(mapa.ocupados));
 
   // colunas clicáveis (prédio inteiro, mesmo vazio): invisíveis, só para o clique
@@ -260,9 +333,9 @@ function buildScene(mapa) {
   for (const a of Object.keys(G.aisleBlock).map(Number)) {
     if (G.aisleBlock[a].b.kind !== 'rack') continue;
     const { xc, off } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
+    const aisleStr = mapa.locais.find((l) => +l[3] === a && l[4])?.[3] ?? String(a);
     for (let bay = first; bay < first + count; bay++) {
       const { y, BL } = G.bayY(a, bay), x = bay % 2 ? xc - off : xc + off;
-      const aisleStr = mapa.locais.find((l) => +l[3] === a && +l[4] === bay)?.[3] ?? String(a);
       cols.push({ x, y, w: G.DEPTH, d: BL, h: NL * LH, info: { rua: aisleStr, predio: String(bay), titulo: `Rua ${String(a).padStart(2, '0')} · Prédio ${bay}` } });
     }
   }
@@ -280,43 +353,75 @@ function buildScene(mapa) {
 
   // boxes de expedição: faixa no chão colorida pela situação da carga + número
   for (const [bx, x] of Object.entries(G.boxX)) {
-    const m = slab(x - 1.9, 2.5, 0.01, x + 1.9, 18, 0.05, '#3c4350'); scene.add(m);
+    const m = slab(x - 1.9, 2.5, 0.005, x + 1.9, 18, 0.03, new THREE.MeshStandardMaterial({ color: '#8d939b', roughness: 0.6, transparent: true, opacity: 0.85 }));
+    m.castShadow = false; scene.add(m);
     m.userData.box = `BOX-${String(bx).padStart(2, '0')}`;
     boxMarks[m.userData.box] = m;
-    scene.add(slab(x - 2.2, -0.4, 0, x - 2.0, -0.2, 4.2, '#fac800')); scene.add(slab(x + 2.0, -0.4, 0, x + 2.2, -0.2, 4.2, '#fac800'));
-    const t = textSprite(String(bx), { size: 2.2, color: '#ffffff', bg: '#0e3d8c' }); t.position.copy(V(x, -3, 1.4)); scene.add(t);
+    scene.add(slab(x - 1.9, 2.4, 0, x + 1.9, 2.55, 0.035, yel)); scene.add(slab(x - 1.9, 17.95, 0, x + 1.9, 18.1, 0.035, yel));
+    const t = textSprite(String(bx), { size: 1.8, color: '#ffffff', bg: '#0e3d8c' }); t.position.copy(V(x, -0.5, 6.2)); labelScene.add(t);
   }
+  // frota estacionada no pátio
+  ['CARRETA', 'CARRETA', 'TRUCK', 'TOCO', 'VUC'].forEach((tp, k) => {
+    const v = makeVehicle(tp); v.position.copy(V(14 + k * 6.5, -70, 0)); v.rotation.y = Math.PI; scene.add(v);
+  });
   buildLegend();
-  window.addEventListener('resize', resize); resize();
+  window.addEventListener('resize', resize);
+  // pós-processamento: oclusão de ambiente (sombras de contato entre as prateleiras)
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  try { gtao = new GTAOPass(scene, camera, 1, 1); gtao.updateGtaoMaterial({ radius: 0.8, scale: 1.2, samples: 12 }); gtao.blendIntensity = 0.85; composer.addPass(gtao); } catch { gtao = null; }
+  composer.addPass(new OutputPass());
+  let q0 = 'alta'; try { q0 = localStorage.getItem('torreQualidade') || 'alta'; } catch { /* ok */ }
+  const qp = new URLSearchParams(location.search).get('q'); if (qp === 'alta' || qp === 'leve') { q0 = qp; fpsChecked = true; }
+  setQuality(q0);
   setCam('geral', true);
   renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', onClick);
   raycaster = new THREE.Raycaster();
   animate();
 }
+
 function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
 
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
 function setOne(i, on) {
   const g = pallets.userData.base[i]; if (!g) return;
-  if (!on) { pallets.setMatrixAt(i, HIDE); return; }
-  const m = new THREE.Matrix4().compose(V(g.x, g.y, g.z + g.h / 2), new THREE.Quaternion(), new THREE.Vector3(g.w, g.h, g.d));
-  pallets.setMatrixAt(i, m);
+  if (!on) { pallets.setMatrixAt(i, HIDE); palletBase.setMatrixAt(i, HIDE); return; }
+  if (g.kind === 'flow') {             // caixas no canal do flowrack (sem palete)
+    pallets.setMatrixAt(i, _m.compose(V(g.x, g.y, g.z + g.h / 2), _q, _s.set(g.w, g.h, g.d)));
+    palletBase.setMatrixAt(i, HIDE); return;
+  }
+  const bh = 0.14;
+  palletBase.setMatrixAt(i, _m.compose(V(g.x, g.y, g.z + bh / 2), _q, _s.set(Math.min(1.0, g.w + 0.03), bh, Math.min(1.2, g.d + 0.04))));
+  pallets.setMatrixAt(i, _m.compose(V(g.x, g.y, g.z + bh + (g.h - bh) / 2), _q, _s.set(g.w - 0.04, g.h - bh, g.d - 0.04)));
 }
 function setOccupied(set) {
   for (const [bc, r] of byBarcode) setOne(r.i, set.has(bc));
-  pallets.instanceMatrix.needsUpdate = true;
+  pallets.instanceMatrix.needsUpdate = true; palletBase.instanceMatrix.needsUpdate = true;
+}
+/** Caixas na cor natural do papelão, levemente tingidas pela cor do depósito (dá para desligar na legenda). */
+function paintPallets() {
+  const c = new THREE.Color(), white = new THREE.Color('#ffffff');
+  for (const [bc, r] of byBarcode) {
+    if (depColors) c.copy(rgb(DEP[r.zone] ?? DEP.PESAVEIS)).lerp(white, 0.35).offsetHSL(0, 0, ((hash(bc) % 13) - 6) / 140);
+    else c.setHSL(0.09, 0.1, 0.92 + ((hash(bc) % 9) - 4) / 100);
+    pallets.setColorAt(r.i, c);
+  }
+  pallets.instanceColor.needsUpdate = true;
 }
 
 function buildLegend() {
   $('legend').innerHTML = Object.entries(DEP).filter(([k]) => k !== 'PESAVEIS').map(([k, c]) => `<span><i style="background:rgb(${c})"></i>${DEP_NOME[k]}</span>`).join('')
     + '<span><i style="background:#3ea0ff"></i>Box separando</span><span><i style="background:#00964a"></i>Box pronto</span><span><i style="background:#fac800"></i>Carregando</span><span><i style="background:#d8432f"></i>Atrasado</span>'
-    + '<span>· Clique num prédio, num box ou num operador</span>';
+    + '<span>· Clique num prédio, num box ou num operador</span><button id="btnCor" class="lg">Cor por depósito: ligada</button>';
+  $('btnCor').addEventListener('click', () => { depColors = !depColors; paintPallets(); $('btnCor').textContent = `Cor por depósito: ${depColors ? 'ligada' : 'desligada'}`; });
 }
 
 function resize() {
   const r = stage.getBoundingClientRect();
   renderer.setSize(r.width, r.height); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(r.width, r.height); }
 }
 
 // ---------- câmeras ----------
@@ -331,12 +436,13 @@ function setCam(name, instant) {
   };
   if (name === 'seguir') { if (!follow) { toast('Clique num operador e depois em Seguir.'); return; } return; }
   follow = null;
-  document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('on', b.dataset.cam === name));
+  document.querySelectorAll('#views button[data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === name));
   const [p, t] = cams[name];
   if (instant) { camera.position.copy(p); controls.target.copy(t); } else flyTo(p, t);
 }
 function focusPlan(x, y, z = 0, dist = 26) { follow = null; flyTo(V(x + dist * 0.45, y - dist * 0.9, z + dist * 0.75), V(x, y, z)); }
-document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => {
+$('btnQual').addEventListener('click', () => setQuality(quality === 'alta' ? 'leve' : 'alta'));
+document.querySelectorAll('#views button[data-cam]').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.cam === 'seguir') {
     if (!selOp) { toast('Clique num operador no mapa ou na aba Equipe e depois em Seguir.'); return; }
     follow = selOp; document.querySelectorAll('#views button').forEach((x) => x.classList.toggle('on', x === b)); return;
@@ -348,47 +454,31 @@ document.querySelectorAll('#views button').forEach((b) => b.addEventListener('cl
 const ops = new Map(); // id -> { g, kind, path, ... }
 let selOp = null;
 
-function person(vest) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 1.0, 10), new THREE.MeshLambertMaterial({ color: vest })); body.position.y = 1.0;
-  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.55, 8), new THREE.MeshLambertMaterial({ color: '#2b3340' })); legs.position.y = 0.3;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), new THREE.MeshLambertMaterial({ color: '#c98f68' })); head.position.y = 1.75;
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#0e3d8c' })); cap.position.y = 1.8;
-  g.add(body, legs, head, cap);
-  return g;
-}
+const OP_SCALE = 1.45;
 function makeOp(o) {
-  const g = new THREE.Group();
-  let kind = 'pessoa', forks = null, load = null;
+  let g, kind = 'pessoa', forks = null, load = null, cart = null, jack = null, legs = [];
   if (o.papel === 'FORKLIFT') {
     kind = 'empilhadeira';
-    const base = box(1.2, 1.0, 2.2, '#f2a516'); base.position.set(0, 0.7, 0.2);
-    const cab = box(1.1, 0.12, 1.2, '#222'); cab.position.set(0, 2.3, 0.5);
-    for (const dx of [-0.5, 0.5]) { const post = box(0.08, 2.1, 0.08, '#333'); post.position.set(dx, 1.25, 0.5); g.add(post); }
-    const mast = box(0.9, 4.4, 0.12, '#3a3f48'); mast.position.set(0, 2.4, -0.95);
-    forks = new THREE.Group();
-    const plate = box(0.9, 0.5, 0.08, '#555'); plate.position.set(0, 0.25, -1.05);
-    for (const dx of [-0.25, 0.25]) { const fk = box(0.1, 0.06, 1.1, '#777'); fk.position.set(dx, 0.04, -1.6); forks.add(fk); }
-    load = box(1.0, 1.1, 1.1, '#c9a26b'); load.position.set(0, 0.62, -1.65); load.visible = false;
-    forks.add(plate, load);
-    const drv = person('#f2a516'); drv.scale.setScalar(0.8); drv.position.set(0, 0.6, 0.6);
-    g.add(base, cab, mast, forks, drv);
-    for (const [dx, dz] of [[-0.6, -0.5], [0.6, -0.5], [-0.6, 0.9], [0.6, 0.9]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.2, 12), new THREE.MeshLambertMaterial({ color: '#111' })); w.rotation.z = Math.PI / 2; w.position.set(dx, 0.3, dz); g.add(w); }
+    g = makeForklift(); forks = g.userData.forks;
+    load = makePalletLoad(); load.position.set(0, 0.12, -1.75); load.visible = false; forks.add(load);
   } else {
-    const vest = o.papel === 'PICKER' ? '#fac800' : o.papel === 'PACKER' ? '#00964a' : '#b48cff';
-    g.add(person(vest));
+    g = new THREE.Group();
+    const loader = /^CRACHA-07/.test(o.cracha ?? '');
+    const vest = o.papel === 'PICKER' ? '#fac800' : o.papel === 'AUDITOR' ? '#8f5bd6' : loader ? '#f08c1e' : '#00964a';
+    const p = makePerson(vest); g.add(p); legs = p.userData.legs;
     if (o.papel === 'PICKER') {
-      const cart = box(0.7, 0.9, 1.1, '#9aa4b2'); cart.position.set(0, 0.6, -0.9); g.add(cart);
-      load = box(0.6, 0.35, 0.9, '#f08c1e'); load.position.set(0, 1.2, -0.9); load.visible = false; g.add(load);
+      cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart);
+      jack = makeJack(); jack.position.set(0, 0, -1.0); jack.visible = false; g.add(jack);
+      load = makePalletLoad(); load.scale.set(0.9, 0.55, 0.85); load.position.set(0, 0.16, -1.0); load.visible = false; g.add(load);
     }
   }
-  g.scale.setScalar(2.2);
+  g.scale.setScalar(OP_SCALE);
   const tag = textSprite(o.nome, { size: 0.32, color: '#ffffff', bg: '#0b1322cc', bold: false });
-  tag.position.y = o.papel === 'FORKLIFT' ? 3.4 : 2.5; g.add(tag);
+  tag.position.y = o.papel === 'FORKLIFT' ? 3.3 : 2.25; g.add(tag); tag.material.depthTest = false; tag.renderOrder = 10;
   g.userData.opId = o.id;
   g.traverse((m) => { m.userData.opId = o.id; });
   scene.add(g);
-  return { g, kind, forks, load, pos: null, path: null, fork: 0, forkFrom: 0, forkTo: 0, forkT0: 0, forkMs: 1, phase: null, key: null, data: o };
+  return { g, kind, forks, load, cart, jack, legs, pos: null, path: null, fork: 0, forkFrom: 0, forkTo: 0, forkT0: 0, forkMs: 1, phase: null, key: null, data: o };
 }
 
 function planOf(barcode) { const r = byBarcode.get(barcode); if (r) return r.g; const l = locByBarcode.get(barcode); return l ? G.where(l) : null; }
@@ -458,6 +548,11 @@ function updateOps(equipe) {
       if (last) tgt = last.front;
       else { const bxs = Object.values(G.boxX); tgt = { x: bxs[(dockPark++ * 3) % bxs.length] + 2.6, y: 20 }; }
     }
+    if (op.cart && o.tarefa_id && o.tipo === 'PICK') {
+      const z = locByBarcode.get(o.origem)?.[1];
+      const useCart = z === 'MIUDEZA' || z === 'NOBRE' || /^F-/.test(o.origem ?? '');
+      op.cart.visible = useCart; op.jack.visible = !useCart;
+    }
     if (tgt && op.key !== key) {
       op.key = key; go(op, tgt);
       if (op.load) op.load.visible = o.tipo === 'PICK' ? false : op.load.visible;
@@ -475,6 +570,8 @@ function stepOps(now) {
       op.pos = { x: p.x, y: p.y };
       op.g.position.copy(V(p.x, p.y, 0));
       if (f < 1) op.g.rotation.y = p.dir + Math.PI;
+      const walking = f < 1;
+      op.legs.forEach((l, k) => { l.rotation.x = walking ? Math.sin(now * 0.012 + k * Math.PI) * 0.45 : 0; });
       if (f >= 1 && op.kind === 'empilhadeira' && op.phase) {
         if (op.phase === 'ir') { op.phase = 'subir'; lift(op, Math.max(0, op.src.z), 1800); op.path = null; }
         else if (op.phase === 'levar') { op.phase = 'baixar'; lift(op, Math.max(0, (op.dst?.z ?? 0)), 1200); op.path = null; }
@@ -483,7 +580,7 @@ function stepOps(now) {
     if (op.forks) {
       const f = Math.min(1, (now - op.forkT0) / op.forkMs);
       op.fork = op.forkFrom + (op.forkTo - op.forkFrom) * f;
-      op.forks.position.y = op.fork / 2.2;
+      op.forks.position.y = op.fork / OP_SCALE;
       if (f >= 1 && op.phase === 'subir') { op.phase = 'descer'; op.load.visible = true; lift(op, 0, 1600); }
       else if (f >= 1 && op.phase === 'descer') { op.phase = 'levar'; if (op.dst) go(op, op.dst.front, 2500); }
     }
@@ -494,6 +591,7 @@ function stepOps(now) {
   }
 }
 
+let fpsT0 = 0, fpsN = 0, fpsChecked = false;
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
@@ -504,7 +602,22 @@ function animate() {
   }
   stepOps(now);
   controls.update();
-  renderer.render(scene, camera);
+  if (quality === 'alta' && composer) composer.render(); else renderer.render(scene, camera);
+  for (const l of labelScene.children) {
+    const d = l.position.distanceTo(camera.position);
+    const k = Math.max(0, Math.min(1, (d - 22) / 18));
+    l.material.opacity = k; l.visible = k > 0.02;
+  }
+  renderer.autoClear = false; renderer.render(labelScene, camera); renderer.autoClear = true;
+  // computador fraco: depois de alguns segundos, passa sozinho para a qualidade leve
+  if (!fpsChecked) {
+    if (!fpsT0) fpsT0 = now; fpsN++;
+    if (now - fpsT0 > 5000) {
+      fpsChecked = true;
+      const fps = fpsN * 1000 / (now - fpsT0);
+      if (fps < 20 && quality === 'alta') { setQuality('leve'); toast(`Computador mais lento (${fps.toFixed(0)} quadros/s): passei para a qualidade leve.`); }
+    }
+  }
 }
 
 // ======================= clique no mapa =======================
@@ -742,18 +855,11 @@ function paintBoxes() {
     if (!c) { scene.remove(t); delete trucks[bx]; }
   }
 }
-const VLEN = { CARRETA: 16, TRUCK: 10, TOCO: 8, MEDIO: 7, VUC: 6, LEVE: 4.5 };
 function makeTruck(c) {
   const x = G.boxX[boxNum(c.box)]; if (x == null) return null;
-  const L = VLEN[c.veiculo] ?? 8, g = new THREE.Group();
-  const body = box(2.5, 2.8, L - 2.2, '#f0f1f4'); body.position.set(0, 2.5, (L - 2.2) / 2);
-  const s1 = box(2.52, 0.25, L - 2.2, '#00964a'); s1.position.set(0, 1.25, (L - 2.2) / 2);
-  const s2 = box(2.52, 0.15, L - 2.2, '#fac800'); s2.position.set(0, 1.45, (L - 2.2) / 2);
-  const cab = box(2.4, 2.4, 2.0, '#0e3d8c'); cab.position.set(0, 1.9, L - 1.0);
-  const glass = box(2.2, 0.9, 0.05, '#7fb2e5'); glass.position.set(0, 2.5, L);
-  g.add(body, s1, s2, cab, glass);
-  for (const z of [0.8, L - 3.2, L - 1.0]) for (const dx of [-1.1, 1.1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 14), new THREE.MeshLambertMaterial({ color: '#111' })); w.rotation.z = Math.PI / 2; w.position.set(dx, 0.5, z); g.add(w); }
-  g.position.copy(V(x, -0.6, 0));
+  const g = makeVehicle(c.veiculo);
+  g.rotation.y = Math.PI;              // traseira encostada na doca, cabine para o pátio
+  g.position.copy(V(x, -0.95, 0));
   scene.add(g);
   return g;
 }
@@ -769,7 +875,7 @@ async function poll() {
       const oc = await api('GET', `/torre/ocupacao?desde=${encodeURIComponent(cursor)}`);
       cursor = oc.cursor;
       for (const [bc, on] of oc.mudou) { const r = byBarcode.get(bc); if (r) setOne(r.i, !!on); }
-      if (oc.mudou.length) pallets.instanceMatrix.needsUpdate = true;
+      if (oc.mudou.length) { pallets.instanceMatrix.needsUpdate = true; palletBase.instanceMatrix.needsUpdate = true; }
     }
   } catch (err) { console.warn(err); } finally { busy = false; }
 }

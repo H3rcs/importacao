@@ -1,5 +1,12 @@
 # GSL 4.2.2 — o que mudou e como publicar
 
+
+Coloca meu código dentro de um txt do repositório de importação:
+
+
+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
+
+
 O código-fonte está na pasta `GSL/`. O `GSL-v4.2.2.zip` tem o projeto inteiro até o pedido de 13/10. Os arquivos que mudaram em 14/10 estão listados no pedido de 14/10 e foram enviados à parte, no `GSL-ferias-14-10-v2.zip` (a aba Férias refeita; substitui o `GSL-ferias-14-10.zip`). Os de 19/10 estão no pedido de 19/10 e no `GSL-19-10.zip`; os de 20/10, no pedido de 20/10 e no `GSL-20-10.zip`; os de 21/10, no pedido de 21/10 e no `GSL-21-10.zip`. **A entrega de 26/11 (GSL 4.3) traz o projeto inteiro no `GSL-4.3-26-11.zip`** — veja a seção dela, logo abaixo. **A entrega de 27/11** (desempenho, login, leitor de PDF, envio da situação de carga) vai por cima dela, e **a de 28/11** (Agente Sincronizador da Situação de Carga) vai por cima da de 27/11: as seções delas, logo abaixo, listam os arquivos para colar. A `4.2.2` parte da `4.2.1` que você enviou. Ela corrige o que impedia o sistema de abrir e tudo o que duas rodadas de revisão completa encontraram:
 - 1ª rodada: 57 achados; 55 confirmados e corrigidos.
 - 2ª rodada (sobre as próprias correções e sobre os painéis): 39 achados; 37 confirmados e corrigidos.

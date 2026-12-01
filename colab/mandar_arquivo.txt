@@ -6,7 +6,7 @@ import subprocess, json
 
 up = files.upload()
 nome = list(up)[0]
-r = subprocess.run(["curl", "-s", "-F", f"file=@{nome}", "https://file.io"],
+r = subprocess.run(["curl", "-sL", "-F", f"file=@{nome}", "https://file.io"],
                    capture_output=True, text=True)
 try:
     d = json.loads(r.stdout)

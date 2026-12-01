@@ -11,10 +11,20 @@ CELLS = []
 
 
 def md(text):
+    import re
+    m = re.match(r'\s*## Laboratório (\d+)', text)
+    if m:
+        _lab['n'], _lab['k'] = int(m.group(1)), 0
     CELLS.append({'cell_type': 'markdown', 'metadata': {}, 'source': text.strip('\n').splitlines(True)})
 
 
+_lab = {'n': None, 'k': 0}
+
+
 def code(text, tag=None):
+    if _lab['n'] is not None:   # rótulo visível: "LAB 5 · CÉLULA A", o mesmo que o guia do curso cita
+        text = f"# LAB {_lab['n']} · CÉLULA {'ABCDEFGH'[_lab['k']]}\n" + text.strip('\n')
+        _lab['k'] += 1
     c = {'cell_type': 'code', 'metadata': {}, 'execution_count': None, 'outputs': [], 'source': text.strip('\n').splitlines(True)}
     if tag:
         c['metadata']['tags'] = [tag]
@@ -37,20 +47,35 @@ Neste notebook você opera o WMS com as próprias mãos. Você faz o papel do ER
 """)
 
 md("""
-## Laboratório 0 — Preparar o ambiente (uns 6 minutos)
+## Laboratório 0 — Preparar o ambiente (uns 8 minutos)
+Antes de rodar, baixe o projeto para o seu computador:
+1. Entre no GitHub com a sua conta.
+2. Abra no navegador: https://github.com/H3rcs/importacao/archive/refs/heads/main.zip
+3. O arquivo **importacao-main.zip** vai para a pasta **Downloads**.
+
 **Missão:** trazer o projeto, instalar as ferramentas, montar o CD com dados fictícios e ligar a API.
 
-Ao rodar, aparece **Escolher arquivos**: selecione o `wms-cd.zip`.
+Rode a célula abaixo: clique no botão ▶ à esquerda dela. Quando aparecer **Escolher arquivos**, selecione o **importacao-main.zip** na pasta Downloads. O envio leva de 1 a 3 minutos.
 """)
-code("""
-import os, zipfile
+code(r'''
+import os, zipfile, glob, shutil
 if not os.path.exists('/content/wms-cd/colab/pipeline.sh'):
     from google.colab import files
-    up = files.upload()
-    zipfile.ZipFile(next(iter(up)), 'r').extractall('/content')
+    print('Clique em "Escolher arquivos" e selecione o importacao-main.zip (fica na pasta Downloads).')
+    enviado = files.upload()
+    nome = next(iter(enviado))
+    shutil.rmtree('/content/_zip', ignore_errors=True)
+    zipfile.ZipFile(nome).extractall('/content/_zip')
+    achou = glob.glob('/content/_zip/**/colab/pipeline.sh', recursive=True)
+    if not achou:
+        raise SystemExit('Esse arquivo não tem o projeto. Baixe de novo o importacao-main.zip e rode esta célula outra vez.')
+    shutil.move(os.path.dirname(os.path.dirname(achou[0])), '/content/wms-cd')
+    shutil.rmtree('/content/_zip', ignore_errors=True)
+    os.remove(nome)
 %cd /content/wms-cd
+print('Projeto pronto em', os.getcwd())
 !bash colab/pipeline.sh setup db deps reset api
-""", 'colab')
+''', 'colab')
 
 md("""
 ### Ferramentas do curso

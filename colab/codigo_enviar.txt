@@ -1,0 +1,40 @@
+import os, shutil, subprocess, zipfile
+from google.colab import userdata, files
+
+try:
+    token = userdata.get("GH_TOKEN")
+except Exception:
+    raise SystemExit("Falta o Secret GH_TOKEN: clique na chave na barra da esquerda, crie GH_TOKEN e ligue 'Acesso ao notebook'.")
+
+os.chdir("/content")
+for p in ["repo", "envio"]:
+    shutil.rmtree(p, ignore_errors=True)
+subprocess.run(["git", "clone", "--depth", "1",
+    f"https://x-access-token:{token}@github.com/H3rcs/importacao.git", "repo"], check=True)
+
+enviados = files.upload()
+zipname = list(enviados)[0]
+with zipfile.ZipFile(zipname) as z:
+    z.extractall("envio")
+os.remove(zipname)
+
+itens = [i for i in os.listdir("envio") if not i.startswith("__MACOSX")]
+if len(itens) == 1 and os.path.isdir(os.path.join("envio", itens[0])):
+    topo = itens[0]
+    origem = os.path.join("envio", topo)
+    destino = "repo" if topo == "importacao" else os.path.join("repo", topo)
+else:
+    origem, destino = "envio", "repo"
+
+shutil.copytree(origem, destino, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+os.chdir("repo")
+subprocess.run(["git", "config", "user.name", "H3rcs"], check=True)
+subprocess.run(["git", "config", "user.email", "H3rcs@users.noreply.github.com"], check=True)
+subprocess.run(["git", "add", "-A"], check=True)
+if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
+    print("Nada mudou: o GitHub ja esta igual ao seu .zip.")
+else:
+    subprocess.run(["git", "commit", "-q", "-m", "Alteracoes enviadas pelo Colab"], check=True)
+    subprocess.run(["git", "push", "-q"], check=True)
+    print("Enviado para o GitHub!")
+os.chdir("/content")

@@ -169,6 +169,9 @@ step_package() {
   cd "$WORK"
   rm -f gemeo_digital_cd.zip
   cp "$ROOT/twin/COMO_ABRIR.txt" gemeo_digital_cd/ 2>/dev/null || true
+  # laboratórios do curso de JaamSim (abrem direto desta pasta, usando os modelos 3D dela)
+  for f in "$ROOT"/docs/curso-jaamsim/labs/*.cfg; do cp "$f" "gemeo_digital_cd/curso_$(basename "$f")"; done
+  cp "$ROOT"/docs/curso-jaamsim/labs/data/*.txt gemeo_digital_cd/data/ 2>/dev/null || true
   (cd gemeo_digital_cd && rm -f wms_cd_batch.dat wms_cd_batch.log *.log && zip -qr ../gemeo_digital_cd.zip .)
   echo "OK: $WORK/gemeo_digital_cd.zip ($(du -h gemeo_digital_cd.zip | cut -f1))"
 }

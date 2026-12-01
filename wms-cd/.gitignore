@@ -5,3 +5,4 @@ dist/
 .DS_Store
 assets/brand/
 db/seed_dev.sql
+_v.cfg

@@ -1,16 +1,18 @@
 import os, shutil, subprocess, zipfile
 from google.colab import userdata, files
 
-try:
-    token = userdata.get("GH_TOKEN")
-except Exception:
-    raise SystemExit("Falta o Secret GH_TOKEN: clique na chave na barra da esquerda, crie GH_TOKEN e ligue 'Acesso ao notebook'.")
+t = userdata.get("GH_TOKEN")
+if t is None:
+    raise SystemExit("Falta o Secret GH_TOKEN (chave na barra da esquerda).")
+t = t.strip()
+if len(t) != 93 or not t.startswith("github_pat_"):
+    print(f"ATENCAO: o token tem {len(t)} caracteres (o certo tem 93). Reveja o Secret GH_TOKEN.")
 
 os.chdir("/content")
 for p in ["repo", "envio"]:
     shutil.rmtree(p, ignore_errors=True)
 subprocess.run(["git", "clone", "--depth", "1",
-    f"https://x-access-token:{token}@github.com/H3rcs/importacao.git", "repo"], check=True)
+    f"https://x-access-token:{t}@github.com/H3rcs/importacao.git", "repo"], check=True)
 
 enviados = files.upload()
 zipname = list(enviados)[0]
@@ -35,6 +37,10 @@ if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
     print("Nada mudou: o GitHub ja esta igual ao seu .zip.")
 else:
     subprocess.run(["git", "commit", "-q", "-m", "Alteracoes enviadas pelo Colab"], check=True)
-    subprocess.run(["git", "push", "-q"], check=True)
-    print("Enviado para o GitHub!")
+    r = subprocess.run(["git", "push", "-q"], capture_output=True, text=True)
+    if r.returncode == 0:
+        print("Enviado para o GitHub!")
+    else:
+        print("FALHOU no envio. Mensagem do git abaixo:")
+        print(r.stderr)
 os.chdir("/content")

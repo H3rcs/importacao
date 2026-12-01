@@ -1,0 +1,485 @@
+{
+  "$comment": "Layout físico do CD (formato real; itens ESTIMADOS marcados). Fonte única para endereços (gen_seed.py) e modelo 3D. Medidas em metros. Eixo X = esquerda->direita (rua 01 -> blocado). Eixo Y = de baixo (boxes) para cima (fundo). Baseado no desenho de 30/11. 39 ruas: 01–35 com prateleira (03–06 é o flowrack do Nobre) e 36–39 de chão (blocado).",
+  "warehouse": {
+    "code": "CD-FSA-01",
+    "name": "CD Feira de Santana",
+    "timezone": "America/Bahia"
+  },
+  "building": {
+    "length_m": 200,
+    "width_m": 196,
+    "ceiling_height_m": 12,
+    "estimated": true
+  },
+  "addressing": {
+    "pattern": "ZONA-RUA-PREDIO-NIVEL-APTO",
+    "example": "A-07-10-02-01"
+  },
+  "rack": {
+    "bay_first_number": 10,
+    "bays_per_aisle": 120,
+    "odd_side": "left",
+    "even_side": "right",
+    "levels": 5,
+    "positions_per_level": 1,
+    "picking_levels": [
+      1
+    ],
+    "bay_width_m": 1.35,
+    "rack_depth_m": 1.1,
+    "level_height_m": 1.8,
+    "aisle_width_m": 3.4,
+    "pick_path": "S_SHAPE",
+    "estimated": [
+      "bay_width_m",
+      "rack_depth_m",
+      "level_height_m",
+      "aisle_width_m"
+    ],
+    "picking_split": {
+      "$comment": "Apanha dividida por prédio: INTEIRA=1, MEIA=2, TERCO=3 posições. Prioridade: 'rules' > 'simulated_mix' do bloco > 'simulated_mix' daqui.",
+      "rules": [],
+      "rule_example": {
+        "aisles": {
+          "from": 7,
+          "to": 10
+        },
+        "bays": {
+          "from": 10,
+          "to": 49
+        },
+        "split": "TERCO"
+      },
+      "simulated_mix": {
+        "INTEIRA": 0.5,
+        "MEIA": 0.3,
+        "TERCO": 0.2
+      },
+      "estimated": true
+    }
+  },
+  "rack_blocks": [
+    {
+      "prefix": "A",
+      "zone": "NOBRE_GRANDEZA",
+      "label": "Nobre Grandeza (tintas e inflamáveis)",
+      "aisles": [
+        1,
+        2
+      ],
+      "segregation": "QUIMICO_INFLAMAVEL"
+    },
+    {
+      "prefix": "A",
+      "zone": "MIUDEZA",
+      "label": "Miudeza",
+      "aisles": {
+        "from": 7,
+        "to": 11
+      },
+      "bay_first_number": 30,
+      "bays_per_aisle": 100,
+      "simulated_mix": {
+        "TERCO": 0.65,
+        "MEIA": 0.25,
+        "INTEIRA": 0.1
+      },
+      "$comment": "Ruas mais curtas: começam no prédio 30 (confirmar)."
+    },
+    {
+      "prefix": "A",
+      "zone": "MIUDEZA",
+      "label": "Miudeza",
+      "aisles": {
+        "from": 12,
+        "to": 17
+      },
+      "simulated_mix": {
+        "TERCO": 0.65,
+        "MEIA": 0.25,
+        "INTEIRA": 0.1
+      }
+    },
+    {
+      "prefix": "A",
+      "zone": "GRANDEZA",
+      "label": "Grandeza",
+      "aisles": {
+        "from": 18,
+        "to": 31
+      },
+      "simulated_mix": {
+        "INTEIRA": 0.6,
+        "MEIA": 0.3,
+        "TERCO": 0.1
+      }
+    },
+    {
+      "prefix": "A",
+      "zone": "BLOCADO",
+      "label": "Blocado (ruas com prateleira)",
+      "aisles": {
+        "from": 32,
+        "to": 35
+      },
+      "simulated_mix": {
+        "INTEIRA": 0.7,
+        "MEIA": 0.3
+      },
+      "$comment": "Rua 32: confirmar se é Grandeza ou Blocado."
+    }
+  ],
+  "flow_rack": {
+    "zone": "NOBRE",
+    "label": "Nobre (flowrack, 4 andares)",
+    "occupies_aisles": [
+      3,
+      6
+    ],
+    "floors": 4,
+    "corridors": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L"
+    ],
+    "channels_per_corridor": 60,
+    "boxes_deep": 7,
+    "estimated": [
+      "corridors",
+      "channels_per_corridor"
+    ],
+    "prefix": "F",
+    "feeds": "CHECKOUT-NOBRE"
+  },
+  "blocado": {
+    "zone": "BLOCADO",
+    "prefix": "B",
+    "label": "Blocado de chão (ruas 36 a 39, sem prateleira)",
+    "aisles": [
+      36,
+      37,
+      38,
+      39
+    ],
+    "positions_per_rua": 40,
+    "stack_height": 3,
+    "estimated": [
+      "positions_per_rua",
+      "stack_height"
+    ]
+  },
+  "docks": {
+    "receiving": 6,
+    "receiving_prefix": "DOCA-REC",
+    "receiving_estimated": true,
+    "shipping": 26,
+    "shipping_prefix": "BOX",
+    "wall": "south",
+    "shipping_order_left_to_right": "26-1",
+    "reserved": [
+      {
+        "boxes": [
+          1,
+          2
+        ],
+        "for": "LOJA",
+        "label": "Loja Feira de Santana"
+      },
+      {
+        "boxes": [
+          3
+        ],
+        "for": "LOJA",
+        "label": "Loja Vitória da Conquista"
+      }
+    ],
+    "$comment": "Configuração real das docas (26 boxes, 26 a 1 da esquerda para a direita; 1-2 e 3 reservados às lojas)."
+  },
+  "areas": [
+    {
+      "code": "CHECKOUT-NOBRE",
+      "count": 10,
+      "usage": "PACKING_STATION",
+      "label": "Checkouts do Nobre"
+    },
+    {
+      "code": "CHECKOUT-MIUD",
+      "count": 8,
+      "usage": "PACKING_STATION",
+      "label": "Checkouts da Miudeza"
+    },
+    {
+      "code": "AVARIA-01",
+      "usage": "QC_HOLD",
+      "label": "Avaria / Bloqueio"
+    },
+    {
+      "code": "REENTREGA-01",
+      "usage": "STAGING_REDELIVERY",
+      "label": "Reentrega"
+    }
+  ],
+  "seed": {
+    "bulk_occupancy": 0.62
+  },
+  "plan": {
+    "$comment": "Retângulos da planta baixa (x, y = canto inferior esquerdo; w, d = largura e profundidade). Estimado a partir do desenho.",
+    "building": {
+      "w": 250,
+      "d": 135
+    },
+    "blocks": [
+      {
+        "id": "RUA-01",
+        "label": "Rua 01 (Nobre Grandeza)",
+        "x": 3,
+        "y": 40,
+        "w": 2.2,
+        "d": 88,
+        "kind": "rack",
+        "aisles": [
+          1
+        ]
+      },
+      {
+        "id": "RUA-02",
+        "label": "Rua 02 (Nobre Grandeza)",
+        "x": 9,
+        "y": 40,
+        "w": 2.2,
+        "d": 88,
+        "kind": "rack",
+        "aisles": [
+          2
+        ]
+      },
+      {
+        "id": "FLOWRACK",
+        "label": "Nobre (flowrack)",
+        "x": 16,
+        "y": 62,
+        "w": 30,
+        "d": 66,
+        "kind": "flowrack"
+      },
+      {
+        "id": "ESTEIRA",
+        "label": "Esteira",
+        "x": 16,
+        "y": 56,
+        "w": 32,
+        "d": 2,
+        "kind": "conveyor"
+      },
+      {
+        "id": "CHECKOUT-NOBRE",
+        "label": "Checkouts do Nobre",
+        "x": 16,
+        "y": 44,
+        "w": 30,
+        "d": 8,
+        "kind": "checkout"
+      },
+      {
+        "id": "RUAS-07-11",
+        "label": "Ruas 07 a 11 (Miudeza)",
+        "x": 50,
+        "y": 62,
+        "w": 28,
+        "d": 66,
+        "kind": "rack",
+        "aisles": {
+          "from": 7,
+          "to": 11
+        }
+      },
+      {
+        "id": "CHECKOUT-MIUD",
+        "label": "Checkouts da Miudeza",
+        "x": 50,
+        "y": 44,
+        "w": 28,
+        "d": 10,
+        "kind": "checkout"
+      },
+      {
+        "id": "RUAS-12-17",
+        "label": "Ruas 12 a 17 (Miudeza)",
+        "x": 82,
+        "y": 40,
+        "w": 34,
+        "d": 88,
+        "kind": "rack",
+        "aisles": {
+          "from": 12,
+          "to": 17
+        }
+      },
+      {
+        "id": "RUAS-18-31",
+        "label": "Ruas 18 a 31 (Grandeza)",
+        "x": 117,
+        "y": 40,
+        "w": 78,
+        "d": 88,
+        "kind": "rack",
+        "aisles": {
+          "from": 18,
+          "to": 31
+        }
+      },
+      {
+        "id": "BLOCADO",
+        "label": "Blocado de chão (ruas 36 a 39)",
+        "x": 222,
+        "y": 40,
+        "w": 24,
+        "d": 88,
+        "kind": "blocado",
+        "aisles": {
+          "from": 36,
+          "to": 39
+        }
+      },
+      {
+        "id": "RUAS-32-35",
+        "label": "Ruas 32 a 35 (Blocado)",
+        "x": 196,
+        "y": 40,
+        "w": 23,
+        "d": 88,
+        "kind": "rack",
+        "aisles": {
+          "from": 32,
+          "to": 35
+        }
+      }
+    ],
+    "circulation": [
+      {
+        "label": "Rua de circulação",
+        "x": 0,
+        "y": 129,
+        "w": 250,
+        "d": 5
+      },
+      {
+        "label": "Rua de circulação",
+        "x": 0,
+        "y": 32,
+        "w": 250,
+        "d": 7
+      }
+    ],
+    "supervision_centers": [
+      {
+        "label": "Central de supervisão 1",
+        "x": 36,
+        "y": 27,
+        "w": 12,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 2",
+        "x": 95,
+        "y": 27,
+        "w": 12,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 3",
+        "x": 113,
+        "y": 27,
+        "w": 8,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 4",
+        "x": 127,
+        "y": 27,
+        "w": 10,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 5",
+        "x": 143,
+        "y": 27,
+        "w": 10,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 6",
+        "x": 159,
+        "y": 27,
+        "w": 10,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 7",
+        "x": 175,
+        "y": 27,
+        "w": 10,
+        "d": 4
+      },
+      {
+        "label": "Central de supervisão 8",
+        "x": 191,
+        "y": 27,
+        "w": 10,
+        "d": 4
+      }
+    ],
+    "boxes_band": {
+      "label": "Boxes de expedição 26 a 1",
+      "x": 0,
+      "y": 0,
+      "w": 250,
+      "d": 26,
+      "count": 26,
+      "order_left_to_right": "26-1"
+    }
+  },
+  "equipment": {
+    "paleteiras": {
+      "count": 12,
+      "pool": [
+        "GRANDEZA",
+        "NOBRE_GRANDEZA",
+        "PESAVEIS",
+        "BLOCADO"
+      ]
+    },
+    "carrinhos": {
+      "count": 35,
+      "owner": "MIUDEZA"
+    }
+  },
+  "depositos": [
+    "GRANDEZA",
+    "MIUDEZA",
+    "BLOCADO",
+    "PESAVEIS",
+    "NOBRE",
+    "NOBRE_GRANDEZA"
+  ],
+  "vehicle_types": [
+    "CARRETA",
+    "TRUCK",
+    "TOCO",
+    "MEDIO",
+    "VUC",
+    "LEVE"
+  ],
+  "depositos_sem_local": [
+    "PESAVEIS"
+  ]
+}

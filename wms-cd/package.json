@@ -1,0 +1,13 @@
+{
+  "name": "wms-cd",
+  "author": "Hércules Santos da Silva Lima",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "db:reset": "bash db/scripts/reset_demo.sh",
+    "db:test": "bash db/scripts/test_db.sh",
+    "api": "pnpm --filter backend start",
+    "api:test": "pnpm --filter backend test",
+    "sim": "pnpm --filter simulator start"
+  }
+}

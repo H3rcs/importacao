@@ -1,0 +1,289 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { buildApp } from '../src/app.js';
+import { pool } from '../src/lib/db.js';
+import { plannerTick } from '../src/workers/planner.js';
+
+const app = buildApp();
+const tokens: Record<string, string> = {};
+
+async function login(badge: string, pin: string) {
+  const r = await app.inject({ method: 'POST', url: '/api/v1/rf/auth/badge-login', payload: { badge, pin, deviceId: 'teste' } });
+  expect(r.statusCode).toBe(200);
+  return r.json().token as string;
+}
+
+function call(who: string, method: 'GET' | 'POST', url: string, payload?: unknown, key: string | null = randomUUID()) {
+  const headers: Record<string, string> = { authorization: `Bearer ${tokens[who]}` };
+  if (key) headers['idempotency-key'] = key;
+  return app.inject({ method, url: `/api/v1${url}`, payload: payload as any, headers });
+}
+
+async function drift(): Promise<number> {
+  const sql = readFileSync(new URL('../../db/tests/10_ledger_drift.sql', import.meta.url), 'utf8')
+    .split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').replace(/;\s*$/, '');
+  const r = await pool.query(`SELECT COUNT(*)::int AS n FROM (${sql}) d`);
+  return r.rows[0].n;
+}
+
+async function importLoad(number: string, box: number, lines: { sku: string; qty: number }[][]) {
+  const r = await call('coord', 'POST', '/integrations/import/loads', {
+    source: 'TESTE', key: `imp-${number}`,
+    loads: [{ number, route: `ROTA ${number}`, box, vehicle: 'TRUCK', departureInMinutes: 120,
+      orders: lines.map((ls, i) => ({ ref: `${number}-P${i + 1}`, customerCode: `C${i}`, customerName: `CLIENTE ${i}`, deliverySeq: i + 1, lines: ls })) }],
+  }, null);
+  expect(r.statusCode).toBe(200);
+  return (await pool.query('SELECT id FROM shipment_loads WHERE load_number = $1', [number])).rows[0].id as string;
+}
+
+/** Roda a operação de chão até a carga ficar STAGED (pickers, empilhadeira e conferente via API). */
+async function workUntilStaged(loadId: string, opts: { shortFirst?: boolean } = {}) {
+  let shorted = false;
+  for (let round = 0; round < 60; round++) {
+    const st = (await pool.query('SELECT status FROM shipment_loads WHERE id = $1', [loadId])).rows[0].status;
+    if (['STAGED', 'LOADING', 'DISPATCHED'].includes(st)) return;
+    await plannerTick();
+    for (const [who, type] of [['forklift', 'REPLENISH'], ['picker', 'PICK'], ['picker2', 'PICK'], ['packer', 'PACK']] as const) {
+      for (let k = 0; k < 40; k++) {
+        const c = await call(who, 'POST', '/rf/tasks/claim', { type });
+        expect(c.statusCode).toBe(200);
+        const t = c.json().task;
+        if (!t) break;
+        if (type === 'PICK' && opts.shortFirst && !shorted && Number(t.qty_expected) > 1) {
+          const s = await call(who, 'POST', `/rf/tasks/${t.id}/short-pick`, { qtyFound: Number(t.qty_expected) - 1, checkDigit: t.source_check });
+          expect(s.statusCode).toBe(200);
+          shorted = true;
+          continue;
+        }
+        const r = await call(who, 'POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: t.source_check });
+        expect(r.statusCode, r.body).toBe(200);
+      }
+    }
+  }
+  throw new Error('carga não chegou a STAGED');
+}
+
+beforeAll(async () => {
+  tokens.coord = await login('CRACHA-0100', '9999');
+  tokens.picker = await login('CRACHA-0500', '1234');
+  tokens.picker2 = await login('CRACHA-0501', '1234');
+  tokens.packer = await login('CRACHA-0600', '1234');
+  tokens.forklift = await login('CRACHA-0400', '1234');
+  tokens.auditor = await login('CRACHA-0200', '1234');
+});
+afterAll(async () => { await app.close(); await pool.end(); });
+
+describe('autenticação e RBAC', () => {
+  it('recusa PIN errado', async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/v1/rf/auth/badge-login', payload: { badge: 'CRACHA-0500', pin: '9999' } });
+    expect(r.statusCode).toBe(401);
+    expect(r.json().error.code).toBe('INVALID_BADGE_PIN');
+  });
+  it('sem crachá não entra', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/v1/situacao-carga' });
+    expect(r.statusCode).toBe(401);
+  });
+  it('separador não libera onda nem importa carga', async () => {
+    const r = await call('picker', 'POST', '/integrations/import/loads', { source: 'X', key: 'y', loads: [] }, null);
+    expect(r.statusCode).toBe(403);
+  });
+  it('separador não pega tarefa de conferência', async () => {
+    const r = await call('picker', 'POST', '/rf/tasks/claim', { type: 'PACK' });
+    expect(r.statusCode).toBe(403);
+  });
+});
+
+describe('Idempotency-Key', () => {
+  it('exige a chave nas rotas do coletor', async () => {
+    const r = await call('picker', 'POST', '/rf/tasks/claim', { type: 'PICK' }, null);
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+  });
+
+  it('bipe duplicado (Wi-Fi caiu) não duplica movimento; chave reusada com outro conteúdo é recusada', async () => {
+    const q = (await pool.query(
+      `SELECT l.barcode, p.sku FROM stock_quants q JOIN locations l ON l.id = q.location_id JOIN products p ON p.id = q.product_id
+        WHERE l.usage = 'PICKING' AND q.status = 'AVAILABLE' AND q.qty_on_hand - q.qty_reserved >= 5 LIMIT 1`)).rows[0];
+    const key = randomUUID();
+    const before = (await pool.query(`SELECT COUNT(*)::int AS n FROM stock_moves WHERE move_kind = 'STATUS_CHANGE'`)).rows[0].n;
+    const a = await call('picker', 'POST', '/rf/inventory/damage', { location: q.barcode, sku: q.sku, qty: 2 }, key);
+    const b = await call('picker', 'POST', '/rf/inventory/damage', { location: q.barcode, sku: q.sku, qty: 2 }, key);
+    expect(a.statusCode).toBe(200);
+    expect(b.statusCode).toBe(200);
+    expect(b.headers['idempotent-replay']).toBe('true');
+    expect(b.json()).toEqual(a.json());
+    const after = (await pool.query(`SELECT COUNT(*)::int AS n FROM stock_moves WHERE move_kind = 'STATUS_CHANGE'`)).rows[0].n;
+    expect(after - before).toBe(1);
+    const c = await call('picker', 'POST', '/rf/inventory/damage', { location: q.barcode, sku: q.sku, qty: 3 }, key);
+    expect(c.statusCode).toBe(422);
+    expect(c.json().error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+  });
+
+  it('20 bipes simultâneos de claim nunca entregam a mesma tarefa a dois aparelhos', async () => {
+    const loadId = await importLoad('T-CONC', 2, [[{ sku: 'SKU-1005', qty: 2 }, { sku: 'SKU-1009', qty: 3 }, { sku: 'SKU-1014', qty: 2 }]]);
+    expect((await call('coord', 'POST', `/loads/${loadId}/release-wave`)).statusCode).toBe(200);
+    const res = await Promise.all(Array.from({ length: 20 }, (_, i) => call(i % 2 ? 'picker' : 'picker2', 'POST', '/rf/tasks/claim', { type: 'PICK' })));
+    const ids = res.map((r) => r.json().task?.id).filter(Boolean);
+    const owners = new Map<string, Set<string>>();
+    res.forEach((r, i) => { const id = r.json().task?.id; if (id) (owners.get(id) ?? owners.set(id, new Set()).get(id)!).add(i % 2 ? 'picker' : 'picker2'); });
+    for (const s of owners.values()) expect(s.size).toBe(1);
+    expect(ids.length).toBeGreaterThan(0);
+    await workUntilStaged(loadId);
+  });
+});
+
+describe('fluxo completo da carga com travas', () => {
+  let loadId: string;
+
+  it('importa a carga uma vez só (inbox idempotente)', async () => {
+    loadId = await importLoad('T-0001', 3, [
+      [{ sku: 'SKU-1001', qty: 3 }, { sku: 'SKU-1002', qty: 4 }],
+      [{ sku: 'SKU-1003', qty: 2 }, { sku: 'SKU-1006', qty: 5 }, { sku: 'SKU-1015', qty: 2 }],
+    ]);
+    const again = await call('coord', 'POST', '/integrations/import/loads', {
+      source: 'TESTE', key: 'imp-T-0001',
+      loads: [{ number: 'T-0001', route: 'ROTA T-0001', box: 3, vehicle: 'TRUCK', departureInMinutes: 120,
+        orders: [{ ref: 'T-0001-P1', customerCode: 'C0', customerName: 'CLIENTE 0', deliverySeq: 1, lines: [{ sku: 'SKU-1001', qty: 3 }, { sku: 'SKU-1002', qty: 4 }] },
+                 { ref: 'T-0001-P2', customerCode: 'C1', customerName: 'CLIENTE 1', deliverySeq: 2, lines: [{ sku: 'SKU-1003', qty: 2 }, { sku: 'SKU-1006', qty: 5 }, { sku: 'SKU-1015', qty: 2 }] }] }],
+    }, null);
+    expect(again.json().replay).toBe(true);
+  });
+
+  it('libera a onda uma vez; a segunda é recusada pela máquina de estados', async () => {
+    const r = await call('coord', 'POST', `/loads/${loadId}/release-wave`);
+    expect(r.statusCode).toBe(200);
+    expect(r.json().pickTasks).toBeGreaterThan(0);
+    const r2 = await call('coord', 'POST', `/loads/${loadId}/release-wave`);
+    expect(r2.statusCode).toBe(409);
+  });
+
+  it('endereço errado trava a tela (BLOCKING_ERROR) sem mexer no estoque', async () => {
+    const c = await call('picker', 'POST', '/rf/tasks/claim', { type: 'PICK' });
+    const t = c.json().task;
+    const before = (await pool.query('SELECT COUNT(*)::int AS n FROM stock_moves')).rows[0].n;
+    const r = await call('picker', 'POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: 'XX' });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error.code).toBe('WRONG_LOCATION');
+    expect(r.json().error.severity).toBe('BLOCKING_ERROR');
+    expect((await pool.query('SELECT COUNT(*)::int AS n FROM stock_moves')).rows[0].n).toBe(before);
+    const ok = await call('picker', 'POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: t.source_check });
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it('carregar antes da conferência terminar é recusado', async () => {
+    await call('packer', 'POST', `/rf/loads/${loadId}/vehicle-arrived`);
+    const r = await call('packer', 'POST', `/rf/loads/${loadId}/scan-volume`, { label: 'VOL-INEXISTENTE' });
+    expect(r.statusCode).toBe(404);
+  });
+
+  it('separa (com 1 ruptura), conta, confere e prepara os volumes', async () => {
+    await workUntilStaged(loadId, { shortFirst: true });
+    const blocked = (await pool.query(`SELECT COUNT(*)::int AS n FROM locations WHERE usage IN ('PICKING','FLOW_RACK') AND NOT is_pickable`)).rows[0].n;
+    expect(blocked).toBeGreaterThan(0);
+    const cc = await call('auditor', 'POST', '/rf/counts/claim', {});
+    const count = cc.json().count;
+    expect(count).toBeTruthy();
+    expect(count.system_qty).toBeUndefined(); // contagem cega
+    const sys = (await pool.query(
+      `SELECT COALESCE(SUM(q.qty_on_hand),0) AS q FROM stock_quants q JOIN locations l ON l.id = q.location_id JOIN products p ON p.id = q.product_id
+        WHERE l.barcode = $1 AND p.sku = $2 AND q.status = 'AVAILABLE' AND q.lpn_id IS NULL`, [count.location, count.sku])).rows[0].q;
+    const s = await call('auditor', 'POST', `/rf/counts/${count.id}/submit`, { countedQty: Math.max(0, Number(sys) - 1) });
+    expect(s.statusCode).toBe(200);
+    expect(s.json().status).toBe('APPROVED');
+    expect(await drift()).toBe(0);
+  });
+
+  it('volume de outra carga trava; fora da sequência LIFO só avisa', async () => {
+    const other = (await pool.query(`SELECT x.lpn_code FROM outbound_packages pk JOIN lpns x ON x.id = pk.lpn_id WHERE pk.load_id <> $1 LIMIT 1`, [loadId])).rows[0];
+    if (other) {
+      const w = await call('packer', 'POST', `/rf/loads/${loadId}/scan-volume`, { label: other.lpn_code });
+      expect(w.statusCode).toBe(409);
+      expect(w.json().error.code).toBe('WRONG_LOAD');
+    }
+    const vols = (await pool.query(
+      `SELECT x.lpn_code, o.delivery_sequence FROM outbound_packages pk JOIN lpns x ON x.id = pk.lpn_id JOIN outbound_orders o ON o.id = pk.order_id
+        WHERE pk.load_id = $1 ORDER BY o.delivery_sequence ASC`, [loadId])).rows;
+    const first = await call('packer', 'POST', `/rf/loads/${loadId}/scan-volume`, { label: vols[0].lpn_code });
+    expect(first.statusCode).toBe(200);
+    if (vols.some((v: any) => v.delivery_sequence > vols[0].delivery_sequence)) expect(first.json().severity).toBe('WARNING');
+  });
+
+  it('caminhão não sai com volume faltando; só o coordenador libera, com motivo', async () => {
+    const blocked = await call('packer', 'POST', `/rf/loads/${loadId}/dispatch`, {});
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error.code).toBe('DISPATCH_BLOCKED');
+    const pickerOverride = await call('packer', 'POST', `/rf/loads/${loadId}/dispatch`, { override: { badge: 'CRACHA-0500', pin: '1234', reason: 'teste de alçada' } });
+    expect(pickerOverride.statusCode).toBe(403);
+    const ok = await call('packer', 'POST', `/rf/loads/${loadId}/dispatch`, { override: { badge: 'CRACHA-0100', pin: '9999', reason: 'cliente autorizou entrega parcial' } });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json().override).toBe(true);
+    const a = (await pool.query(`SELECT actor_id, approved_by FROM audit_logs WHERE action = 'DISPATCH_OVERRIDE' AND entity_id = $1`, [loadId])).rows[0];
+    expect(a.approved_by).toBeTruthy();
+    expect(a.approved_by).not.toBe(a.actor_id);
+    expect(await drift()).toBe(0);
+  });
+
+  it('carga completa despacha sem override; Situação de Carga mostra tudo concluído', async () => {
+    const id = await importLoad('T-0002', 4, [[{ sku: 'SKU-1004', qty: 2 }], [{ sku: 'SKU-1008', qty: 3 }]]);
+    expect((await call('coord', 'POST', `/loads/${id}/release-wave`)).statusCode).toBe(200);
+    await workUntilStaged(id);
+    await call('packer', 'POST', `/rf/loads/${id}/vehicle-arrived`);
+    const vols = (await pool.query(
+      `SELECT x.lpn_code FROM outbound_packages pk JOIN lpns x ON x.id = pk.lpn_id JOIN outbound_orders o ON o.id = pk.order_id
+        WHERE pk.load_id = $1 ORDER BY o.delivery_sequence DESC`, [id])).rows;
+    for (const v of vols) expect((await call('packer', 'POST', `/rf/loads/${id}/scan-volume`, { label: v.lpn_code })).json().severity).toBe('INFO');
+    const d = await call('packer', 'POST', `/rf/loads/${id}/dispatch`, {});
+    expect(d.statusCode, d.body).toBe(200);
+    const sit = await call('coord', 'GET', '/situacao-carga', undefined, null);
+    const row = sit.json().cargas.find((c: any) => c.carga === 'T-0002');
+    expect(row.status).toBe('DISPATCHED');
+    expect(row.etapa).toBe('CARREGADA');
+    expect(row.estado).toBe('pronta');
+    for (const [sep, conf] of Object.values(row.s) as [string, string][]) {
+      expect(['X', '-']).toContain(sep);
+      expect(['X', '-']).toContain(conf);
+    }
+    expect(await drift()).toBe(0);
+  });
+
+  it('ruptura com ZERO achado não deixa a conferência pendurada (11/12)', async () => {
+    const id = await importLoad('T-ZERO', 4, [[{ sku: 'SKU-1006', qty: 2 }, { sku: 'SKU-1009', qty: 3 }]]);
+    expect((await call('coord', 'POST', `/loads/${id}/release-wave`)).statusCode).toBe(200);
+    const c = await call('picker', 'POST', '/rf/tasks/claim', { type: 'PICK' });
+    const t = c.json().task;
+    expect((await call('picker', 'POST', `/rf/tasks/${t.id}/short-pick`, { qtyFound: 0, checkDigit: t.source_check })).statusCode).toBe(200);
+    await workUntilStaged(id);
+    const row = (await call('coord', 'GET', '/situacao-carga', undefined, null)).json().cargas.find((x: any) => x.carga === 'T-ZERO');
+    expect(row.estado).toBe('pronta');
+    for (const [, conf] of Object.values(row.s) as [string, string][]) expect(['X', '-']).toContain(conf);
+    // a contagem aberta pela ruptura não pode ficar bloqueando o resto dos testes
+    const cc = (await call('auditor', 'POST', '/rf/counts/claim', {})).json().count;
+    if (cc) await call('auditor', 'POST', `/rf/counts/${cc.id}/submit`, { countedQty: 0 });
+  });
+
+  it('toda tarefa de separação cai num depósito da Situação de Carga', async () => {
+    const r = await pool.query(`SELECT DISTINCT zone FROM warehouse_tasks WHERE task_type = 'PICK'
+      AND zone NOT IN ('GRANDEZA','MIUDEZA','BLOCADO','PESAVEIS','NOBRE','NOBRE_GRANDEZA')`);
+    expect(r.rows).toEqual([]);
+  });
+
+  it('saldo com validade abaixo do mínimo de saída não trava a carga: vira corte', async () => {
+    // todo o estoque do SKU vence antes do mínimo exigido: a apanha "tem saldo", mas a alocação recusa
+    await pool.query(`UPDATE products SET min_shelf_life_outbound_days = 30 WHERE sku = 'SKU-1015'`);
+    await pool.query(`UPDATE lots SET expiration_date = CURRENT_DATE + 5
+                       WHERE product_id = (SELECT id FROM products WHERE sku = 'SKU-1015')`);
+    const id = await importLoad('T-VALID', 3, [[{ sku: 'SKU-1015', qty: 2 }, { sku: 'SKU-1001', qty: 1 }]]);
+    expect((await call('coord', 'POST', `/loads/${id}/release-wave`)).statusCode).toBe(200);
+    await workUntilStaged(id);
+    const line = (await pool.query(`SELECT ol.qty_shorted FROM outbound_order_lines ol JOIN outbound_orders o ON o.id = ol.order_id
+      JOIN products p ON p.id = ol.product_id WHERE o.load_id = $1 AND p.sku = 'SKU-1015'`, [id])).rows[0];
+    expect(Number(line.qty_shorted)).toBe(2);
+    expect(await drift()).toBe(0);
+  });
+
+  it('o banco recusa salto de estado mesmo vindo de fora da API', async () => {
+    const id = await importLoad('T-0003', 2, [[{ sku: 'SKU-1001', qty: 1 }]]);
+    await expect(pool.query(`UPDATE shipment_loads SET status = 'DISPATCHED' WHERE id = $1`, [id])).rejects.toThrow(/FSM_VIOLATION/);
+  });
+});

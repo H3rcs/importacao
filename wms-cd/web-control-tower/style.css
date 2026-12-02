@@ -67,3 +67,22 @@ select{font:inherit;background:#0b1322;color:var(--tx);border:1px solid var(--ln
 @media(max-width:900px){.main{grid-template-columns:1fr;grid-template-rows:60% 40%}.side{border-left:0;border-top:1px solid var(--ln)}.title .sub{display:none}}
 
 .lg{background:var(--az2);color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer}
+
+/* busca, camadas e dica ao passar o mouse */
+.views select{background:#0b1322cc;color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:7px 10px;min-height:36px;font:inherit}
+.search{position:absolute;left:12px;top:56px;z-index:4;width:min(520px,calc(100% - 24px))}
+.search input{width:100%;box-sizing:border-box;background:#0b1322e6;color:var(--tx);border:1px solid var(--ln);border-radius:10px;padding:9px 12px;font:15px Barlow,sans-serif;min-height:40px}
+.search input:focus{outline:2px solid var(--am);border-color:transparent}
+.qres{margin-top:4px;background:var(--pn);border:1px solid var(--ln);border-radius:10px;max-height:60vh;overflow:auto;box-shadow:0 10px 30px #0008}
+.qres .g{font:700 13px "Barlow Condensed";color:var(--mu);padding:8px 12px 2px;text-transform:uppercase;letter-spacing:.04em}
+.qres .r{padding:7px 12px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.qres .r:hover,.qres .r.sel{background:#1c56b855}
+.qres .r small{color:var(--mu);white-space:nowrap}
+.qres .none{padding:10px 12px;color:var(--mu)}
+.lleg{position:absolute;left:12px;bottom:72px;z-index:3;background:#0b1322e6;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;max-width:min(760px,70%)}
+.lleg span{display:flex;align-items:center;gap:5px}.lleg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.tip{position:absolute;z-index:6;pointer-events:none;background:#0b1322f2;border:1px solid var(--ln);border-radius:8px;padding:5px 9px;font-size:13px;white-space:nowrap;transform:translate(14px,14px)}
+.tip b{font:700 15px "Barlow Condensed";color:var(--am)}
+.mini{background:none;border:1px solid var(--ln);color:var(--tx);border-radius:6px;padding:1px 7px;font-size:11px;margin:2px 2px 0 0;min-height:22px;cursor:pointer}
+.mini:hover{border-color:var(--am)}
+a.sku{color:var(--tx);cursor:pointer;text-decoration:underline dotted #8fb4f4}

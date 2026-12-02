@@ -80,7 +80,7 @@ step_reset() {
 
 step_api() {
   say "Subindo a API"
-  pkill -f "tsx src/server.ts" 2>/dev/null || true
+  pkill -f "src/server.ts" 2>/dev/null || true
   rm -f /tmp/wms-erp-sink.jsonl
   # setsid + stdin/stdout desligados: a API não prende o terminal nem a célula do Colab
   setsid nohup bash -c "cd '$ROOT/backend' && PORT=3000 LOG=0 exec npx tsx src/server.ts" > "$WORK/api.log" 2>&1 < /dev/null &
@@ -180,7 +180,7 @@ step_package() {
 # Torre de Controle: operadores robôs trabalhando sem parar; quem decide é você na torre (ou o sistema, no que estiver automático).
 step_torre() {
   say "Ligando a operação simulada (modo torre)"
-  pkill -f "tsx src/index.ts" 2>/dev/null || true
+  pkill -f "src/index.ts" 2>/dev/null || true
   # setsid + stdin/stdout desligados (como a API): a equipe roda solta e a célula do Colab termina
   setsid nohup bash -c "cd '$ROOT/simulator' && SIM_CONTINUOUS=1 SIM_COORD=manual SIM_QUIET=1 SIM_SPEED='${SIM_SPEED:-1}' SIM_LOADS='${SIM_LOADS:-24}' SIM_SHIFT_MIN='${SIM_SHIFT_MIN:-120}' exec npx tsx src/index.ts" \
     > "$WORK/torre_sim.log" 2>&1 < /dev/null &
@@ -188,6 +188,6 @@ step_torre() {
   sleep 8
   if pgrep -f "src/index.ts" >/dev/null; then echo "OK: equipe no chão (separadores, empilhadeiras, conferentes, carregadores e auditor)"; else tail -20 "$WORK/torre_sim.log"; exit 1; fi
 }
-step_torre_parar() { pkill -f "tsx src/index.ts" 2>/dev/null || true; echo "OK: operação simulada parada"; }
+step_torre_parar() { pkill -f "src/index.ts" 2>/dev/null || true; echo "OK: operação simulada parada"; }
 
 for s in "$@"; do "step_${s//-/_}"; done

@@ -318,6 +318,30 @@ describe('fluxo completo da carga com travas', () => {
     expect(await drift()).toBe(0);
   });
 
+  it('torre: busca, ficha do produto, camadas e ações no endereço', async () => {
+    const b = (await call('coord', 'GET', '/torre/busca?q=SKU-1001', undefined, null)).json();
+    expect(b.produtos[0].sku).toBe('SKU-1001');
+    const pid = b.produtos[0].id;
+    const ficha = (await call('coord', 'GET', `/torre/produto/${pid}`, undefined, null)).json();
+    expect(ficha.produto.sku).toBe('SKU-1001');
+    expect(ficha.faces.length).toBeGreaterThan(0);
+    const face = ficha.faces[0].barcode;
+    const end = (await call('coord', 'GET', `/torre/busca?q=${encodeURIComponent(face)}`, undefined, null)).json();
+    expect(end.enderecos.some((e: any) => e.barcode === face)).toBe(true);
+    for (const t of ['abc', 'validade', 'bloqueio', 'apanha']) expect((await call('coord', 'GET', `/torre/camada?tipo=${t}`, undefined, null)).statusCode).toBe(200);
+    // separador não pede contagem nem bloqueia endereço
+    expect((await call('picker', 'POST', `/torre/enderecos/${encodeURIComponent(face)}/contagem`, {})).statusCode).toBe(403);
+    expect((await call('coord', 'POST', `/torre/enderecos/${encodeURIComponent(face)}/contagem`, {})).statusCode).toBe(200);
+    expect((await call('coord', 'POST', `/torre/enderecos/${encodeURIComponent(face)}/contagem`, {})).statusCode).toBe(409);
+    const cam = (await call('coord', 'GET', '/torre/camada?tipo=bloqueio', undefined, null)).json();
+    expect(cam.valores.some(([bc, v]: any) => bc === face && v === 'CONT')).toBe(true);
+    expect((await call('coord', 'POST', `/torre/enderecos/${encodeURIComponent(face)}/bloqueio`, { bloquear: true })).statusCode).toBe(200);
+    expect((await pool.query('SELECT is_pickable, is_putaway_allowed FROM locations WHERE barcode = $1', [face])).rows[0]).toEqual({ is_pickable: false, is_putaway_allowed: false });
+    expect((await call('coord', 'POST', `/torre/enderecos/${encodeURIComponent(face)}/bloqueio`, { bloquear: false })).statusCode).toBe(200);
+    expect((await pool.query('SELECT is_pickable FROM locations WHERE barcode = $1', [face])).rows[0].is_pickable).toBe(true);
+    await pool.query(`UPDATE cycle_count_tasks SET status = 'REJECTED' WHERE trigger_source = 'AD_HOC'`);
+  });
+
   it('o banco recusa salto de estado mesmo vindo de fora da API', async () => {
     const id = await importLoad('T-0003', 2, [[{ sku: 'SKU-1001', qty: 1 }]]);
     await expect(pool.query(`UPDATE shipment_loads SET status = 'DISPATCHED' WHERE id = $1`, [id])).rejects.toThrow(/FSM_VIOLATION/);

@@ -141,7 +141,7 @@ function buildGeo(L, locais) {
 let G, scene, camera, renderer, controls, raycaster, pallets, palletBase, bayPick, boxMarks = {}, trucks = {}, selBox;
 let depColors = true;
 const byBarcode = new Map();   // barcode -> { i (instância do palete), loc, geo }
-const pickInfo = [];           // índice da coluna clicável -> { rua, predio, titulo }
+const pickInfo = [], byIdx = [];           // índice da coluna clicável -> { rua, predio, titulo }
 const stage = $('stage');
 const V = (x, y, z = 0) => new THREE.Vector3(x, z, -y);   // plano (x, y) + altura z  ->  three (x, altura, -y)
 
@@ -270,7 +270,8 @@ function buildScene(mapa) {
       const t = textSprite(b.label, { size: 1.6, color: '#0e3d8c', bg: '#ffffffd0' }); t.position.copy(V(b.x + b.w / 2, b.y - 1.5, 1.2)); labelScene.add(t);
     }
     if (b.kind === 'rack' || b.kind === 'blocado' || b.kind === 'flowrack') {
-      const t = textSprite(b.label, { size: 2.6, color: '#ffffff', bg: '#0e3d8cd0' }); t.position.copy(V(b.x + b.w / 2, b.y + b.d + 3, 9)); labelScene.add(t);
+      if (!b.label) continue;
+      const t = textSprite(b.label, { size: 2.6, color: '#ffffff', bg: '#0e3d8cd0' }); t.position.copy(V(b.x + b.w / 2 + (b.label_x_offset ?? 0), b.y + b.d + 3, 9)); labelScene.add(t);
     }
   }
 
@@ -321,7 +322,7 @@ function buildScene(mapa) {
     const g = G.where(l);
     if (!g) { pallets.userData.base.push(null); return; }
     pallets.userData.base.push(g);
-    byBarcode.set(l[0], { i, loc: l, g, zone: l[1] });
+    byBarcode.set(l[0], { i, loc: l, g, zone: l[1] }); byIdx[i] = byBarcode.get(l[0]);
   });
   paintPallets();
   pallets.castShadow = palletBase.castShadow = true; pallets.receiveShadow = palletBase.receiveShadow = true;
@@ -377,6 +378,8 @@ function buildScene(mapa) {
   setCam('geral', true);
   renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', onClick);
+  renderer.domElement.addEventListener('pointermove', onHover);
+  renderer.domElement.addEventListener('pointerleave', () => { $('tip').hidden = true; });
   raycaster = new THREE.Raycaster();
   animate();
 }
@@ -601,11 +604,12 @@ function animate() {
     if (f >= 1) camAnim = null;
   }
   stepOps(now);
+  if (marks) placeMarks(now - markT0);
   controls.update();
   if (quality === 'alta' && composer) composer.render(); else renderer.render(scene, camera);
   for (const l of labelScene.children) {
     const d = l.position.distanceTo(camera.position);
-    const k = Math.max(0, Math.min(1, (d - 22) / 18));
+    const k = Math.max(0, Math.min(1, (d - 34) / 22));
     l.material.opacity = k; l.visible = k > 0.02;
   }
   renderer.autoClear = false; renderer.render(labelScene, camera); renderer.autoClear = true;
@@ -633,7 +637,7 @@ function onClick(e) {
     if (h.object.userData.opId) { openOp(h.object.userData.opId); return; }
     if (h.object.userData.box) { const c = (state?.cargas ?? []).find((x) => boxKey(x.box) === h.object.userData.box && x.status !== 'DISPATCHED'); if (c) openLoad(c.id); else showCard(`<h2>${esc(h.object.userData.box)}</h2><p class="who">Box livre agora.</p>`); return; }
     if (h.object === pallets) {
-      const ent = [...byBarcode.values()].find((v) => v.i === h.instanceId);
+      const ent = byIdx[h.instanceId];
       if (ent) { const [, , usage, aisle, bay] = ent.loc; openBay({ rua: aisle, predio: usage === 'FLOW_RACK' || ent.loc[0].startsWith('B-') ? null : bay, titulo: tituloLoc(ent.loc) }, ent.g); return; }
     }
     if (h.object === bayPick) { const c = pickInfo[h.instanceId]; openBay(c.info, c); return; }
@@ -659,9 +663,11 @@ function tituloLoc(l) {
 
 // ======================= cartões =======================
 function showCard(html) { $('cardBody').innerHTML = html; $('card').hidden = false; }
-$('cardClose').addEventListener('click', () => { $('card').hidden = true; selBox.visible = false; });
+$('cardClose').addEventListener('click', () => { $('card').hidden = true; selBox.visible = false; clearMarks(); });
 
+let lastBay = null;
 async function openBay(info, g) {
+  lastBay = [info, g];
   if (g) {
     selBox.visible = true;
     const h = g.h && g.kind ? (g.kind === 'rack' ? G.NL * G.LH : g.h) : g.h ?? 4;
@@ -677,11 +683,13 @@ async function openBay(info, g) {
     h += '<table><tr><th>Posição</th><th>Produto</th><th class="n">Saldo</th><th class="n">Reserv.</th><th>Palete / validade</th></tr>';
     const sorted = [...pos].sort((a, b) => Number(b.level) - Number(a.level) || String(a.position).localeCompare(String(b.position)) || a.barcode.localeCompare(b.barcode));
     for (const p of sorted.slice(0, 160)) {
-      const tags = `${p.usage === 'PICKING' || p.usage === 'FLOW_RACK' ? '<span class="tag y">apanha</span> ' : ''}${p.bloqueado ? '<span class="tag b">bloqueado</span>' : ''}`;
+      const travado = !p.armazena;
+      const tags = `${p.is_pickable ? '<span class="tag y">apanha</span> ' : ''}${p.bloqueado ? '<span class="tag b">em contagem</span> ' : ''}${travado ? '<span class="tag b">bloqueado</span>' : ''}`
+        + `<br><button class="mini" data-act="contar" data-id="${esc(p.barcode)}">Contar</button><button class="mini" data-act="${travado ? 'desbloq' : 'bloq'}" data-id="${esc(p.barcode)}">${travado ? 'Liberar' : 'Bloquear'}</button>`;
       if (!p.itens.length) { h += `<tr><td><span class="lv">${esc(p.barcode)}</span><br>${tags}</td><td colspan="4" class="who">vazio</td></tr>`; continue; }
       p.itens.forEach((it, k) => {
         h += `<tr>${k === 0 ? `<td rowspan="${p.itens.length}"><span class="lv">${esc(p.barcode)}</span><br>${tags}</td>` : ''}
-          <td><b>${esc(it.sku)}</b><br><span class="who">${esc(it.produto)}</span>${it.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(it.status)}</span>` : ''}</td>
+          <td><a class="sku" data-focus="produto" data-v="${esc(it.produto_id)}"><b>${esc(it.sku)}</b></a><br><span class="who">${esc(it.produto)}</span>${it.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(it.status)}</span>` : ''}</td>
           <td class="n">${num(it.saldo)}</td><td class="n">${num(it.reservado)}</td>
           <td>${esc(it.palete ?? 'solto')}${it.validade ? `<br><span class="who">val. ${new Date(it.validade).toLocaleDateString('pt-BR')}</span>` : ''}</td></tr>`;
       });
@@ -749,6 +757,9 @@ async function act(kind, id, el) {
     else if (kind === 'prio1' || kind === 'prio0') r = await api('POST', `/torre/cargas/${id}/prioridade`, { prioridade: kind === 'prio1' ? 1 : 0 });
     else if (kind === 'passar') r = await api('POST', `/torre/tarefas/${id}/atribuir`, { operadorId: $('opPara').value });
     else if (kind === 'devolver') r = await api('POST', `/torre/tarefas/${id}/atribuir`, { operadorId: null });
+    else if (kind === 'contar') r = await api('POST', `/torre/enderecos/${encodeURIComponent(id)}/contagem`);
+    else if (kind === 'bloq' || kind === 'desbloq') r = await api('POST', `/torre/enderecos/${encodeURIComponent(id)}/bloqueio`, { bloquear: kind === 'bloq' });
+    else if (kind === 'ressuprir') r = await api('POST', `/torre/produto/${id}/ressuprir`);
     else if (kind === 'modoA' || kind === 'modoP') r = await api('POST', `/torre/autonomia/${id}`, { modo: kind === 'modoA' ? 'AUTO' : 'APPROVAL' });
     else if (kind === 'aprovarTodas') {
       const ps = (state?.decisoes?.pendentes ?? []).filter((d) => d.acao === id);
@@ -758,6 +769,9 @@ async function act(kind, id, el) {
     toast(r?.message ?? 'Feito');
     await poll();
     if (['liberar', 'prio1', 'prio0'].includes(kind)) openLoad(id);
+    if (['contar', 'bloq', 'desbloq'].includes(kind) && lastBay) openBay(...lastBay);
+    if (kind === 'ressuprir') openProduct(id, false);
+    if (camada !== 'deposito') applyLayer(camada);
   } catch (err) { toast(err.message, true); } finally { el && (el.disabled = false); }
 }
 document.addEventListener('click', (e) => {
@@ -766,6 +780,7 @@ document.addEventListener('click', (e) => {
   if (f) {
     const k = f.dataset.focus, v = f.dataset.v;
     if (k === 'carga') openLoad(v);
+    else if (k === 'produto') openProduct(v);
     else if (k === 'op') openOp(v);
     else if (k === 'box') { const bx = boxNum(v); if (G.boxX[bx] != null) focusPlan(G.boxX[bx], 8, 0, 34); }
     else if (k === 'local') { const r = byBarcode.get(v); if (r) { focusPlan(r.g.x, r.g.y, r.g.z, 18); openBay({ rua: r.loc[3], predio: r.loc[2] === 'FLOW_RACK' || v.startsWith('B-') ? null : r.loc[4], titulo: tituloLoc(r.loc) }, r.g); } }
@@ -895,3 +910,186 @@ async function start() {
   } catch (err) { started = false; $('loading').textContent = `Não consegui carregar o CD: ${err.message}`; }
 }
 if (TOKEN) { $('login').hidden = true; start(); }
+
+
+// ======================= interação com o mapa =======================
+// Busca única, ficha do produto com pinos no mapa, camadas de cor e dica ao passar o mouse.
+
+/** Pinos verticais que marcam onde um produto está (ou o resultado de uma busca). */
+let marks = null, markT0 = 0;
+function clearMarks() { if (marks) { scene.remove(marks); marks.geometry.dispose(); marks.material.dispose(); marks = null; } }
+function showMarks(list) {           // list: [{g, color}]
+  clearMarks(); if (!list.length) return;
+  const geo = new THREE.CylinderGeometry(0.22, 0.22, 1, 10); geo.translate(0, 0.5, 0);
+  marks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthTest: false, toneMapped: false }), list.length);
+  marks.renderOrder = 10; marks.userData.list = list;
+  list.forEach((m, i) => marks.setColorAt(i, new THREE.Color(m.color)));
+  markT0 = performance.now(); placeMarks(0); scene.add(marks);
+}
+function placeMarks(t) {
+  if (!marks) return;
+  const k = 1 + 0.25 * Math.sin(t / 220);
+  marks.userData.list.forEach(({ g }, i) => {
+    const top = Math.max(g.z + (g.h ?? 1.5), (G.NL ?? 6) * (G.LH ?? 1.8)) + 3;
+    _m.compose(V(g.x, g.bayY ?? g.y, g.z ?? 0), _q, _s.set(k, top - (g.z ?? 0), k)); marks.setMatrixAt(i, _m);
+  });
+  marks.instanceMatrix.needsUpdate = true;
+}
+/** Enquadra a câmera num conjunto de pontos do mapa. */
+function fitTo(gs) {
+  if (!gs.length) return;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const g of gs) { x0 = Math.min(x0, g.x); x1 = Math.max(x1, g.x); y0 = Math.min(y0, g.y); y1 = Math.max(y1, g.y); }
+  const span = Math.max(x1 - x0, y1 - y0), dist = Math.max(42, span * 1.15);
+  // o cartão ocupa a direita da tela: mira um pouco à direita para os pinos ficarem à vista
+  focusPlan((x0 + x1) / 2 + dist * 0.28, (y0 + y1) / 2, 0, dist);
+}
+
+// ---------------- ficha do produto ----------------
+async function openProduct(id, voar = true) {
+  showCard('<h2>Produto</h2><p class="who">Carregando...</p>');
+  try {
+    const d = await api('GET', `/torre/produto/${id}`), p = d.produto;
+    const pts = [];
+    const add = (bc, color) => { const r = byBarcode.get(bc); if (r) pts.push({ g: r.g, color }); };
+    d.faces.forEach((f) => add(f.barcode, '#fac800'));
+    d.locais.forEach((l) => { if (!d.faces.some((f) => f.barcode === l.barcode)) add(l.barcode, l.usage === 'FLOW_RACK' || l.usage === 'PICKING' ? '#fac800' : '#3ea0ff'); });
+    showMarks(pts); if (voar) fitTo(pts.map((x) => x.g));
+    const livre = d.total.saldo - d.total.reservado;
+    let h = `<h2>${esc(p.sku)}</h2><p><b>${esc(p.descricao)}</b></p>
+      <p class="who">${esc(DEP_NOME[p.deposito] ?? p.deposito ?? 'sem depósito')} · curva ${esc(p.abc ?? '-')}${p.un_caixa ? ` · ${num(p.un_caixa)} un./caixa` : ''}${p.validade_dias ? ` · validade ${num(p.validade_dias)} dias` : ''}</p>
+      <p>Saldo <b>${num(d.total.saldo)}</b> · reservado ${num(d.total.reservado)} · livre <b>${num(livre)}</b></p>
+      <p class="who"><span class="tag y">amarelo</span> apanha · <span class="tag bl">azul</span> pulmão (pinos no mapa)</p>
+      <div class="row"><button class="b3" data-act="ressuprir" data-id="${esc(p.id)}">Ressuprir agora</button>${d.faces[0] ? `<button class="b2" data-act="contar" data-id="${esc(d.faces[0].barcode)}">Contar a apanha</button>` : ''}</div>`;
+    if (d.faces.length) {
+      h += '<div class="sec">Apanha</div><table><tr><th>Endereço</th><th class="n">Livre</th><th class="n">Mín.</th><th class="n">Máx.</th></tr>';
+      for (const f of d.faces) {
+        const pct = Number(f.maximo) ? Math.round(100 * Number(f.livre) / Number(f.maximo)) : 0;
+        h += `<tr><td><a class="sku" data-focus="local" data-v="${esc(f.barcode)}"><span class="lv">${esc(f.barcode)}</span></a>${f.apanha_ativa ? '' : ' <span class="tag b">bloqueado</span>'}
+          <div class="bar"><i class="${Number(f.livre) <= Number(f.minimo) ? 'late' : ''}" style="width:${Math.min(100, pct)}%"></i></div></td>
+          <td class="n">${num(f.livre)}</td><td class="n">${num(f.minimo)}</td><td class="n">${num(f.maximo)}</td></tr>`;
+      }
+      h += '</table>';
+    }
+    const pul = d.locais.filter((l) => !d.faces.some((f) => f.barcode === l.barcode));
+    if (pul.length) {
+      h += `<div class="sec">Pulmão e outros endereços (${pul.length})</div><table><tr><th>Endereço</th><th class="n">Saldo</th><th>Palete</th><th>Validade</th></tr>`;
+      for (const l of pul.slice(0, 60)) h += `<tr><td><a class="sku" data-focus="local" data-v="${esc(l.barcode)}"><span class="lv">${esc(l.barcode)}</span></a>${l.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(l.status)}</span>` : ''}</td>
+        <td class="n">${num(l.saldo)}</td><td>${esc(l.palete ?? 'solto')}</td><td>${l.validade ? new Date(l.validade).toLocaleDateString('pt-BR') : '-'}</td></tr>`;
+      h += '</table>';
+    }
+    if (d.demanda.length) {
+      h += '<div class="sec">Pedido nas cargas abertas</div><table><tr><th>Carga</th><th class="n">Pedido</th><th class="n">Separado</th><th class="n">Cortado</th></tr>';
+      for (const c of d.demanda) h += `<tr><td><a class="sku" data-focus="carga" data-v="${esc(c.id)}">${esc(c.carga)}</a> <span class="who">${esc(c.status)}</span></td><td class="n">${num(c.pedido)}</td><td class="n">${num(c.separado)}</td><td class="n">${num(c.cortado)}</td></tr>`;
+      h += '</table>';
+    }
+    if (d.tarefas.length) h += '<div class="sec">Tarefas abertas</div>' + d.tarefas.map((t) => `<div class="who">${esc(t.tipo)} · ${esc(t.origem)} → ${esc(t.destino)} · ${num(t.qtd)} un. · ${esc(t.operador ?? 'na fila')}</div>`).join('');
+    showCard(h);
+  } catch (err) { showCard(`<h2>Produto</h2><p class="err">${esc(err.message)}</p>`); }
+}
+
+// ---------------- busca única ----------------
+let qT = 0, qSel = -1, qItems = [];
+const qInput = $('q'), qBox = $('qres');
+function goLocal(bc) {
+  const r = byBarcode.get(bc);
+  if (!r) { toast(`Endereço ${bc} não está no mapa.`, true); return; }
+  showMarks([{ g: r.g, color: '#fac800' }]);
+  focusPlan(r.g.x + 7, r.g.y, r.g.z, 26);
+  openBay({ rua: r.loc[3], predio: r.loc[2] === 'FLOW_RACK' || bc.startsWith('B-') ? null : r.loc[4], titulo: tituloLoc(r.loc) }, r.g);
+}
+function runItem(it) {
+  qBox.hidden = true; qInput.blur();
+  if (it.t === 'produto') openProduct(it.id);
+  else if (it.t === 'local') goLocal(it.id);
+  else if (it.t === 'carga') { clearMarks(); openLoad(it.id); }
+  else if (it.t === 'op') { clearMarks(); openOp(it.id); }
+}
+async function search() {
+  const q = qInput.value.trim();
+  if (q.length < 2) { qBox.hidden = true; return; }
+  try {
+    const d = await api('GET', `/torre/busca?q=${encodeURIComponent(q)}`);
+    if (qInput.value.trim() !== q) return;
+    qItems = []; let h = '';
+    const grp = (titulo, arr, f) => { if (!arr.length) return; h += `<div class="g">${titulo}</div>`; for (const x of arr) { const it = f(x); h += `<div class="r" data-i="${qItems.length}">${it.html}</div>`; qItems.push(it); } };
+    grp('Produtos', d.produtos, (p) => ({ t: 'produto', id: p.id, html: `<span><b>${esc(p.sku)}</b> ${esc(p.descricao)}</span><small>${esc(DEP_NOME[p.deposito] ?? '')} · saldo ${num(p.saldo)}</small>` }));
+    grp('Endereços', d.enderecos, (l) => ({ t: 'local', id: l.barcode, html: `<span class="lv">${esc(l.barcode)}</span><small>${esc(DEP_NOME[l.zone] ?? l.zone)} · ${l.usage === 'PICKING' || l.usage === 'FLOW_RACK' ? 'apanha' : 'pulmão'}</small>` }));
+    grp('Cargas', d.cargas, (c) => ({ t: 'carga', id: c.id, html: `<span><b>${esc(c.carga)}</b> ${esc(c.rota ?? '')}</span><small>${esc(c.status)}</small>` }));
+    grp('Equipe', d.operadores, (o) => ({ t: 'op', id: o.id, html: `<span>${esc(o.nome)}</span><small>${esc(o.cracha)}</small>` }));
+    qBox.innerHTML = h || '<div class="none">Nada encontrado.</div>';
+    qSel = qItems.length ? 0 : -1; markSel(); qBox.hidden = false;
+  } catch (err) { qBox.innerHTML = `<div class="none">${esc(err.message)}</div>`; qBox.hidden = false; }
+}
+function markSel() { qBox.querySelectorAll('.r').forEach((r) => r.classList.toggle('sel', Number(r.dataset.i) === qSel)); }
+qInput.addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(search, 220); });
+qInput.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (qItems.length) { qSel = (qSel + (e.key === 'ArrowDown' ? 1 : -1) + qItems.length) % qItems.length; markSel(); } }
+  else if (e.key === 'Enter') {
+    e.preventDefault();
+    const v = qInput.value.trim();
+    if (byBarcode.has(v)) { goLocal(v); qBox.hidden = true; return; }   // bipou/digitou o endereço exato
+    if (qSel >= 0 && qItems[qSel]) runItem(qItems[qSel]); else search();
+  } else if (e.key === 'Escape') { qBox.hidden = true; qInput.blur(); }
+});
+qBox.addEventListener('click', (e) => { const r = e.target.closest('.r'); if (r) runItem(qItems[Number(r.dataset.i)]); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && document.activeElement !== qInput && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); qInput.focus(); qInput.select(); }
+  if (e.key === 'Escape' && document.activeElement !== qInput) { $('card').hidden = true; selBox && (selBox.visible = false); clearMarks(); }
+});
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.search')) qBox.hidden = true; });
+
+// ---------------- camadas de cor ----------------
+let camada = 'deposito', layerVals = null;
+const LAYERS = {
+  abc: { cor: (v) => ({ A: '#d8432f', B: '#fac800', C: '#3ea0ff' }[v] ?? null), leg: [['#d8432f', 'Curva A (mais saída)'], ['#fac800', 'Curva B'], ['#3ea0ff', 'Curva C'], ['#5d6675', 'sem produto com curva']] },
+  validade: { cor: (v) => (v == null ? null : v < 0 ? '#7a1020' : v <= 30 ? '#d8432f' : v <= 90 ? '#fac800' : '#00964a'), leg: [['#7a1020', 'vencido'], ['#d8432f', 'vence em até 30 dias'], ['#fac800', '31 a 90 dias'], ['#00964a', 'mais de 90 dias'], ['#5d6675', 'sem validade']] },
+  bloqueio: { cor: (v) => (v === 'CONT' ? '#fac800' : v === 'BLOQ' ? '#d8432f' : null), leg: [['#d8432f', 'bloqueado / inativo (planilha ou torre)'], ['#fac800', 'contagem aberta'], ['#5d6675', 'liberado']], placas: true },
+  apanha: { cor: (v) => (v == null ? null : v <= 0 ? '#d8432f' : v < 30 ? '#ff8a3d' : v < 70 ? '#fac800' : '#00964a'), leg: [['#d8432f', 'apanha vazia'], ['#ff8a3d', 'abaixo de 30%'], ['#fac800', '30 a 70%'], ['#00964a', 'acima de 70%'], ['#5d6675', 'não é apanha']], placas: true },
+};
+let plates = null;
+function clearPlates() { if (plates) { scene.remove(plates); plates.material.dispose(); plates = null; } }
+async function applyLayer(kind) {
+  camada = kind; clearPlates();
+  const L = LAYERS[kind];
+  if (!L) { layerVals = null; $('lleg').hidden = true; paintPallets(); return; }
+  try {
+    const d = await api('GET', `/torre/camada?tipo=${kind}`);
+    if (camada !== kind) return;
+    layerVals = new Map(d.valores);
+    const c = new THREE.Color(), grey = new THREE.Color('#5d6675');
+    for (const [bc, r] of byBarcode) { const col = L.cor(layerVals.get(bc)); pallets.setColorAt(r.i, col ? c.set(col) : grey); }
+    pallets.instanceColor.needsUpdate = true;
+    if (L.placas) {      // placa colorida no endereço, para enxergar também os endereços vazios
+      const list = [...layerVals].map(([bc, v]) => [byBarcode.get(bc), L.cor(v)]).filter(([r, col]) => r && col);
+      plates = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, toneMapped: false }), Math.max(1, list.length));
+      list.forEach(([r, col], i) => { const g = r.g; _m.compose(V(g.x, g.y, g.z + 0.09), _q, _s.set(Math.max(0.4, g.w), 0.14, Math.max(0.4, g.d))); plates.setMatrixAt(i, _m); plates.setColorAt(i, c.set(col)); });
+      plates.count = list.length; scene.add(plates);
+    }
+    $('lleg').innerHTML = L.leg.map(([col, t]) => `<span><i style="background:${col}"></i>${t}</span>`).join('') + `<span class="who">· ${layerVals.size} endereços</span>`;
+    $('lleg').hidden = false;
+  } catch (err) { toast(err.message, true); }
+}
+$('camada').addEventListener('change', (e) => applyLayer(e.target.value));
+
+// ---------------- dica ao passar o mouse ----------------
+let tipT = 0;
+function onHover(e) {
+  const now = performance.now(); if (now - tipT < 90 || !raycaster) return; tipT = now;
+  const tip = $('tip'), r = renderer.domElement.getBoundingClientRect();
+  if (e.buttons) { tip.hidden = true; return; }
+  const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(m, camera);
+  const hit = raycaster.intersectObjects([pallets, bayPick], false)[0];
+  let html = null;
+  if (hit?.object === pallets) {
+    const ent = byIdx[hit.instanceId];
+    if (ent) {
+      const v = layerVals?.get(ent.loc[0]);
+      html = `<b>${esc(ent.loc[0])}</b> · ${esc(DEP_NOME[ent.zone] ?? ent.zone)} · ${ent.loc[2] === 'PICKING' || ent.loc[2] === 'FLOW_RACK' ? 'apanha' : 'pulmão'}${v != null ? ` · ${esc(camada === 'validade' ? `${v} dias` : camada === 'apanha' ? `${v}%` : v)}` : ''}`;
+    }
+  } else if (hit?.object === bayPick) html = `<b>${esc(pickInfo[hit.instanceId].info.titulo)}</b> · clique para abrir`;
+  if (!html) { tip.hidden = true; renderer.domElement.style.cursor = ''; return; }
+  tip.innerHTML = html; tip.style.left = `${e.clientX - r.left}px`; tip.style.top = `${e.clientY - r.top}px`; tip.hidden = false;
+  renderer.domElement.style.cursor = 'pointer';
+}

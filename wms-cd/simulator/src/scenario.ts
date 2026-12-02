@@ -50,7 +50,7 @@ export interface ScenarioOpts { seed: number; loads: number; shiftMinutes: numbe
 
 export function buildScenario(o: ScenarioOpts) {
   const r = rng(o.seed);
-  const boxes = Array.from({ length: 23 }, (_, i) => i + 4); // 4..26 (1–3 são das lojas)
+  const boxes = Array.from({ length: 35 }, (_, i) => i + 4); // 4..38 (1–3 são das lojas)
   const loads: any[] = [];
   for (let i = 0; i < o.loads; i++) {
     const store = i === 0; // uma carga de loja no box 1, como no CD

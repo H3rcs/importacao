@@ -21,7 +21,7 @@
     "bays_per_aisle": 152,
     "odd_side": "left",
     "even_side": "right",
-    "levels": 5,
+    "levels": 6,
     "positions_per_level": 1,
     "picking_levels": [
       1
@@ -57,7 +57,8 @@
         "TERCO": 0.2
       },
       "estimated": true
-    }
+    },
+    "$pulmao": "1 nível de apanha + 5 de pulmão (endereços do pulmão ainda estimados: RUA.PREDIO.N.1, N de 2 a 6)"
   },
   "rack_blocks": [
     {
@@ -155,10 +156,10 @@
     "receiving": 6,
     "receiving_prefix": "DOCA-REC",
     "receiving_estimated": true,
-    "shipping": 26,
+    "shipping": 38,
     "shipping_prefix": "BOX",
     "wall": "south",
-    "shipping_order_left_to_right": "26-1",
+    "shipping_order_left_to_right": "1-38",
     "reserved": [
       {
         "boxes": [
@@ -176,7 +177,7 @@
         "label": "Loja Vitória da Conquista"
       }
     ],
-    "$comment": "Configuração real das docas (26 boxes, 26 a 1 da esquerda para a direita; 1-2 e 3 reservados às lojas)."
+    "$comment": "Configuração real das docas: 38 boxes, do 1 (esquerda) ao 38 (direita); 1-2 e 3 reservados às lojas."
   },
   "areas": [
     {
@@ -214,7 +215,7 @@
     "blocks": [
       {
         "id": "RUA-01",
-        "label": "Rua 01 (Nobre Grandeza)",
+        "label": "",
         "x": 3,
         "y": 40,
         "w": 2.2,
@@ -226,7 +227,7 @@
       },
       {
         "id": "RUA-02",
-        "label": "Rua 02 (Nobre Grandeza)",
+        "label": "Ruas 01 e 02 (Nobre Grandeza)",
         "x": 9,
         "y": 40,
         "w": 2.2,
@@ -234,7 +235,8 @@
         "kind": "rack",
         "aisles": [
           2
-        ]
+        ],
+        "label_x_offset": -3
       },
       {
         "id": "FLOWRACK",

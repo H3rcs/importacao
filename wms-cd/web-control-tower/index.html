@@ -41,7 +41,20 @@
       <button data-cam="cima">Planta</button>
       <button data-cam="seguir" id="btnSeguir" title="A câmera acompanha o operador selecionado">Seguir</button>
       <button id="btnQual" title="Alta: sombras e oclusão de ambiente. Leve: para computador mais fraco.">Qualidade: alta</button>
+      <select id="camada" title="O que as cores do mapa mostram">
+        <option value="deposito">Cores: depósito</option>
+        <option value="abc">Cores: curva ABC</option>
+        <option value="validade">Cores: validade</option>
+        <option value="bloqueio">Cores: bloqueios e contagens</option>
+        <option value="apanha">Cores: nível da apanha</option>
+      </select>
     </div>
+    <div class="search">
+      <input id="q" type="search" placeholder="Buscar produto, endereço, carga ou operador  ( / )" autocomplete="off" spellcheck="false">
+      <div class="qres" id="qres" hidden></div>
+    </div>
+    <div class="lleg" id="lleg" hidden></div>
+    <div class="tip" id="tip" hidden></div>
     <div class="legend" id="legend"></div>
     <div class="card" id="card" hidden><button class="x" id="cardClose" aria-label="Fechar">×</button><div id="cardBody"></div></div>
     <div class="toast" id="toast" hidden></div>

@@ -129,7 +129,7 @@ export default async function torreRoutes(app: FastifyInstance) {
     const { rua, predio } = req.query as { rua?: string; predio?: string };
     if (!rua) throw bad('RUA', 'Informe a rua.');
     const locs = await all(pool,
-      `SELECT l.id, l.barcode, l.usage, l.zone, l.level, l.position, l.is_pickable, l.check_digit,
+      `SELECT l.id, l.barcode, l.usage, l.zone, l.level, l.position, l.is_pickable, l.is_putaway_allowed AS armazena, l.check_digit,
               EXISTS (SELECT 1 FROM cycle_count_tasks c WHERE c.location_id = l.id
                          AND c.status IN ('PENDING','IN_PROGRESS','PENDING_APPROVAL')) AS bloqueado
          FROM locations l
@@ -138,7 +138,7 @@ export default async function torreRoutes(app: FastifyInstance) {
     if (!locs.length) throw notFound('Endereço');
     const ids = locs.map((l) => l.id);
     const itens = await all(pool,
-      `SELECT q.location_id, p.sku, p.description AS produto, q.qty_on_hand AS saldo, q.qty_reserved AS reservado, q.status,
+      `SELECT q.location_id, p.id AS produto_id, p.sku, p.description AS produto, q.qty_on_hand AS saldo, q.qty_reserved AS reservado, q.status,
               x.lpn_code AS palete, lt.lot_number AS lote, lt.expiration_date AS validade
          FROM stock_quants q JOIN products p ON p.id = q.product_id
          LEFT JOIN lpns x ON x.id = q.lpn_id LEFT JOIN lots lt ON lt.id = q.lot_id

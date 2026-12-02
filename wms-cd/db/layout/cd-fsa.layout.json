@@ -12,12 +12,13 @@
     "estimated": true
   },
   "addressing": {
-    "pattern": "ZONA-RUA-PREDIO-NIVEL-APTO",
-    "example": "A-07-10-02-01"
+    "pattern": "RUA.PREDIO.NIVEL.APTO",
+    "example": "016.20.1.2",
+    "fonte": "relatório de endereços do ERP (apanha real); pulmão nos níveis 2 a 5 é estimado"
   },
   "rack": {
     "bay_first_number": 10,
-    "bays_per_aisle": 120,
+    "bays_per_aisle": 152,
     "odd_side": "left",
     "even_side": "right",
     "levels": 5,
@@ -62,7 +63,7 @@
     {
       "prefix": "A",
       "zone": "NOBRE_GRANDEZA",
-      "label": "Nobre Grandeza (tintas e inflamáveis)",
+      "label": "Nobre Grandeza (tintas e inflamáveis) · rua 02 divide com o Nobre",
       "aisles": [
         1,
         2
@@ -72,66 +73,45 @@
     {
       "prefix": "A",
       "zone": "MIUDEZA",
-      "label": "Miudeza",
+      "label": "Miudeza (ruas mais curtas, começam no prédio 38)",
       "aisles": {
         "from": 7,
-        "to": 11
+        "to": 10
       },
-      "bay_first_number": 30,
-      "bays_per_aisle": 100,
-      "simulated_mix": {
-        "TERCO": 0.65,
-        "MEIA": 0.25,
-        "INTEIRA": 0.1
-      },
-      "$comment": "Ruas mais curtas: começam no prédio 30 (confirmar)."
+      "bay_first_number": 38,
+      "bays_per_aisle": 124
     },
     {
       "prefix": "A",
       "zone": "MIUDEZA",
-      "label": "Miudeza",
+      "label": "Miudeza (ruas 15 a 17 dividem com a Grandeza; Pesáveis na rua 16)",
       "aisles": {
-        "from": 12,
+        "from": 11,
         "to": 17
-      },
-      "simulated_mix": {
-        "TERCO": 0.65,
-        "MEIA": 0.25,
-        "INTEIRA": 0.1
       }
     },
     {
       "prefix": "A",
       "zone": "GRANDEZA",
-      "label": "Grandeza",
+      "label": "Grandeza (Pesáveis na rua 27)",
       "aisles": {
         "from": 18,
-        "to": 31
-      },
-      "simulated_mix": {
-        "INTEIRA": 0.6,
-        "MEIA": 0.3,
-        "TERCO": 0.1
+        "to": 28
       }
     },
     {
       "prefix": "A",
       "zone": "BLOCADO",
-      "label": "Blocado (ruas com prateleira)",
+      "label": "Blocado (Pesáveis na rua 32)",
       "aisles": {
-        "from": 32,
+        "from": 29,
         "to": 35
-      },
-      "simulated_mix": {
-        "INTEIRA": 0.7,
-        "MEIA": 0.3
-      },
-      "$comment": "Rua 32: confirmar se é Grandeza ou Blocado."
+      }
     }
   ],
   "flow_rack": {
     "zone": "NOBRE",
-    "label": "Nobre (flowrack, 4 andares)",
+    "label": "Nobre (flowrack A a H, 4 andares)",
     "occupies_aisles": [
       3,
       6
@@ -145,18 +125,11 @@
       "E",
       "F",
       "G",
-      "H",
-      "I",
-      "J",
-      "K",
-      "L"
+      "H"
     ],
-    "channels_per_corridor": 60,
+    "channels_per_corridor": 105,
     "boxes_deep": 7,
-    "estimated": [
-      "corridors",
-      "channels_per_corridor"
-    ],
+    "estimated": [],
     "prefix": "F",
     "feeds": "CHECKOUT-NOBRE"
   },
@@ -290,16 +263,16 @@
         "kind": "checkout"
       },
       {
-        "id": "RUAS-07-11",
-        "label": "Ruas 07 a 11 (Miudeza)",
+        "id": "RUAS-07-10",
+        "label": "Ruas 07 a 10 (Miudeza)",
         "x": 50,
-        "y": 62,
-        "w": 28,
-        "d": 66,
+        "y": 57,
+        "w": 22.4,
+        "d": 71,
         "kind": "rack",
         "aisles": {
           "from": 7,
-          "to": 11
+          "to": 10
         }
       },
       {
@@ -312,29 +285,29 @@
         "kind": "checkout"
       },
       {
-        "id": "RUAS-12-17",
-        "label": "Ruas 12 a 17 (Miudeza)",
-        "x": 82,
+        "id": "RUAS-11-17",
+        "label": "Ruas 11 a 17 (Miudeza)",
+        "x": 74,
         "y": 40,
-        "w": 34,
+        "w": 39.5,
         "d": 88,
         "kind": "rack",
         "aisles": {
-          "from": 12,
+          "from": 11,
           "to": 17
         }
       },
       {
-        "id": "RUAS-18-31",
-        "label": "Ruas 18 a 31 (Grandeza)",
-        "x": 117,
+        "id": "RUAS-18-28",
+        "label": "Ruas 18 a 28 (Grandeza)",
+        "x": 115.5,
         "y": 40,
-        "w": 78,
+        "w": 61.5,
         "d": 88,
         "kind": "rack",
         "aisles": {
           "from": 18,
-          "to": 31
+          "to": 28
         }
       },
       {
@@ -351,15 +324,15 @@
         }
       },
       {
-        "id": "RUAS-32-35",
-        "label": "Ruas 32 a 35 (Blocado)",
-        "x": 196,
+        "id": "RUAS-29-35",
+        "label": "Ruas 29 a 35 (Blocado)",
+        "x": 179,
         "y": 40,
-        "w": 23,
+        "w": 39.5,
         "d": 88,
         "kind": "rack",
         "aisles": {
-          "from": 32,
+          "from": 29,
           "to": 35
         }
       }
@@ -479,7 +452,9 @@
     "VUC",
     "LEVE"
   ],
-  "depositos_sem_local": [
-    "PESAVEIS"
+  "depositos_sem_local": [],
+  "enderecos": "cd-fsa.enderecos.json",
+  "enderecos_ignorar_ruas": [
+    37
   ]
 }

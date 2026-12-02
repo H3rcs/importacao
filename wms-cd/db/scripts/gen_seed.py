@@ -9,6 +9,7 @@ SUPPLIER -> endereço), então o Kardex e os quants nascem conciliados.
 Uso:  python3 -I db/scripts/gen_seed.py db/layout/cd-demo.layout.json > db/seed_dev.sql
 """
 import json
+from pathlib import Path
 import random
 import sys
 from datetime import date, timedelta
@@ -44,25 +45,25 @@ def loc_check_digit(barcode: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Catálogo fictício (atacado alimentar / higiene / limpeza)
+# Catálogo fictício (ferragens, materiais, EPI, elétrica e utilidades — sem marcas)
 # (sku, descrição, uom_caixa, un_por_caixa, peso_un_g, (c,l,a)_caixa_mm, lastro, camadas, abc, FEFO?, validade_dias)
 # ---------------------------------------------------------------------------
 PRODUCTS = [
-    ("SKU-1001", "ARROZ TIPO 1 5KG",              "FD", 6,  5000, (600, 400, 250), 5, 6, "A", False, None),
-    ("SKU-1002", "FEIJAO CARIOCA 1KG",            "FD", 10, 1000, (450, 300, 200), 8, 6, "A", False, None),
-    ("SKU-1003", "ACUCAR CRISTAL 1KG",            "FD", 10, 1000, (450, 300, 200), 8, 6, "A", False, None),
-    ("SKU-1004", "OLEO DE SOJA 900ML",            "CX", 20, 850,  (400, 320, 250), 8, 5, "A", True,  365),
-    ("SKU-1005", "CAFE TORRADO MOIDO 500G",       "CX", 20, 500,  (420, 280, 220), 8, 6, "A", True,  180),
-    ("SKU-1006", "MACARRAO ESPAGUETE 500G",       "FD", 20, 500,  (500, 350, 180), 6, 7, "B", True,  540),
-    ("SKU-1007", "FARINHA DE MANDIOCA 1KG",       "FD", 10, 1000, (450, 300, 200), 8, 6, "B", False, None),
-    ("SKU-1008", "LEITE EM PO INTEGRAL 400G",     "CX", 24, 400,  (380, 260, 230), 9, 6, "B", True,  365),
-    ("SKU-1009", "SARDINHA EM OLEO 125G",         "CX", 50, 125,  (330, 220, 150), 12, 8, "B", True,  720),
-    ("SKU-1010", "SABAO EM PO 1KG",               "CX", 20, 1000, (500, 330, 280), 6, 5, "B", False, None),
-    ("SKU-1011", "DETERGENTE LIQUIDO 500ML",      "CX", 24, 520,  (380, 260, 220), 9, 6, "C", False, None),
-    ("SKU-1012", "PAPEL HIGIENICO 12X30M",        "FD", 4,  1200, (600, 400, 400), 4, 4, "C", False, None),
-    ("SKU-1013", "AGUA SANITARIA 1L",             "CX", 12, 1050, (330, 250, 280), 10, 5, "C", False, None),
-    ("SKU-1014", "BISCOITO CREAM CRACKER 400G",   "CX", 20, 400,  (450, 300, 240), 8, 6, "C", True,  240),
-    ("SKU-1015", "CREME DENTAL 90G",              "CX", 72, 90,   (300, 200, 150), 12, 8, "C", True,  720),
+    ("SKU-1001", "CABO FLEXIVEL 2,5MM 100M AZUL",   "FD", 4,  2600, (500, 500, 300), 4, 5, "A", False, None),
+    ("SKU-1002", "MANGUEIRA JARDIM 1/2 30M",        "FD", 4,  2800, (600, 400, 300), 4, 5, "A", False, None),
+    ("SKU-1003", "LONA DUPLA FACE 4X4M",            "FD", 6,  1800, (500, 400, 300), 4, 6, "A", False, None),
+    ("SKU-1004", "TINTA ESMALTE 900ML BRANCA",      "CX", 6,  1100, (300, 200, 200), 12, 6, "A", True,  730),
+    ("SKU-1005", "PILHA ALCALINA AA C/2",           "CX", 48, 50,   (250, 180, 120), 14, 8, "A", True,  1460),
+    ("SKU-1006", "PARAFUSO MADEIRA 4,0X40 C/100",   "CX", 20, 300,  (300, 200, 150), 12, 8, "B", False, None),
+    ("SKU-1007", "BOTINA SEGURANCA ELASTICO 40",    "CX", 6,  900,  (500, 330, 260), 6, 6, "B", False, None),
+    ("SKU-1008", "FITA ISOLANTE 19MM 20M",          "CX", 40, 60,   (250, 180, 120), 14, 8, "B", False, None),
+    ("SKU-1009", "LAMPADA LED BULBO 9W",            "CX", 50, 45,   (330, 220, 150), 12, 8, "B", False, None),
+    ("SKU-1010", "LUVA MALHA PIGMENTADA PAR",       "CX", 60, 60,   (400, 300, 250), 8, 6, "B", False, None),
+    ("SKU-1011", "TINTA SPRAY 400ML PRETO",         "CX", 12, 300,  (330, 250, 220), 10, 6, "C", True,  1095),
+    ("SKU-1012", "ROLO DE PINTURA LA 23CM",         "CX", 12, 250,  (450, 300, 250), 8, 6, "C", False, None),
+    ("SKU-1013", "SOLVENTE THINNER 900ML",          "CX", 12, 800,  (330, 250, 280), 10, 5, "C", True,  730),
+    ("SKU-1014", "DISJUNTOR DIN 20A MONOPOLAR",     "CX", 12, 110,  (300, 200, 150), 12, 8, "C", False, None),
+    ("SKU-1015", "COLA INSTANTANEA 5G",             "CX", 48, 10,   (250, 180, 120), 14, 8, "C", True,  540),
 ]
 
 # ---------------------------------------------------------------------------
@@ -70,40 +71,45 @@ PRODUCTS = [
 # (família, variações, uom, un/caixa, peso_un_g, dims_caixa_mm, lastro, camadas, FEFO?, validade, depósito)
 # ---------------------------------------------------------------------------
 FAMILIES = [
-    ("ARROZ PARBOILIZADO", ["1KG", "5KG"], "FD", 10, 1000, (450, 300, 200), 8, 6, False, None, "GRANDEZA"),
-    ("FEIJAO PRETO", ["1KG", "2KG"], "FD", 10, 1000, (450, 300, 200), 8, 6, False, None, "GRANDEZA"),
-    ("FARINHA DE TRIGO", ["1KG", "5KG"], "FD", 10, 1000, (450, 300, 200), 8, 6, True, 180, "GRANDEZA"),
-    ("FUBA DE MILHO", ["500G", "1KG"], "FD", 20, 500, (450, 300, 200), 8, 6, True, 180, "GRANDEZA"),
-    ("LEITE UHT INTEGRAL", ["1L"], "CX", 12, 1030, (300, 230, 250), 10, 6, True, 120, "GRANDEZA"),
-    ("AMACIANTE DE ROUPAS", ["2L", "5L"], "CX", 6, 2000, (400, 300, 300), 8, 5, False, None, "GRANDEZA"),
-    ("SABAO EM BARRA", ["5X200G"], "FD", 10, 1000, (400, 300, 200), 8, 6, False, None, "GRANDEZA"),
-    ("PAPEL TOALHA", ["2 ROLOS"], "FD", 12, 300, (600, 400, 400), 4, 4, False, None, "GRANDEZA"),
-    ("FRALDA DESCARTAVEL", ["P", "M", "G", "XG"], "FD", 4, 900, (500, 400, 350), 6, 5, False, None, "GRANDEZA"),
-    ("MOLHO DE TOMATE", ["340G"], "CX", 24, 340, (330, 220, 160), 12, 7, True, 365, "MIUDEZA"),
-    ("ACHOCOLATADO EM PO", ["400G", "800G"], "CX", 24, 400, (380, 260, 230), 9, 6, True, 365, "MIUDEZA"),
-    ("TEMPERO COMPLETO", ["300G"], "CX", 24, 300, (300, 200, 180), 12, 7, True, 365, "MIUDEZA"),
-    ("SABONETE EM BARRA", ["85G"], "CX", 72, 85, (300, 200, 150), 12, 8, False, None, "MIUDEZA"),
-    ("SHAMPOO", ["350ML"], "CX", 24, 370, (330, 230, 220), 10, 6, False, None, "MIUDEZA"),
-    ("ESPONJA DUPLA FACE", ["UN"], "CX", 60, 10, (400, 300, 250), 8, 6, False, None, "MIUDEZA"),
-    ("FOSFORO", ["10 CX"], "FD", 50, 20, (300, 200, 150), 12, 8, False, None, "MIUDEZA"),
-    ("VELA BRANCA", ["8 UN"], "CX", 24, 300, (300, 200, 180), 12, 7, False, None, "MIUDEZA"),
-    ("PILHA ALCALINA", ["AA", "AAA"], "CX", 48, 50, (250, 180, 120), 14, 8, False, None, "NOBRE"),
-    ("DESODORANTE AEROSOL", ["150ML"], "CX", 24, 140, (300, 200, 180), 12, 7, False, None, "NOBRE"),
-    ("LAMINA DE BARBEAR", ["2 UN"], "CX", 48, 20, (250, 180, 120), 14, 8, False, None, "NOBRE"),
-    ("CHOCOLATE AO LEITE", ["90G"], "CX", 40, 90, (300, 200, 150), 12, 8, True, 240, "NOBRE"),
-    ("PROTETOR SOLAR", ["FPS30", "FPS50"], "CX", 12, 220, (250, 180, 150), 14, 8, True, 720, "NOBRE"),
-    ("ESCOVA DENTAL", ["MACIA", "MEDIA"], "CX", 72, 25, (300, 200, 150), 12, 8, False, None, "NOBRE"),
-    ("CAFE EM CAPSULA", ["10 UN"], "CX", 20, 60, (300, 200, 150), 12, 8, True, 365, "NOBRE"),
-    ("DESINFETANTE", ["500ML", "2L"], "CX", 12, 600, (330, 250, 280), 10, 5, False, None, "QUIMICO"),
-    ("ALCOOL 70", ["1L"], "CX", 12, 900, (330, 250, 280), 10, 5, False, None, "QUIMICO"),
-    ("TINTA LATEX BRANCA", ["3,6L", "18L"], "CX", 4, 5000, (400, 400, 300), 6, 4, False, None, "QUIMICO"),
-    ("SOLVENTE THINNER", ["900ML"], "CX", 12, 800, (330, 250, 280), 10, 5, False, None, "QUIMICO"),
-    ("INSETICIDA AEROSOL", ["300ML"], "CX", 12, 300, (330, 250, 220), 10, 6, False, None, "QUIMICO"),
-    ("AGUA MINERAL", ["500ML", "1,5L"], "FD", 12, 1000, (400, 270, 300), 8, 5, True, 365, "BLOCADO"),
-    ("REFRIGERANTE", ["2L", "350ML LATA"], "FD", 6, 2100, (450, 300, 330), 7, 5, True, 180, "BLOCADO"),
-    ("SUCO PRONTO", ["1L"], "CX", 12, 1050, (330, 250, 250), 10, 5, True, 180, "BLOCADO"),
-    ("RACAO PARA CAES", ["15KG"], "SC", 1, 15000, (700, 450, 150), 5, 8, True, 365, "BLOCADO"),
-    ("CARVAO VEGETAL", ["3KG"], "SC", 1, 3000, (500, 300, 150), 6, 8, False, None, "BLOCADO"),
+    ("CABO FLEXIVEL 100M", ["1,5MM", "2,5MM", "4MM", "6MM"], "FD", 4, 2600, (500, 500, 300), 4, 5, False, None, "GRANDEZA"),
+    ("MANGUEIRA JARDIM", ["1/2 15M", "1/2 30M", "3/4 50M"], "FD", 4, 2800, (600, 400, 300), 4, 5, False, None, "GRANDEZA"),
+    ("LONA DUPLA FACE", ["3X3M", "4X4M", "6X4M", "8X5M"], "FD", 6, 1800, (500, 400, 300), 4, 6, False, None, "GRANDEZA"),
+    ("BOMBA SUBMERSA", ["1/2CV", "3/4CV"], "CX", 1, 9000, (500, 300, 300), 6, 4, False, None, "GRANDEZA"),
+    ("GARRAFA TERMICA", ["1L", "1,8L"], "CX", 6, 900, (450, 300, 350), 6, 5, False, None, "GRANDEZA"),
+    ("PNEU MOTO", ["90/90-18", "100/80-18", "2,75-18"], "CX", 1, 4500, (650, 650, 120), 2, 8, False, None, "GRANDEZA"),
+    ("CAPACETE MOTO FECHADO", ["56", "58", "60"], "CX", 1, 1400, (400, 350, 350), 6, 4, False, None, "GRANDEZA"),
+    ("FURADEIRA IMPACTO", ["550W", "750W"], "CX", 4, 1900, (450, 350, 300), 6, 5, False, None, "GRANDEZA"),
+    ("VENTILADOR DE MESA", ["30CM", "40CM"], "CX", 1, 2800, (450, 200, 450), 6, 4, False, None, "GRANDEZA"),
+    ("PARAFUSO MADEIRA C/100", ["3,5X30", "4,0X40", "4,5X50", "5,0X60"], "CX", 20, 300, (300, 200, 150), 12, 8, False, None, "MIUDEZA"),
+    ("BOTINA SEGURANCA", ["38", "39", "40", "41", "42", "43"], "CX", 6, 900, (500, 330, 260), 6, 6, False, None, "MIUDEZA"),
+    ("ABRACADEIRA NYLON C/100", ["2,5X100", "3,6X200", "4,8X300"], "CX", 50, 60, (300, 200, 150), 12, 8, False, None, "MIUDEZA"),
+    ("TORNEIRA COZINHA", ["PAREDE", "MESA"], "CX", 12, 350, (400, 300, 200), 8, 6, False, None, "MIUDEZA"),
+    ("REGISTRO ESFERA", ["1/2", "3/4", "1"], "CX", 24, 200, (300, 200, 150), 12, 8, False, None, "MIUDEZA"),
+    ("LUVA LATEX PAR", ["P", "M", "G"], "CX", 60, 60, (400, 300, 250), 8, 6, False, None, "MIUDEZA"),
+    ("FECHADURA EXTERNA", ["CROMADA", "LATAO"], "CX", 10, 700, (450, 300, 250), 8, 6, False, None, "MIUDEZA"),
+    ("CHAVE COMBINADA", ["10MM", "13MM", "17MM", "19MM"], "CX", 10, 120, (300, 200, 150), 12, 8, False, None, "MIUDEZA"),
+    ("FACAO MATO", ["14", "16", "18"], "CX", 12, 450, (500, 250, 150), 8, 8, False, None, "MIUDEZA"),
+    ("DISJUNTOR DIN", ["10A", "16A", "20A", "32A"], "CX", 12, 110, (300, 200, 150), 12, 8, False, None, "NOBRE"),
+    ("LAMPADA LED BULBO", ["9W", "12W", "15W"], "CX", 50, 45, (330, 220, 150), 12, 8, False, None, "NOBRE"),
+    ("BROCA ACO RAPIDO", ["4MM", "6MM", "8MM", "10MM"], "CX", 10, 20, (250, 180, 120), 14, 8, False, None, "NOBRE"),
+    ("DISCO DE CORTE", ["115MM", "180MM"], "CX", 25, 80, (300, 200, 150), 12, 8, False, None, "NOBRE"),
+    ("PILHA ALCALINA C/2", ["AA", "AAA"], "CX", 48, 50, (250, 180, 120), 14, 8, True, 1460, "NOBRE"),
+    ("COLA INSTANTANEA", ["3G", "5G"], "CX", 48, 10, (250, 180, 120), 14, 8, True, 540, "NOBRE"),
+    ("OLEO MOTOR 1L", ["15W40", "20W50", "10W30"], "CX", 12, 900, (330, 250, 280), 10, 5, True, 1095, "NOBRE"),
+    ("FITA ISOLANTE", ["10M", "20M"], "CX", 40, 60, (250, 180, 120), 14, 8, False, None, "NOBRE"),
+    ("TINTA SPRAY 400ML", ["PRETO", "BRANCO", "VERMELHO", "AZUL", "ALUMINIO"], "CX", 12, 300, (330, 250, 220), 10, 6, True, 1095, "QUIMICO"),
+    ("TINTA ESMALTE 900ML", ["BRANCO", "PRETO", "CINZA"], "CX", 6, 1100, (300, 200, 200), 12, 6, True, 730, "QUIMICO"),
+    ("TINTA PISO 3,6L", ["CINZA", "VERMELHO", "AMARELO"], "CX", 4, 4500, (400, 400, 300), 6, 4, True, 730, "QUIMICO"),
+    ("COLA PVC", ["75G", "175G"], "CX", 24, 120, (300, 200, 150), 12, 8, True, 730, "QUIMICO"),
+    ("ESPUMA EXPANSIVA 500ML", ["UN"], "CX", 12, 600, (330, 250, 280), 10, 5, True, 540, "QUIMICO"),
+    ("INSETICIDA AEROSOL", ["300ML"], "CX", 12, 300, (330, 250, 220), 10, 6, True, 730, "QUIMICO"),
+    ("ESCADA ALUMINIO", ["5 DEGRAUS", "7 DEGRAUS"], "FD", 1, 6000, (1600, 500, 150), 2, 8, False, None, "BLOCADO"),
+    ("PLASTICO TERMICO", ["2M", "4M"], "FD", 1, 9000, (1000, 300, 300), 3, 4, False, None, "BLOCADO"),
+    ("CADEIRA PLASTICA", ["BRANCA", "PRETA"], "FD", 4, 2200, (550, 550, 900), 2, 2, False, None, "BLOCADO"),
+    ("TELA GALINHEIRO 50M", ["1,0M", "1,5M"], "FD", 1, 9000, (1100, 300, 300), 3, 4, False, None, "BLOCADO"),
+    ("TUBO PVC 6M", ["50MM", "100MM"], "FD", 4, 3000, (1500, 300, 300), 3, 4, False, None, "BLOCADO"),
+    ("CORDA TRANCADA (METRO)", ["6MM", "8MM", "10MM", "12MM"], "FD", 1, 9000, (500, 500, 300), 4, 4, False, None, "PESAVEIS"),
+    ("CORRENTE GALVANIZADA (METRO)", ["4MM", "6MM"], "FD", 1, 12000, (400, 400, 300), 4, 4, False, None, "PESAVEIS"),
 ]
 
 BASE_PRODUCTS = list(PRODUCTS)
@@ -116,9 +122,9 @@ def build_catalog(capacity, fill=0.85, max_total=12000):
     r = random.Random(77)
     out, depot = [], {}
     n = 2001
-    for dep in ("GRANDEZA", "MIUDEZA", "NOBRE", "QUIMICO", "BLOCADO"):
+    for dep in ("GRANDEZA", "MIUDEZA", "NOBRE", "QUIMICO", "BLOCADO", "PESAVEIS"):
         fams = [f for f in FAMILIES if f[10] == dep]
-        target = min(int(capacity.get(dep, 0) * fill), max_total // 5)
+        target = min(int(capacity.get(dep, 0) * fill), max_total // 6)
         k = 0
         while fams and k < target:
             fam, variants, uom, upc, wg, dims, ti, hi, fefo, life, _ = fams[k % len(fams)]
@@ -224,8 +230,54 @@ def picking_split(rk, aisle, bay, blk=None):
     return 1
 
 
+def build_real_locations(layout, real):
+    """Endereços reais (relatório do ERP): apanha no nível 1 exatamente como na planilha;
+    níveis de pulmão (2..N) estimados, um por prédio. Flowrack com os canais reais."""
+    rk = layout["rack"]
+    ignore = {f"{a:02d}" for a in layout.get("enderecos_ignorar_ruas", [])}
+    first_of = {}
+    for blk in layout["rack_blocks"]:
+        for a in aisle_list(blk["aisles"]):
+            first_of[f"{a:02d}"] = blk.get("bay_first_number", rk["bay_first_number"])
+    locs, seen, seq = [], set(), 0
+    ruas = [r for r in sorted(real["ruas"]) if r not in ignore and r in first_of]
+    for idx, rua in enumerate(ruas):
+        por_predio = {}
+        for bay, end, dep, uso, sit in real["ruas"][rua]["enderecos"]:
+            parts = end.split(".")
+            if bay < first_of[rua] or parts[2] != "1" or end in seen:
+                continue
+            seen.add(end)
+            por_predio.setdefault(bay, []).append((end, dep, uso))
+        bays = sorted(por_predio)
+        order = bays if idx % 2 == 0 else list(reversed(bays))
+        for b in order:
+            items = por_predio[b]
+            for k, (end, dep, uso) in enumerate(items, start=1):
+                seq += 10
+                pick = uso == "APANHA"
+                locs.append((end, "PICKING" if pick else "BULK_STORAGE", dep, rua, str(b), "01", f"{k:02d}", seq if pick else 0, pick))
+            dom = max({d for _, d, _ in items}, key=lambda d: sum(1 for _, x, _ in items if x == d))
+            for lv in range(2, rk["levels"] + 1):
+                code = f"{int(rua):03d}.{b}.{lv}.1"
+                if code in seen:
+                    continue
+                seen.add(code)
+                locs.append((code, "BULK_STORAGE", dom, rua, str(b), f"{lv:02d}", "01", 0, False))
+    fr, rf = layout["flow_rack"], real["flowrack"]
+    for floor in rf["andares"]:
+        for letter in rf["corredores"]:
+            for i, ch in enumerate(rf["canais"][letter].get(str(floor), []), start=1):
+                seq += 10
+                locs.append((f"{letter}{floor}.{ch}.0.0", "FLOW_RACK", fr["zone"], letter, str(i), f"{floor:02d}", "01", seq, True))
+    return locs
+
+
 def build_locations(layout):
     """Retorna [(barcode, usage, zone, aisle, bay, level, pos, pick_seq, pickable)]."""
+    if layout.get("enderecos"):
+        real = json.load(open(Path(layout["_path"]).parent / layout["enderecos"], encoding="utf-8"))
+        return build_real_locations(layout, real) + build_common_locations(layout)
     rk = layout["rack"]
     locs = []
     blocks = []
@@ -257,6 +309,11 @@ def build_locations(layout):
                 seq += 10
                 code = f"{fr.get('prefix', fr['zone'])}-{floor}-{letter}-{ch:03d}"
                 locs.append((code, "FLOW_RACK", fr["zone"], letter, f"{ch}", f"{floor:02d}", "01", seq, True))
+    return locs + build_common_locations(layout)
+
+
+def build_common_locations(layout):
+    locs = []
     bl = layout["blocado"]
     for r in (aisle_list(bl["aisles"]) if "aisles" in bl else range(1, bl["ruas"] + 1)):
         for d in range(1, bl["positions_per_rua"] + 1):
@@ -278,6 +335,7 @@ def build_locations(layout):
 
 def main(path):
     layout = json.load(open(path, encoding="utf-8"))
+    layout["_path"] = path
     wh = layout["warehouse"]
     out = []
     w = out.append
@@ -320,15 +378,17 @@ def main(path):
     CHEMICAL_SKUS = {"SKU-1011", "SKU-1013"} | {k for k, v in EXTRA_DEPOT.items() if v == "QUIMICO"}
     FLOWRACK_SKUS = {"SKU-1005", "SKU-1009", "SKU-1015", "SKU-1014", "SKU-1008"} | {k for k, v in EXTRA_DEPOT.items() if v == "NOBRE"}
     w(f"-- {len(locs)} endereços físicos (sequência S-Shape + dígito verificador)")
-    w("INSERT INTO locations (warehouse_id, barcode, usage, zone, aisle, bay, level, position, pick_sequence, is_pickable, check_digit) VALUES")
     rows = []
     for (code, usage, zone, a, b, lv, p, seq, pick) in locs:
         rows.append(
-            f"  ((SELECT id FROM warehouses WHERE code={q(wh['code'])}), {q(code)}, {q(usage)}, {q(zone)}, "
+            f"  ((SELECT id FROM warehouses WHERE code={q(wh['code'])} LIMIT 1), {q(code)}, {q(usage)}, {q(zone)}, "
             f"{q(a) if a else 'NULL'}, {q(b) if b else 'NULL'}, {q(lv) if lv else 'NULL'}, {q(p) if p else 'NULL'}, "
             f"{seq}, {'TRUE' if pick else 'FALSE'}, {q(loc_check_digit(code))})"
         )
-    w(",\n".join(rows) + ";")
+    # em lotes de 2.000 linhas: um INSERT gigante estoura a memória do Postgres em máquinas pequenas
+    for i in range(0, len(rows), 2000):
+        w("INSERT INTO locations (warehouse_id, barcode, usage, zone, aisle, bay, level, position, pick_sequence, is_pickable, check_digit) VALUES")
+        w(",\n".join(rows[i:i + 2000]) + ";")
     w("")
 
     w("-- Produtos + norma logística (UN e caixa/fardo com DUN-14)")
@@ -372,6 +432,10 @@ def main(path):
     # Slotting: químicos na zona Q; demais na zona A, itens A primeiro no caminho S-Shape
     chem_zone = next((b["zone"] for b in layout["rack_blocks"] if b.get("segregation")), None)
     gen_zones = [b["zone"] for b in layout["rack_blocks"] if not b.get("segregation")]
+    for l in locs:
+        if l[1] == "PICKING" and l[2] not in gen_zones and l[2] not in (chem_zone, layout["flow_rack"]["zone"]):
+            gen_zones.append(l[2])
+    gen_zones = list(dict.fromkeys(gen_zones))
     small_zone = "MIUDEZA" if "MIUDEZA" in gen_zones else gen_zones[0]
     big_zone = "GRANDEZA" if "GRANDEZA" in gen_zones else gen_zones[-1]
     # Os depósitos têm de ser os da Situação de Carga (o relatório não enxerga outros nomes)
@@ -442,6 +506,8 @@ def main(path):
         z = zone_of(p)
         if z == flow_zone:
             z = small_zone
+        if z == "PESAVEIS":
+            z = big_zone
         zone_pools.setdefault(z, []).extend([p] * weights[p[8]])
     plt = 0
 
@@ -455,7 +521,7 @@ def main(path):
         for code in codes[: int(len(codes) * occ)]:
             p = RNG.choice(pool)
             sku, upc, ti, hi = p[0], p[3], p[6], p[7]
-            cases = ti * hi - RNG.choice([0, 0, 0, ti, ti * 2])
+            cases = max(ti, ti * hi - RNG.choice([0, 0, 0, ti, ti * 2]))
             lot = RNG.choice(lots[sku]) if sku in lots else None
             plt += 1
             w(f"  INSERT INTO lpns (warehouse_id, lpn_code, current_location_id, lpn_type, status) VALUES "

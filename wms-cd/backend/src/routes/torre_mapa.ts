@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { pool, one, all } from '../lib/db.js';
 import { bad, conflict, notFound } from '../lib/errors.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { requireRole, RBAC } from '../lib/auth.js';
 import { idempotent } from '../lib/idem.js';
 import { audit } from '../lib/ops.js';
@@ -48,6 +50,7 @@ export default async function torreMapaRoutes(app: FastifyInstance) {
   /** Ficha do produto: onde está (apanha e pulmão), saldos, validade, demanda das cargas abertas e tarefas. */
   app.get('/torre/produto/:id', view, async (req) => {
     const { id } = req.params as { id: string };
+    if (!UUID.test(id)) throw notFound('Produto');
     const p = await one(pool,
       `SELECT p.id, p.sku, p.description AS descricao, p.abc_class AS abc, p.tracking, p.shelf_life_days AS validade_dias,
               (SELECT k.base_qty FROM product_packaging k WHERE k.product_id = p.id AND k.uom_code IN ('CX','FD') ORDER BY k.base_qty DESC LIMIT 1) AS un_caixa
@@ -147,6 +150,7 @@ export default async function torreMapaRoutes(app: FastifyInstance) {
   app.post('/torre/produto/:id/ressuprir', coord, async (req, reply) =>
     idempotent(req, reply, 'POST /torre/produto/:id/ressuprir', async (db) => {
       const { id } = req.params as { id: string };
+      if (!UUID.test(id)) throw notFound('Produto');
       const r = await one(db, 'SELECT max_qty FROM sku_location_rules WHERE product_id = $1 LIMIT 1', [id]);
       if (!r) throw bad('SEM_FACE', 'Este produto não tem endereço de apanha.');
       const res = await createReplenishments(id, Number(r.max_qty), 1, 1);

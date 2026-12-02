@@ -765,7 +765,8 @@ async function openBay(info, g) {
     const sorted = [...pos].sort((a, b) => Number(b.level) - Number(a.level) || String(a.position).localeCompare(String(b.position)) || a.barcode.localeCompare(b.barcode));
     for (const p of sorted.slice(0, 160)) {
       const travado = !p.armazena;
-      const tags = `${p.is_pickable ? '<span class="tag y">apanha</span> ' : ''}${p.bloqueado ? '<span class="tag b">em contagem</span> ' : ''}${travado ? '<span class="tag b">bloqueado</span>' : ''}`
+      const TIPO_ARM = { INFLAMAVEL_IIIB: 'inflamável III-B', INFLAMAVEL_I_II_IIIA: 'inflamável I/II/III-A', FORRO: 'forro', MANUTENCAO: 'em manutenção' };
+      const tags = `${p.is_pickable ? '<span class="tag y">apanha</span> ' : ''}${p.bloqueado ? '<span class="tag b">em contagem</span> ' : ''}${travado ? '<span class="tag b">bloqueado</span>' : ''}${TIPO_ARM[p.tipo] ? ` <span class="tag y">${TIPO_ARM[p.tipo]}</span>` : ''}`
         + `<br><button class="mini" data-act="contar" data-id="${esc(p.barcode)}">Contar</button><button class="mini" data-act="${travado ? 'desbloq' : 'bloq'}" data-id="${esc(p.barcode)}">${travado ? 'Liberar' : 'Bloquear'}</button>`;
       if (!p.itens.length) { h += `<tr><td><span class="lv">${esc(p.barcode)}</span><br>${tags}</td><td colspan="4" class="who">vazio</td></tr>`; continue; }
       p.itens.forEach((it, k) => {
@@ -1142,6 +1143,8 @@ const LAYERS = {
   abc: { cor: (v) => ({ A: '#d8432f', B: '#fac800', C: '#3ea0ff' }[v] ?? null), leg: [['#d8432f', 'Curva A (mais saída)'], ['#fac800', 'Curva B'], ['#3ea0ff', 'Curva C'], ['#5d6675', 'sem produto com curva']] },
   validade: { cor: (v) => (v == null ? null : v < 0 ? '#7a1020' : v <= 30 ? '#d8432f' : v <= 90 ? '#fac800' : '#00964a'), leg: [['#7a1020', 'vencido'], ['#d8432f', 'vence em até 30 dias'], ['#fac800', '31 a 90 dias'], ['#00964a', 'mais de 90 dias'], ['#5d6675', 'sem validade']] },
   bloqueio: { cor: (v) => (v === 'CONT' ? '#fac800' : v === 'BLOQ' ? '#d8432f' : null), leg: [['#d8432f', 'bloqueado / inativo (planilha ou torre)'], ['#fac800', 'contagem aberta'], ['#5d6675', 'liberado']], placas: true },
+  armazenagem: { cor: (v) => ({ INFLAMAVEL_IIIB: '#ff8a3d', INFLAMAVEL_I_II_IIIA: '#d8432f', FORRO: '#8f5bd6', MANUTENCAO: '#9aa3ad' }[v] ?? null),
+    leg: [['#ff8a3d', 'aerossol / inflamável classe III-B'], ['#d8432f', 'inflamável classe I, II e III-A'], ['#8f5bd6', 'depósito forro'], ['#9aa3ad', 'em manutenção (não recebe palete)'], ['#5d6675', 'normal']], placas: true },
   apanha: { cor: (v) => (v == null ? null : v <= 0 ? '#d8432f' : v < 30 ? '#ff8a3d' : v < 70 ? '#fac800' : '#00964a'), leg: [['#d8432f', 'apanha vazia'], ['#ff8a3d', 'abaixo de 30%'], ['#fac800', '30 a 70%'], ['#00964a', 'acima de 70%'], ['#5d6675', 'não é apanha']], placas: true },
 };
 let plates = null;

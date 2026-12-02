@@ -9,3 +9,4 @@ db/seed_dev.sql
 # relatórios exportados do ERP (dados da empresa) ficam fora do repositório
 *.CSV
 relatorio*.csv
+*.xlsx

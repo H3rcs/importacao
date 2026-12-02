@@ -9,6 +9,7 @@ SUPPLIER -> endereço), então o Kardex e os quants nascem conciliados.
 Uso:  python3 -I db/scripts/gen_seed.py db/layout/cd-demo.layout.json > db/seed_dev.sql
 """
 import json
+from collections import Counter
 from pathlib import Path
 import random
 import sys
@@ -242,6 +243,8 @@ def picking_split(rk, aisle, bay, blk=None):
 
 
 REAL_SIT = {}
+REAL_OCC = set()      # pulmões que a planilha diz estarem ocupados
+STORAGE = {}          # endereço -> tipo de armazenagem (inflamável, forro, manutenção)
 
 
 DEP_CODE = {"GRANDEZA": "01", "MIUDEZA": "02", "BLOCADO": "03", "PESAVEIS": "04", "NOBRE": "05", "NOBRE_GRANDEZA": "06"}
@@ -260,10 +263,40 @@ def build_real_locations(layout, real):
         for a in aisle_list(blk["aisles"]):
             first_of[f"{a:02d}"] = blk.get("bay_first_number", rk["bay_first_number"])
     locs, seen, seq = [], set(), 0
-    REAL_SIT.clear()
+    REAL_SIT.clear(); REAL_OCC.clear(); STORAGE.clear()
+    pul = real.get("pulmao", {}).get("ruas", {})
     ruas = [r for r in sorted(real["ruas"]) if r not in ignore and r in first_of]
 
+    def pulmao_real(rua, b, gap):
+        """Pulmão da planilha: os ocupados como estão; os vazios do prédio completados
+        (níveis até o máximo da rua, 2 aptos), com o depósito e o tipo do lado/prédio."""
+        pr = pul[rua]
+        occ = {(e[1], e[2]): e for e in pr["ocupados"] if e[0] == b}
+        lado = pr["deposito_lado"]["impar" if b % 2 else "par"]
+        tipos = Counter(e[4] for e in pr["ocupados"] if e[0] == b) or Counter(e[4] for e in pr["ocupados"])
+        tipo_padrao = tipos.most_common(1)[0][0] if tipos else "NORMAL"
+        if tipo_padrao == "MANUTENCAO":
+            tipo_padrao = "NORMAL"
+        lv0 = min([k[0] for k in occ] or [gap or 2]) if gap else 2
+        dep_code = {v: k for k, v in DEP_CODE.items()}
+        for lv in range(lv0, pr["nivel_max"] + 1):
+            for ap in range(1, pp + 1):
+                e = occ.get((lv, ap))
+                dcode = e[3] if e else lado
+                code = f"{dcode}.{int(rua):03d}.{b}.{lv}.{ap}"
+                if code in seen:
+                    continue
+                seen.add(code)
+                locs.append((code, "BULK_STORAGE", dep_code.get(dcode, "GRANDEZA"), rua, str(b), f"{lv:02d}", f"{ap:02d}", 0, False))
+                STORAGE[code] = e[4] if e else tipo_padrao
+                if e:
+                    REAL_OCC.add(code)
+
     def pulmao(dep, rua, b, lv0):
+        if pul:                                 # planilha de pulmões carregada: usa a real
+            if rua in pul:
+                pulmao_real(rua, b, lv0 if lv0 > 2 else None)
+            return
         for lv in range(lv0, rk["levels"] + 1):
             for ap in range(1, pp + 1):
                 code = f"{DEP_CODE[dep]}.{int(rua):03d}.{b}.{lv}.{ap}"
@@ -449,6 +482,16 @@ def main(path):
     for i in range(0, len(rows), 2000):
         w("INSERT INTO locations (warehouse_id, barcode, usage, zone, aisle, bay, level, position, pick_sequence, is_pickable, check_digit) VALUES")
         w(",\n".join(rows[i:i + 2000]) + ";")
+    # tipo de armazenagem da planilha de pulmões (endereço em manutenção não recebe palete)
+    por_tipo = {}
+    for code, t in STORAGE.items():
+        if t != "NORMAL":
+            por_tipo.setdefault(t, []).append(code)
+    for t, codes in sorted(por_tipo.items()):
+        for i in range(0, len(codes), 2000):
+            lista = ",".join(q(c) for c in codes[i:i + 2000])
+            extra = ", is_putaway_allowed = FALSE" if t == "MANUTENCAO" else ""
+            w(f"UPDATE locations SET storage_class = {q(t)}{extra} WHERE barcode IN ({lista});")
     w("")
 
     w("-- Produtos + norma logística (UN e caixa/fardo com DUN-14)")
@@ -548,8 +591,12 @@ def main(path):
     occ = layout.get("seed", {}).get("bulk_occupancy", 0.6)
     bulk_by_zone = {}
     for l in locs:
+        if REAL_OCC and l[1] == "BULK_STORAGE" and l[0] not in REAL_OCC:
+            continue                       # planilha de pulmões: só os ocupados recebem palete
         if l[1] == "BULK_STORAGE" and REAL_SIT.get(l[0]) not in ("BLOQUEADO", "INATIVO"):
             bulk_by_zone.setdefault(l[2], []).append(l[0])
+    if REAL_OCC:
+        occ = 1.0
     for v in bulk_by_zone.values():
         RNG.shuffle(v)
     w("-- Saldo inicial: TUDO via fn_execute_stock_move (Kardex e quants nascem conciliados)")
@@ -582,7 +629,16 @@ def main(path):
     for zone, codes in sorted(bulk_by_zone.items()):
         pool = chem_pool if zone == chem_zone else zone_pools.get(zone) or gen_pool
         for code in codes[: int(len(codes) * occ)]:
-            p = RNG.choice(pool)
+            p = RNG.choice(chem_pool if STORAGE.get(code, "").startswith("INFLAMAVEL") and chem_pool else pool)
+            if plt and plt % 1500 == 0:   # blocos menores: um DO gigante pesa na memória do banco
+                w("END $$;")
+                w("DO $$")
+                w("DECLARE")
+                w("  v_wh UUID := (SELECT id FROM warehouses WHERE code=" + q(wh['code']) + ");")
+                w("  v_sup UUID := (SELECT id FROM locations WHERE barcode='VIRT-FORNECEDOR');")
+                w("  v_op UUID := (SELECT id FROM users WHERE badge_code='CRACHA-0001');")
+                w("  v_lpn UUID;")
+                w("BEGIN")
             sku, upc, ti, hi = p[0], p[3], p[6], p[7]
             cases = max(ti, ti * hi - RNG.choice([0, 0, 0, ti, ti * 2]))
             lot = RNG.choice(lots[sku]) if sku in lots else None

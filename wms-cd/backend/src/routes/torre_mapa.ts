@@ -105,7 +105,9 @@ export default async function torreMapaRoutes(app: FastifyInstance) {
       `SELECT l.barcode, ROUND(100 * LEAST(1, GREATEST(0, COALESCE((SELECT SUM(q.qty_on_hand - q.qty_reserved) FROM stock_quants q
                     WHERE q.location_id = l.id AND q.product_id = r.product_id), 0) / NULLIF(r.max_qty, 0)))) AS v
          FROM sku_location_rules r JOIN locations l ON l.id = r.location_id WHERE l.is_pickable`);
-    else throw bad('TIPO', 'Camada: abc, validade, bloqueio ou apanha.');
+    else if (tipo === 'armazenagem') rows = await all(pool,
+      `SELECT l.barcode, l.storage_class AS v FROM locations l WHERE l.storage_class <> 'NORMAL' AND NOT l.is_virtual`);
+    else throw bad('TIPO', 'Camada: abc, validade, bloqueio, apanha ou armazenagem.');
     return { tipo, valores: rows.map((r) => [r.barcode, r.v === null ? null : (isNaN(Number(r.v)) ? r.v : Number(r.v))]) };
   });
 

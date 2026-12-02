@@ -21,14 +21,14 @@
     "bays_per_aisle": 152,
     "odd_side": "left",
     "even_side": "right",
-    "levels": 6,
+    "levels": 7,
     "positions_per_level": 1,
     "picking_levels": [
       1
     ],
     "bay_width_m": 1.35,
     "rack_depth_m": 1.1,
-    "level_height_m": 1.8,
+    "level_height_m": 1.55,
     "aisle_width_m": 3.4,
     "pick_path": "S_SHAPE",
     "estimated": [
@@ -58,7 +58,7 @@
       },
       "estimated": true
     },
-    "$pulmao": "nível 1 = apanha; níveis 2 a 6 = pulmão, 2 aptos por nível (ex.: 01.017.149.5.1 P)",
+    "$pulmao": "nível 1 = apanha; pulmão do nível 2 ao 6 ou 7 (conforme a rua), 2 aptos por nível — da planilha de pulmões",
     "pulmao_aptos": 2
   },
   "rack_blocks": [
@@ -489,8 +489,8 @@
         "to": 32
       },
       "fonte": "planilha: prédios 54 a 57 não existem nas ruas 09 a 30",
-      "pulmao_a_partir_do_nivel": 3,
-      "obs": "passagem livre nos níveis 1 e 2; estante de pulmão do nível 3 para cima"
+      "pulmao_a_partir_do_nivel": 4,
+      "obs": "passagem livre embaixo; pela planilha o pulmão começa no nível 4"
     },
     {
       "id": "T2",
@@ -504,8 +504,8 @@
         "to": 32
       },
       "fonte": "planilha: prédios 102 a 105 não existem nas ruas 09 a 30",
-      "pulmao_a_partir_do_nivel": 3,
-      "obs": "passagem livre nos níveis 1 e 2; estante de pulmão do nível 3 para cima"
+      "pulmao_a_partir_do_nivel": 4,
+      "obs": "passagem livre embaixo; pela planilha o pulmão começa no nível 4"
     }
   ],
   "reposicao": "vertical_horizontal"

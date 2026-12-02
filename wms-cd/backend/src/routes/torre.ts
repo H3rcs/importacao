@@ -142,7 +142,7 @@ export default async function torreRoutes(app: FastifyInstance) {
     const { rua, predio } = req.query as { rua?: string; predio?: string };
     if (!rua) throw bad('RUA', 'Informe a rua.');
     const locs = await all(pool,
-      `SELECT l.id, l.barcode, l.usage, l.zone, l.level, l.position, l.is_pickable, l.is_putaway_allowed AS armazena, l.check_digit,
+      `SELECT l.id, l.barcode, l.usage, l.zone, l.level, l.position, l.is_pickable, l.is_putaway_allowed AS armazena, l.storage_class AS tipo, l.check_digit,
               EXISTS (SELECT 1 FROM cycle_count_tasks c WHERE c.location_id = l.id
                          AND c.status IN ('PENDING','IN_PROGRESS','PENDING_APPROVAL')) AS bloqueado
          FROM locations l

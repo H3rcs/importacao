@@ -343,6 +343,22 @@ describe('fluxo completo da carga com travas', () => {
     await pool.query(`UPDATE cycle_count_tasks SET status = 'REJECTED' WHERE trigger_source = 'AD_HOC'`);
   });
 
+  it('painéis da torre: ocupação, alertas de estoque (vencido/quarentena/parado) e proposta de slotting', async () => {
+    const pn = (await call('coord', 'GET', '/torre/paineis', undefined, null)).json();
+    expect(pn.ocupacao.posicoes).toBeGreaterThan(0);
+    expect(pn.ocupacao.ocupadas + pn.ocupacao.livres).toBe(pn.ocupacao.posicoes);
+    for (const t of ['vencido', 'vence7', 'quarentena', 'avaria', 'parado']) expect(pn.alertas[t].n).toBe(pn.alertas[t].itens.length <= 400 ? pn.alertas[t].itens.length : pn.alertas[t].n);
+    // vencido e quarentena ficam fora da reposição (só AVAILABLE desce do pulmão)
+    const bloq = await pool.query(`SELECT COUNT(*)::int AS n FROM stock_quants WHERE status IN ('EXPIRED','QC_HOLD') AND qty_reserved > 0`);
+    expect(bloq.rows[0].n).toBe(0);
+    expect(pn.alertas.avaria.n).toBeGreaterThan(0);
+    const sl = (await call('coord', 'GET', '/torre/slotting', undefined, null)).json();
+    expect(sl.antes.length).toBe(sl.depois.length);
+    expect(sl.resumo.percurso_depois).toBeLessThanOrEqual(sl.resumo.percurso_antes);
+    const trocas = sl.etapas.flatMap((e: any) => e.trocas);
+    expect(trocas.every((t: any) => t.ganho_m >= 0)).toBe(true);
+  });
+
   it('reposição real: empilhadeira desce, jet repõe, sobra volta e a empilhadeira sobe no mesmo endereço', async () => {
     // palete lacrado no pulmão + tag no chão do mesmo prédio
     const p = (await pool.query(

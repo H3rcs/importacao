@@ -460,7 +460,9 @@ function setOne(i, on) {
   palletBase.setMatrixAt(i, _m.compose(V(g.x, g.y, g.z + bh / 2), _q, _s.set(Math.min(1.0, g.w + 0.03), bh, Math.min(1.2, g.d + 0.04))));
   pallets.setMatrixAt(i, _m.compose(V(g.x, g.y, g.z + bh + (g.h - bh) / 2), _q, _s.set(g.w - 0.04, g.h - bh, g.d - 0.04)));
 }
+let ocupado = new Set();
 function setOccupied(set) {
+  ocupado = set;
   for (const [bc, r] of byBarcode) setOne(r.i, set.has(bc));
   pallets.instanceMatrix.needsUpdate = true; palletBase.instanceMatrix.needsUpdate = true;
 }
@@ -700,6 +702,7 @@ function animate() {
   stepOps(now);
   if (marks) placeMarks(now - markT0);
   stepCaixas();
+  if (blink) blink.material.opacity = 0.25 + 0.55 * Math.abs(Math.sin(now / 280));
   controls.update();
   if (quality === 'alta' && composer) composer.render(); else renderer.render(scene, camera);
   for (const l of labelScene.children) {
@@ -785,7 +788,7 @@ async function openBay(info, g) {
       if (!p.itens.length) { h += `<tr><td><span class="lv">${esc(p.barcode)}</span><br>${tags}</td><td colspan="4" class="who">vazio</td></tr>`; continue; }
       p.itens.forEach((it, k) => {
         h += `<tr>${k === 0 ? `<td rowspan="${p.itens.length}"><span class="lv">${esc(p.barcode)}</span><br>${tags}</td>` : ''}
-          <td><a class="sku" data-focus="produto" data-v="${esc(it.produto_id)}"><b>${esc(it.sku)}</b></a><br><span class="who">${esc(it.produto)}</span>${it.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(it.status)}</span>` : ''}</td>
+          <td><a class="sku" data-focus="produto" data-v="${esc(it.produto_id)}"><b>${esc(it.sku)}</b></a><br><span class="who">${esc(it.produto)}</span>${it.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(EST_NOME[it.status] ?? it.status)}</span>` : ''}</td>
           <td class="n">${num(it.saldo)}</td><td class="n">${num(it.reservado)}</td>
           <td>${esc(it.palete ?? 'solto')}${it.validade ? `<br><span class="who">val. ${new Date(it.validade).toLocaleDateString('pt-BR')}</span>` : ''}</td></tr>`;
       });
@@ -884,10 +887,16 @@ document.addEventListener('click', (e) => {
 });
 
 // ======================= painel lateral =======================
-let tab = 'decisoes', state = null, cargaFiltro = 'ativas', movFila = null;
+let tab = 'decisoes', state = null, cargaFiltro = 'ativas', movFila = null, paineis = null, paineisT = 0;
+async function loadPaineis() {
+  try { paineis = await api('GET', '/torre/paineis'); paineisT = Date.now(); $('nEst').textContent = paineis.alertas.vencido.n || ''; if (alertaSel) showBlink(); } catch (err) { console.warn(err); }
+}
 document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', async () => {
-  tab = b.dataset.tab;
-  if (tab === 'mov') { try { movFila = await api('GET', '/torre/fila'); } catch { /* segue */ } } document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderPanel();
+  const antes = tab; tab = b.dataset.tab;
+  if (antes === 'slot' && tab !== 'slot') leaveSlot();
+  if (tab === 'mov') { try { movFila = await api('GET', '/torre/fila'); } catch { /* segue */ } }
+  if (tab === 'estoque' || tab === 'cargas') await loadPaineis();
+  if (tab === 'slot') { try { slot = slot ?? await api('GET', '/torre/slotting'); showSlot(); if (antes !== 'slot') document.querySelector('#views [data-cam=cima]')?.click(); } catch (err) { toast(err.message, true); } } document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderPanel();
 }));
 const TIPO_NOME = { PICK: 'Separando', PACK: 'Conferindo', REPLENISH: 'Descendo palete', VERT_DOWN: 'Mov. vertical ↓ (descendo do pulmão)', VERT_UP: 'Mov. vertical ↑ (subindo a sobra)', HORIZ: 'Mov. horizontal (levando à apanha)', HORIZ_RET: 'Mov. horizontal (sobra de volta à tag)', REPOS_FLOW: 'Abastecendo o flowrack' };
 const ACAO = { RELEASE_WAVE: 'Liberar onda', CUT_LINE: 'Cortar item', REPLENISH: 'Ressuprimento', COUNT_ADJUST: 'Ajuste de contagem' };
@@ -915,13 +924,25 @@ function renderPanel() {
     }).join('') || '<p class="empty">Sem alertas agora.</p>';
   } else if (tab === 'cargas') {
     const F = { ativas: ['Em andamento', (c) => ['WAVED', 'PICKING', 'PACKING', 'STAGED', 'LOADING'].includes(c.status)], fila: ['Na fila', (c) => c.status === 'PLANNED'], todas: ['Todas', () => true], desp: ['Despachadas', (c) => c.status === 'DISPATCHED'] };
+    if (paineis) {
+      const o = paineis.operacao;
+      h += `<div class="grid2" style="margin-top:0">
+        <div class="kc"><b>${num(o.movimentacoes)}</b><span>movimentações hoje</span></div><div class="kc"><b>${num(o.reposicoes)}</b><span>reposições feitas</span></div>
+        <div class="kc"><b>${num(o.separadas)}</b><span>itens separados</span></div><div class="kc"><b>${num(o.conferidas)}</b><span>itens conferidos</span></div></div>`;
+    }
+    const ET = new Map((paineis?.operacao.etapas ?? []).map((e) => [e.id, e]));
+    const pc = (a, b) => (b ? Math.round(100 * a / b) : 0);
     h += `<div class="row" style="margin:0 0 8px">${Object.entries(F).map(([k, [n]]) => `<button class="${k === cargaFiltro ? 'b3' : 'b2'}" data-filtro="${k}">${n}</button>`).join('')}</div>`;
     const list = state.cargas.filter(F[cargaFiltro][1]);
     h += list.map((c) => {
       const pct = parseFloat(String(c.pct).replace(',', '.')) || 0;
       return `<div class="item click" data-focus="carga" data-v="${c.id}"><h3>${c.prioridade > 0 ? '★ ' : ''}${esc(c.carga)} · Box ${boxNum(c.box)} · ${esc(c.veiculo)}</h3>
         <p>${esc(c.nome)}<br><span class="tag ${c.atrasada ? 'b' : c.status === 'DISPATCHED' ? 'g' : 'bl'}">${esc(c.etapa)}</span> ${esc(c.pct)}${c.gargalo ? ` · gargalo ${esc(DEP_NOME[c.gargalo] ?? c.gargalo)}` : ''} · vol. ${c.volumes_carregados}/${c.volumes} · partida ${hora(c.partida_prevista)}</p>
-        <div class="bar"><i class="${c.atrasada ? 'late' : ''}" style="width:${Math.min(100, pct)}%"></i></div></div>`;
+        ${ET.has(c.id) ? (() => { const e = ET.get(c.id); return `<div class="stages">
+          <div><small>Separação ${pc(e.pick_ok, e.pick_total)}%</small><div class="bar"><i style="width:${pc(e.pick_ok, e.pick_total)}%"></i></div></div>
+          <div><small>Conferência ${pc(e.pack_ok, e.pack_total)}%</small><div class="bar"><i class="c" style="width:${pc(e.pack_ok, e.pack_total)}%"></i></div></div>
+          <div><small>Carregamento ${pc(e.vol_ok, e.vol_total)}%</small><div class="bar"><i class="k" style="width:${pc(e.vol_ok, e.vol_total)}%"></i></div></div></div>`; })()
+          : `<div class="bar"><i class="${c.atrasada ? 'late' : ''}" style="width:${Math.min(100, pct)}%"></i></div>`}</div>`;
     }).join('') || '<p class="empty">Nenhuma carga neste filtro.</p>';
   } else if (tab === 'equipe') {
     for (const papel of ['PICKER', 'FORKLIFT', 'JET', 'REPLENISHER', 'PACKER', 'AUDITOR']) {
@@ -942,6 +963,52 @@ function renderPanel() {
     grupo('Mov. vertical (empilhadeira)', ['VERT_DOWN', 'VERT_UP', 'REPLENISH']);
     grupo('Mov. horizontal (jet)', ['HORIZ', 'HORIZ_RET']);
     grupo('Abastecimento do flowrack (repositor)', ['REPOS_FLOW']);
+  } else if (tab === 'estoque') {
+    if (!paineis) h += '<p class="empty">Carregando...</p>';
+    else {
+      const o = paineis.ocupacao, A = paineis.alertas;
+      h += `<div class="sec">Ocupação do pulmão</div><div class="big">${String(o.pct).replace('.', ',')}%</div>
+        <div class="bar"><i style="width:${o.pct}%;background:#3ea0ff"></i></div>
+        <p class="who">${num(o.ocupadas)} de ${num(o.posicoes)} posições de palete ocupadas</p>
+        <label class="chk"><input type="checkbox" id="chkVazios" ${soVazios ? 'checked' : ''}> Mostrar só os espaços vazios (esconde o estoque)</label>
+        <div class="grid2">
+          <div class="kc"><b>${num(o.livres)}</b><span>posições livres: paletes que ainda cabem</span></div>
+          <div class="kc"><b>${num(o.m3_livre)} m³</b><span>espaço livre (estimado, palete de 1,40 m)</span></div>
+          <div class="kc"><b>${num(o.apanha.com_saldo)}/${num(o.apanha.total)}</b><span>apanhas com produto</span></div>
+          <div class="kc"><b>${o.docas.em_uso} de ${o.docas.total}</b><span>boxes com carga em andamento</span></div>
+        </div>`;
+      h += o.por_deposito.filter((d) => d.total).map((d) => { const p = Math.round(100 * d.ocupadas / d.total);
+        return `<div class="depbar">${esc(DEP_NOME[d.deposito] ?? d.deposito)} · ${p}% <span class="who">(${num(d.ocupadas)}/${num(d.total)})</span><div class="bar"><i style="width:${p}%;background:#3ea0ff"></i></div></div>`; }).join('');
+      h += `<div class="sec">Alertas de estoque</div><div class="grid2">` + Object.entries(ALERTA).map(([k, [col, nome, sub]]) =>
+        `<div class="kc click ${alertaSel === k ? 'sel' : ''}" data-alerta="${k}"><span><i class="dot" style="background:${col}"></i>${nome}</span><b style="color:${col}">${num(A[k].n)}</b><span>${sub}</span></div>`).join('')
+        + `<div class="kc click ${alertaSel === 'todos' ? 'sel' : ''}" data-alerta="todos"><span>Todos os alertas</span><b>${num(Object.values(A).reduce((a, x) => a + x.n, 0))}</b><span>piscar tudo no mapa</span></div></div>`;
+      h += `<p class="who">Clique num tipo: os paletes piscam no 3D na cor do alerta. Clique de novo para apagar. Clique num item para ir até ele.</p>`;
+      if (alertaSel) {
+        const tipos = alertaSel === 'todos' ? Object.keys(ALERTA) : [alertaSel];
+        for (const t of tipos) {
+          const it = A[t].itens; if (!it.length) continue;
+          h += `<div class="sec">${ALERTA[t][1]} · ${num(A[t].n)}</div>`;
+          h += it.slice(0, alertaSel === 'todos' ? 15 : 120).map((r) => `<div class="item click" data-focus="local" data-v="${esc(r.endereco)}"><h3><i class="dot" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${ALERTA[t][0]}"></i> <span class="lv">${esc(r.endereco)}</span> ${esc(r.produto)}</h3>
+            <p>${esc(r.sku)} · ${num(r.qtd)} un.${r.palete ? ` · ${esc(r.palete)}` : ''}${r.lote ? ` · lote ${esc(r.lote)}` : ''}<br><span class="who">${
+              t === 'vencido' ? `venceu há ${r.dias} dia(s)` : t === 'vence7' ? (r.dias === 0 ? 'vence hoje' : `vence em ${r.dias} dia(s)`) : t === 'parado' ? `sem movimentação há ${r.dias} dias` : t === 'quarentena' ? 'em quarentena' : 'avariado'}</span></p></div>`).join('');
+        }
+      }
+    }
+  } else if (tab === 'slot') {
+    if (!slot) h += '<p class="empty">Calculando a proposta...</p>';
+    else {
+      const R = slot.resumo;
+      h += `<div class="sec">Proposta: o que mais sai, perto da expedição</div>
+        <p class="who" style="margin:0 0 6px">Em cada depósito, as apanhas mais perto dos boxes ficam com a curva A, depois a B, e o resto com a C. O produto não muda de depósito, e produto que já está na faixa certa não se mexe. O flowrack (Nobre) fica de fora.</p>
+        <div class="big">−${String(R.reducao_pct).replace('.', ',')}%</div><p class="who" style="margin-top:0">no percurso estimado até as apanhas (ida e volta, pelo peso de cada curva)</p>
+        <div class="grid2"><div class="kc"><b>${num(R.trocas)}</b><span>trocas de apanha, de ${num(R.apanhas)}</span></div><div class="kc"><b>${R.etapas}</b><span>etapas de até 25 trocas</span></div></div>
+        <div class="seg"><button data-slotv="antes" class="${slotVista === 'antes' ? 'on' : ''}">Antes (hoje)</button><button data-slotv="depois" class="${slotVista === 'depois' ? 'on' : ''}">Depois (proposta)</button></div>`;
+      h += R.por_deposito.filter((d) => d.trocas).map((d) => `<div class="depbar">${esc(DEP_NOME[d.deposito] ?? d.deposito)}: ${num(d.trocas)} trocas em ${num(d.apanhas)} apanhas</div>`).join('');
+      h += `<div class="sec">Plano por etapas</div><p class="who" style="margin:0 0 6px">Primeiro as etapas que mais encurtam o caminho. Dentro do depósito, a ordem das trocas importa: cada uma deixa um produto no lugar certo.</p>`;
+      h += slot.etapas.slice(0, 60).map((e) => `<div class="item etapa"><h3 data-etapa="${e.n}">${slotAberta === e.n ? '▾' : '▸'} Etapa ${e.n} · ${esc(DEP_NOME[e.deposito] ?? e.deposito)} · ${e.trocas.length} trocas</h3>${slotAberta === e.n ? e.trocas.map((t) =>
+          `<div class="troca" data-focus="local" data-v="${esc(t.para)}"><span class="abc ${t.produto.abc}">${t.produto.abc}</span> ${esc(t.produto.nome)}<br><span class="lv">${esc(t.de)}</span> → <span class="lv">${esc(t.para)}</span><br><span class="who">sai de lá: <span class="abc ${t.sai.abc}">${t.sai.abc}</span> ${esc(t.sai.nome)} (vai para ${esc(t.de)})</span></div>`).join('') : ''}</div>`).join('');
+      if (slot.etapas.length > 60) h += `<p class="who">... e mais ${slot.etapas.length - 60} etapas.</p>`;
+    }
   } else if (tab === 'autonomia') {
     h += '<p class="who" style="margin:0 0 10px">Escolha o que o sistema faz sozinho e o que espera a sua aprovação. A mudança vale na hora e fica registrada na auditoria.</p>';
     h += state.autonomia.map((r) => `<div class="item"><h3>${esc(r.nome)}</h3><p>${esc(r.descricao)}</p><div class="auto">
@@ -952,6 +1019,14 @@ function renderPanel() {
   const keep = P.scrollTop; P.innerHTML = h; P.scrollTop = keep;
   P.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); cargaFiltro = b.dataset.filtro; renderPanel(); }));
 }
+
+// cliques dos painéis novos por delegação (o painel é redesenhado a cada atualização)
+$('panel').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-alerta]'); if (a) { alertaSel = alertaSel === a.dataset.alerta ? null : a.dataset.alerta; showBlink(); renderPanel(); return; }
+  const v = e.target.closest('[data-slotv]'); if (v) { slotVista = v.dataset.slotv; showSlot(); renderPanel(); return; }
+  const et = e.target.closest('[data-etapa]'); if (et) { const n = Number(et.dataset.etapa); slotAberta = slotAberta === n ? 0 : n; renderPanel(); }
+});
+$('panel').addEventListener('change', (e) => { if (e.target.id === 'chkVazios') setSoVazios(e.target.checked); });
 
 function renderTop() {
   const k = state.kpis, t = k.tarefas;
@@ -997,11 +1072,12 @@ async function poll() {
   try {
     state = await api('GET', '/torre/estado');
     if (tab === 'mov') movFila = await api('GET', '/torre/fila');
+    if ((tab === 'estoque' || tab === 'cargas' || !paineis) && Date.now() - paineisT > 15000) await loadPaineis();
     renderTop(); renderPanel(); paintBoxes(); updateOps(state.equipe); updateCaixas(state.caixas ?? []);
     if (cursor) {
       const oc = await api('GET', `/torre/ocupacao?desde=${encodeURIComponent(cursor)}`);
       cursor = oc.cursor;
-      for (const [bc, on] of oc.mudou) { const r = byBarcode.get(bc); if (r) setOne(r.i, !!on); }
+      for (const [bc, on] of oc.mudou) { if (on) ocupado.add(bc); else ocupado.delete(bc); const r = byBarcode.get(bc); if (r && !soVazios && camada !== 'slot') setOne(r.i, !!on); }
       if (oc.mudou.length) { pallets.instanceMatrix.needsUpdate = true; palletBase.instanceMatrix.needsUpdate = true; }
     }
   } catch (err) { console.warn(err); } finally { busy = false; }
@@ -1086,7 +1162,7 @@ async function openProduct(id, voar = true) {
     const pul = d.locais.filter((l) => !d.faces.some((f) => f.barcode === l.barcode));
     if (pul.length) {
       h += `<div class="sec">Pulmão e outros endereços (${pul.length})</div><table><tr><th>Endereço</th><th class="n">Saldo</th><th>Palete</th><th>Validade</th></tr>`;
-      for (const l of pul.slice(0, 60)) h += `<tr><td><a class="sku" data-focus="local" data-v="${esc(l.barcode)}"><span class="lv">${esc(l.barcode)}</span></a>${l.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(l.status)}</span>` : ''}</td>
+      for (const l of pul.slice(0, 60)) h += `<tr><td><a class="sku" data-focus="local" data-v="${esc(l.barcode)}"><span class="lv">${esc(l.barcode)}</span></a>${l.status !== 'AVAILABLE' ? ` <span class="tag b">${esc(EST_NOME[l.status] ?? l.status)}</span>` : ''}</td>
         <td class="n">${num(l.saldo)}</td><td>${esc(l.palete ?? 'solto')}</td><td>${l.validade ? new Date(l.validade).toLocaleDateString('pt-BR') : '-'}</td></tr>`;
       h += '</table>';
     }
@@ -1164,13 +1240,21 @@ const LAYERS = {
 let plates = null;
 function clearPlates() { if (plates) { scene.remove(plates); plates.material.dispose(); plates = null; } }
 async function applyLayer(kind) {
+  if (camada === 'slot' && kind !== 'slot') { if (soVazios) setSoVazios(true); else setOccupied(ocupado); }
   camada = kind; clearPlates();
   const L = LAYERS[kind];
   if (!L) { layerVals = null; $('lleg').hidden = true; paintPallets(); return; }
   try {
     const d = await api('GET', `/torre/camada?tipo=${kind}`);
     if (camada !== kind) return;
-    layerVals = new Map(d.valores);
+    showLayer(L, d.valores);
+  } catch (err) { toast(err.message, true); }
+}
+/** Pinta o mapa com uma lista [endereço, valor] usando as cores e a legenda da camada L. */
+function showLayer(L, valores, titulo) {
+  clearPlates();
+  {
+    layerVals = new Map(valores);
     const c = new THREE.Color(), grey = new THREE.Color('#5d6675');
     for (const [bc, r] of byBarcode) { const col = L.cor(layerVals.get(bc)); pallets.setColorAt(r.i, col ? c.set(col) : grey); }
     pallets.instanceColor.needsUpdate = true;
@@ -1180,11 +1264,64 @@ async function applyLayer(kind) {
       list.forEach(([r, col], i) => { const g = r.g; _m.compose(V(g.x, g.y, g.z + 0.09), _q, _s.set(Math.max(0.4, g.w), 0.14, Math.max(0.4, g.d))); plates.setMatrixAt(i, _m); plates.setColorAt(i, c.set(col)); });
       plates.count = list.length; scene.add(plates);
     }
-    $('lleg').innerHTML = L.leg.map(([col, t]) => `<span><i style="background:${col}"></i>${t}</span>`).join('') + `<span class="who">· ${layerVals.size} endereços</span>`;
+    $('lleg').innerHTML = (titulo ? `<b>${esc(titulo)}</b> ` : '') + L.leg.map(([col, t]) => `<span><i style="background:${col}"></i>${t}</span>`).join('') + `<span class="who">· ${layerVals.size} endereços</span>`;
     $('lleg').hidden = false;
-  } catch (err) { toast(err.message, true); }
+  }
 }
 $('camada').addEventListener('change', (e) => applyLayer(e.target.value));
+
+// ---------------- alertas de estoque piscando no 3D ----------------
+const EST_NOME = { EXPIRED: 'vencido', QC_HOLD: 'quarentena', DAMAGED: 'avariado', BLOCKED: 'bloqueado' };
+const ALERTA = {
+  vencido: ['#d8432f', 'Vencidos', 'validade passou'],
+  vence7: ['#ff8a3d', 'Vencem em até 7 dias', 'separar primeiro (FEFO)'],
+  quarentena: ['#8f5bd6', 'Em quarentena', 'bloqueado para separação'],
+  avaria: ['#ff5fa2', 'Avariados', 'fora da separação'],
+  parado: ['#3ea0ff', 'Parados há mais de 180 dias', 'sem movimentação'],
+};
+let blink = null, alertaSel = null;
+function clearBlink() { if (blink) { scene.remove(blink); blink.geometry.dispose(); blink.material.dispose(); blink = null; } }
+function showBlink() {
+  clearBlink();
+  if (!paineis || !alertaSel) return;
+  const tipos = alertaSel === 'todos' ? Object.keys(ALERTA) : [alertaSel];
+  const list = [];
+  for (const t of tipos) for (const bc of paineis.alertas[t].enderecos) { const r = byBarcode.get(bc); if (r) list.push([r.g, ALERTA[t][0]]); }
+  if (!list.length) return;
+  blink = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, toneMapped: false, depthWrite: false }), list.length);
+  const c = new THREE.Color();
+  list.forEach(([g, col], i) => { _m.compose(V(g.x, g.y, g.z + g.h / 2), _q, _s.set(g.w + 0.16, g.h + 0.16, g.d + 0.16)); blink.setMatrixAt(i, _m); blink.setColorAt(i, c.set(col)); });
+  blink.renderOrder = 2; scene.add(blink);
+}
+
+// só os espaços vazios: esconde o estoque e acende onde ainda cabe palete
+let soVazios = false, vazios = null;
+function setSoVazios(on) {
+  soVazios = on;
+  if (vazios) { scene.remove(vazios); vazios.geometry.dispose(); vazios.material.dispose(); vazios = null; }
+  if (on) {
+    const list = [...byBarcode].filter(([bc, r]) => !ocupado.has(bc) && ['BULK_STORAGE', 'PICKING'].includes(r.loc[2]) && r.g.kind !== 'flow');
+    for (const [, r] of byBarcode) setOne(r.i, false);
+    vazios = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#00c060', transparent: true, opacity: 0.55, toneMapped: false }), Math.max(1, list.length));
+    list.forEach(([, r], i) => { const g = r.g; _m.compose(V(g.x, g.y, g.z + 0.35), _q, _s.set(g.w * 0.9, 0.7, g.d * 0.9)); vazios.setMatrixAt(i, _m); });
+    vazios.count = list.length; scene.add(vazios);
+    pallets.instanceMatrix.needsUpdate = true; palletBase.instanceMatrix.needsUpdate = true;
+  } else setOccupied(ocupado);
+}
+
+// slotting: antes e depois em 3D, pela curva ABC de quem fica em cada apanha
+let slot = null, slotVista = 'antes', slotAberta = 1;
+const SLOT_LAYER = { cor: LAYERS.abc.cor, leg: [['#d8432f', 'Curva A'], ['#fac800', 'Curva B'], ['#3ea0ff', 'Curva C']], placas: true };
+function showSlot() {
+  if (!slot) return;
+  if (camada !== 'slot') {   // esconde os paletes para enxergar as apanhas de cima
+    for (const [, r] of byBarcode) setOne(r.i, false);
+    pallets.instanceMatrix.needsUpdate = true; palletBase.instanceMatrix.needsUpdate = true;
+  }
+  camada = 'slot';
+  showLayer(SLOT_LAYER, slotVista === 'antes' ? slot.antes : slot.depois, slotVista === 'antes' ? 'Hoje:' : 'Com a proposta:');
+}
+function leaveSlot() { if (camada === 'slot') { camada = ''; if (soVazios) setSoVazios(true); else setOccupied(ocupado); applyLayer($('camada').value); } }
 
 // ---------------- dica ao passar o mouse ----------------
 let tipT = 0;

@@ -513,9 +513,10 @@ def main(path):
     w("")
 
     # Lotes para itens FEFO (2 lotes por item, validades diferentes)
-    today = date(2026, 12, 1)
+    today = date.today()   # validades relativas ao dia em que o banco é montado (alertas de validade fazem sentido)
     w("-- Lotes (somente itens com controle FEFO)")
     lots = {}
+    lot_venc, lot_avenc = {}, {}   # lotes antigos: um já vencido e um que vence em até 7 dias
     for (sku, *_rest) in PRODUCTS:
         p = next(x for x in PRODUCTS if x[0] == sku)
         if not p[9]:
@@ -528,6 +529,12 @@ def main(path):
             lots.setdefault(sku, []).append(ln)
             w(f"INSERT INTO lots (product_id, lot_number, manufacture_date, expiration_date) VALUES "
               f"((SELECT id FROM products WHERE sku={q(sku)}), {q(ln)}, {q(fab)}, {q(exp)});")
+        for k, dias, alvo in ((8, -RNG.randint(1, 45), lot_venc), (9, RNG.randint(1, 7), lot_avenc)):
+            ln = f"L{sku[-4:]}{k:02d}"
+            exp = today + timedelta(days=dias)
+            alvo[sku] = ln
+            w(f"INSERT INTO lots (product_id, lot_number, manufacture_date, expiration_date) VALUES "
+              f"((SELECT id FROM products WHERE sku={q(sku)}), {q(ln)}, {q(exp - timedelta(days=life))}, {q(exp)});")
     w("")
 
     w("-- Usuários (PIN em bcrypt via pgcrypto; demo: operadores 1234, coordenação 9999, admin 0000)")
@@ -646,11 +653,22 @@ def main(path):
             sku, upc, ti, hi = p[0], p[3], p[6], p[7]
             cases = max(ti, ti * hi - RNG.choice([0, 0, 0, ti, ti * 2]))
             lot = RNG.choice(lots[sku]) if sku in lots else None
+            sorte, situ = RNG.random(), None
+            if sku in lots and sorte < 0.02:
+                lot, situ = lot_venc[sku], "EXPIRED"       # palete vencido no pulmão (fica fora da reposição)
+            elif sku in lots and sorte < 0.045:
+                lot = lot_avenc[sku]                         # vence em até 7 dias: o FEFO manda descer primeiro
+            elif RNG.random() < 0.008:
+                situ = "QC_HOLD"                             # quarentena: bloqueado para separação
             plt += 1
             w(f"  INSERT INTO lpns (warehouse_id, lpn_code, current_location_id, lpn_type, status) VALUES "
               f"(v_wh, {q(f'PLT-{plt:06d}')}, (SELECT id FROM locations WHERE barcode={q(code)}), 'PALLET', 'SEALED') RETURNING id INTO v_lpn;")
             w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'RECEIPT', (SELECT id FROM products WHERE sku={q(sku)}), {lot_expr_for(sku, lot)}, v_lpn, "
               f"v_sup, (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', 'AVAILABLE', {cases * upc}, 'SEED-NFE-0001', 'CARGA_INICIAL', v_op);")
+            if situ:
+                w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'STATUS_CHANGE', (SELECT id FROM products WHERE sku={q(sku)}), {lot_expr_for(sku, lot)}, v_lpn, "
+                  f"(SELECT id FROM locations WHERE barcode={q(code)}), (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', {q(situ)}, {cases * upc}, "
+                  f"'SEED-STATUS', {q('VENCIDO' if situ == 'EXPIRED' else 'QUARENTENA')}, v_op);")
     for p in PRODUCTS:
         sku, upc = p[0], p[3]
         lot = lots[sku][0] if sku in lots else None
@@ -670,6 +688,15 @@ def main(path):
       f"(SELECT id FROM locations WHERE barcode={q(face_of[dmg[0]])}), (SELECT id FROM locations WHERE barcode={q(face_of[dmg[0]])}), "
       f"'AVAILABLE', 'DAMAGED', {dmg[3]*2}, 'AVARIA-DEMO-01', 'CAIXA_AMASSADA', v_op);")
     w("END $$;")
+    w("")
+    w("-- Carga inicial: cada palete recebe a data real aproximada de entrada (até ~5 meses; ~6% há mais de 180 dias,")
+    w("-- que aparecem no alerta 'parado'). Só a carga inicial é datada assim; depois o Kardex volta a ser somente-inserção.")
+    w("ALTER TABLE stock_moves DISABLE TRIGGER trg_stock_moves_no_update;")
+    w("UPDATE stock_moves SET executed_at = NOW() - CASE WHEN lpn_id IS NULL THEN make_interval(days => abs(hashtext(id::text)) % 10)")
+    w("  WHEN abs(hashtext(lpn_id::text)) % 100 < 6 THEN make_interval(days => 181 + abs(hashtext(lpn_id::text)) % 240)")
+    w("  ELSE make_interval(days => 1 + abs(hashtext(lpn_id::text)) % 150) END")
+    w(" WHERE reference_doc IN ('SEED-NFE-0001', 'SEED-STATUS');")
+    w("ALTER TABLE stock_moves ENABLE TRIGGER trg_stock_moves_no_update;")
     w("")
 
     w("-- Cargas, pedidos e itens (situação de carga fictícia)")

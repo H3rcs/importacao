@@ -10,6 +10,7 @@ import inventoryRoutes from './routes/inventory.js';
 import situacaoRoutes from './routes/situacao.js';
 import torreRoutes from './routes/torre.js';
 import torreMapaRoutes from './routes/torre_mapa.js';
+import torrePaineisRoutes from './routes/torre_paineis.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -39,6 +40,7 @@ export function buildApp(opts: { logger?: boolean } = {}) {
     await api.register(situacaoRoutes);
     await api.register(torreRoutes);
     await api.register(torreMapaRoutes);
+    await api.register(torrePaineisRoutes);
   }, { prefix: '/api/v1' });
 
   // Torre de controle (painel 3D no navegador): arquivos estáticos de web-control-tower/

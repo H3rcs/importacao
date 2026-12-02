@@ -469,5 +469,33 @@
     ],
     "implantado": false,
     "obs": "está na planilha de endereços mas ainda não foi implantado; fica fora do mapa"
-  }
+  },
+  "transversais": [
+    {
+      "id": "T1",
+      "label": "Transversal 1",
+      "predios": [
+        54,
+        57
+      ],
+      "ruas": {
+        "from": 7,
+        "to": 34
+      },
+      "fonte": "planilha: prédios 54 a 57 não existem nas ruas 09 a 30"
+    },
+    {
+      "id": "T2",
+      "label": "Transversal 2",
+      "predios": [
+        102,
+        105
+      ],
+      "ruas": {
+        "from": 7,
+        "to": 34
+      },
+      "fonte": "planilha: prédios 102 a 105 não existem nas ruas 09 a 30"
+    }
+  ]
 }

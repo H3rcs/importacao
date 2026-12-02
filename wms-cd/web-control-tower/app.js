@@ -89,6 +89,10 @@ function buildGeo(L, locais) {
     const module = b.w / k, xc = b.x + (i + 0.5) * module;
     return { xc, y0: b.y, y1: b.y + b.d, off: Math.max(0.6, Math.min(module / 2 - G.DEPTH / 2, 2.25)), module };
   };
+  // ruas transversais: prédios que não existem na planilha viram corredor (só nas ruas cortadas)
+  const tem = new Set(locais.filter((l) => l[4] && /^\d+$/.test(String(l[3]))).map((l) => `${+l[3]}|${+l[4]}`));
+  G.trans = (L.transversais ?? []).map((t) => ({ ...t, al: aisleList(t.ruas), lo: t.predios[0], hi: t.predios[1] }));
+  G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a)) && !tem.has(`${a}|${bay}`);
   G.bayY = (a, bay) => {
     const { y0, y1 } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
     const pairs = Math.max(1, Math.ceil(count / 2)), BL = (y1 - y0) / pairs;
@@ -282,10 +286,21 @@ function buildScene(mapa) {
     const ab = G.aisleBlock[a]; if (ab.b.kind !== 'rack') continue;
     const { xc, y0, y1, off } = G.aisle(a), { count } = G.bays[a] ?? { count: 120 };
     const pairs = Math.ceil(count / 2), BL = (y1 - y0) / pairs;
+    const { first } = G.bays[a] ?? { first: 10 };
     for (const side of [-1, 1]) {
       const x = xc + side * off;
-      for (let k = 0; k <= pairs; k++) ups.push([x, y0 + k * BL, NL * LH + 0.2]);
-      for (let lv = 1; lv < NL; lv++) beams.push([x, (y0 + y1) / 2, lv * LH, y1 - y0]);
+      // prédio do par k neste lado (ímpar = esquerda); vão = transversal
+      const bayOf = (k) => { const b = first + 2 * k; return (side < 0) === (b % 2 === 1) ? b : b + 1; };
+      let k0 = null;
+      for (let k = 0; k <= pairs; k++) {
+        const gap = k === pairs || G.isGap(a, bayOf(k));
+        if (!gap && k0 === null) k0 = k;
+        if (gap && k0 !== null) {          // fecha um trecho contínuo de estante
+          for (let j = k0; j <= k; j++) ups.push([x, y0 + j * BL, NL * LH + 0.2]);
+          for (let lv = 1; lv < NL; lv++) beams.push([x, y0 + (k0 + k) / 2 * BL, lv * LH, (k - k0) * BL]);
+          k0 = null;
+        }
+      }
     }
     const lab = textSprite(String(a).padStart(2, '0'), { size: 2.2, color: '#ffffff', bg: '#0e3d8c' });
     lab.position.copy(V(xc, y0 - 1.6, 7.5)); labelScene.add(lab);
@@ -313,6 +328,24 @@ function buildScene(mapa) {
     const lab = textSprite(a, { size: 2.2, color: '#ffffff', bg: '#1f7a55' }); lab.position.copy(V(x, ab.b.y - 1.6, 4.5)); labelScene.add(lab);
   }
 
+  // ruas transversais: faixa amarela no piso cruzando as ruas cortadas + nome
+  G.crossY = [];
+  for (const t of G.trans) {
+    // trecho contínuo de ruas que têm o vão (em pelo menos um lado)
+    let al = [], cur = [];
+    for (const a of t.al) {
+      const ok = G.aisleBlock[a]?.b.kind === 'rack' && range(t.lo, t.hi).some((b) => G.isGap(a, b));
+      if (ok) cur.push(a); else { if (cur.length > al.length) al = cur; cur = []; }
+    }
+    if (cur.length > al.length) al = cur;
+    if (al.length < 2) continue;
+    const am = al[Math.floor(al.length / 2)], ya = G.bayY(am, t.lo), yb = G.bayY(am, t.hi), yc = (ya.y + yb.y) / 2, half = (yb.y - ya.y + ya.BL) / 2;
+    const xa = G.aisle(al[0]).xc - G.aisle(al[0]).module / 2, xb = G.aisle(al[al.length - 1]).xc + G.aisle(al[al.length - 1]).module / 2;
+    G.crossY.push({ y: yc, x0: xa, x1: xb });
+    for (const s of [-1, 1]) scene.add(slab(xa, yc + s * half - 0.06, 0.004, xb, yc + s * half + 0.06, 0.02, yel));
+    const lab = textSprite(t.label ?? t.id, { size: 1.8, color: '#0e3d8c', bg: '#fac800' }); lab.position.copy(V(xa - 3, yc, 2.5)); labelScene.add(lab);
+  }
+
   // paletes: base de madeira + carga de caixas com filme (uma instância por endereço; some quando vazio)
   const store = mapa.locais.filter((l) => ['PICKING', 'BULK_STORAGE', 'FLOW_RACK'].includes(l[2]));
   pallets = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.78 }), store.length);
@@ -336,6 +369,7 @@ function buildScene(mapa) {
     const { xc, off } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
     const aisleStr = mapa.locais.find((l) => +l[3] === a && l[4])?.[3] ?? String(a);
     for (let bay = first; bay < first + count; bay++) {
+      if (G.isGap(a, bay)) continue;
       const { y, BL } = G.bayY(a, bay), x = bay % 2 ? xc - off : xc + off;
       cols.push({ x, y, w: G.DEPTH, d: BL, h: NL * LH, info: { rua: aisleStr, predio: String(bay), titulo: `Rua ${String(a).padStart(2, '0')} · Prédio ${bay}` } });
     }
@@ -491,7 +525,13 @@ let locByBarcode = new Map();
 function route(a, b) {
   const pts = [a];
   if (Math.abs(a.x - b.x) > 1.5 || Math.abs(a.y - b.y) > 60) {
-    const ry = G.roadY;
+    // atravessa pela rua transversal que der o menor caminho (ou pela via principal)
+    let ry = G.roadY, best = Math.abs(a.y - ry) + Math.abs(b.y - ry);
+    for (const c of G.crossY ?? []) {
+      if (Math.min(a.x, b.x) < c.x0 - 2 || Math.max(a.x, b.x) > c.x1 + 2) continue;
+      const d = Math.abs(a.y - c.y) + Math.abs(b.y - c.y);
+      if (d < best) { best = d; ry = c.y; }
+    }
     if (Math.abs(a.y - ry) > 0.5) pts.push({ x: a.x, y: ry });
     pts.push({ x: b.x, y: ry });
   }

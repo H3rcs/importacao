@@ -1,24 +1,49 @@
-import os, shutil, subprocess, zipfile
-from google.colab import userdata, files
+# ENVIAR PARA O GITHUB - clique no ▶ e siga o que aparecer
+import os, json, shutil, subprocess, zipfile, getpass, urllib.request, urllib.error
+from google.colab import files, userdata
 
-t = userdata.get("GH_TOKEN")
-if t is None:
-    raise SystemExit("Falta o Secret GH_TOKEN (chave na barra da esquerda).")
+REPO = "H3rcs/importacao"
+
+# 1) Token: usa o Secret GH_TOKEN; se nao tiver, pede para colar
+try:
+    t = userdata.get("GH_TOKEN")
+except Exception:
+    t = None
+if not t:
+    t = getpass.getpass("Cole o token do GitHub (github_pat_...) e aperte Enter: ")
 t = t.strip()
-if len(t) != 93 or not t.startswith("github_pat_"):
-    print(f"ATENCAO: o token tem {len(t)} caracteres (o certo tem 93). Reveja o Secret GH_TOKEN.")
 
+# 2) Confere o token no GitHub antes de tudo
+req = urllib.request.Request("https://api.github.com/repos/" + REPO,
+    headers={"Authorization": "Bearer " + t, "Accept": "application/vnd.github+json"})
+try:
+    with urllib.request.urlopen(req) as r:
+        perm = json.load(r).get("permissions", {})
+except urllib.error.HTTPError as e:
+    if e.code == 401:
+        raise SystemExit("TOKEN RECUSADO: ele venceu ou foi colado errado. Gere outro em github.com/settings/personal-access-tokens")
+    raise SystemExit(f"O GitHub respondeu erro {e.code} ao conferir o token.")
+if not perm.get("push"):
+    raise SystemExit("O token funciona, mas nao tem permissao de escrita no importacao (Contents: Read and write).")
+print("Token OK.")
+
+# 3) Baixa o repositorio
 os.chdir("/content")
 for p in ["repo", "envio"]:
     shutil.rmtree(p, ignore_errors=True)
-subprocess.run(["git", "clone", "--depth", "1",
-    f"https://x-access-token:{t}@github.com/H3rcs/importacao.git", "repo"], check=True)
+subprocess.run(["git", "clone", "-q", "--depth", "1",
+    f"https://x-access-token:{t}@github.com/{REPO}.git", "repo"], check=True)
 
+# 4) Escolha o arquivo: um .zip (pasta compactada) ou um arquivo solto
 enviados = files.upload()
-zipname = list(enviados)[0]
-with zipfile.ZipFile(zipname) as z:
-    z.extractall("envio")
-os.remove(zipname)
+nome = list(enviados)[0]
+os.makedirs("envio", exist_ok=True)
+if nome.lower().endswith(".zip"):
+    with zipfile.ZipFile(nome) as z:
+        z.extractall("envio")
+    os.remove(nome)
+else:
+    shutil.move(nome, os.path.join("envio", nome))
 
 itens = [i for i in os.listdir("envio") if not i.startswith("__MACOSX")]
 if len(itens) == 1 and os.path.isdir(os.path.join("envio", itens[0])):
@@ -27,20 +52,21 @@ if len(itens) == 1 and os.path.isdir(os.path.join("envio", itens[0])):
     destino = "repo" if topo == "importacao" else os.path.join("repo", topo)
 else:
     origem, destino = "envio", "repo"
+shutil.copytree(origem, destino, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "__MACOSX"))
 
-shutil.copytree(origem, destino, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+# 5) Envia
 os.chdir("repo")
 subprocess.run(["git", "config", "user.name", "H3rcs"], check=True)
 subprocess.run(["git", "config", "user.email", "H3rcs@users.noreply.github.com"], check=True)
 subprocess.run(["git", "add", "-A"], check=True)
 if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
-    print("Nada mudou: o GitHub ja esta igual ao seu .zip.")
+    print("Nada mudou: o GitHub ja esta igual ao que voce mandou.")
 else:
-    subprocess.run(["git", "commit", "-q", "-m", "Alteracoes enviadas pelo Colab"], check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "Enviado pelo Colab: " + nome], check=True)
     r = subprocess.run(["git", "push", "-q"], capture_output=True, text=True)
     if r.returncode == 0:
         print("Enviado para o GitHub!")
     else:
-        print("FALHOU no envio. Mensagem do git abaixo:")
-        print(r.stderr)
+        print("FALHOU no envio. Mensagem do git:")
+        print(r.stderr.replace(t, "***"))
 os.chdir("/content")

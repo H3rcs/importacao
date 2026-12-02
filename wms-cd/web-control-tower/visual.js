@@ -111,7 +111,7 @@ export function buildMaterials() {
   MAT.tail = std({ color: '#8a1010', emissive: '#c01a1a', emissiveIntensity: 0.8 });
   MAT.green = std({ color: '#00964a', roughness: 0.4 });
   MAT.yellow = std({ color: '#fac800', roughness: 0.4 });
-  MAT.forklift = std({ color: '#f2b705', roughness: 0.35, metalness: 0.25 });
+  MAT.forklift = std({ color: '#f07c16', roughness: 0.35, metalness: 0.25 });   // empilhadeiras e jets do CD são laranja
   MAT.steel = std({ color: '#5b616b', roughness: 0.5, metalness: 0.7 });
   MAT.skin = std({ color: '#b98260', roughness: 0.8 });
   MAT.jeans = std({ color: '#2c3a55', roughness: 0.9 });
@@ -253,6 +253,24 @@ export function makeJack() {
   g.add(at(bx(0.7, 0.25, 0.2, MAT.forklift), 0, 0.2, 0.6));
   g.add(at(cyl(0.02, 0.02, 1.1, MAT.black, 6), 0, 0.75, 0.75, 0.35));
   g.add(at(bx(0.3, 0.05, 0.05, MAT.black), 0, 1.25, 0.95));
+  return shadows(g);
+}
+
+/** Jet (transpaleteira elétrica com plataforma): corpo laranja, timão, operador em pé atrás.
+ *  O jetão tem garfo comprido e leva 2 paletes. Frente -Z (garfos). */
+export function makeJet(jetao = false) {
+  const g = new THREE.Group();
+  const L = jetao ? 2.4 : 1.2;
+  for (const s of [-1, 1]) g.add(at(bx(0.18, 0.08, L, MAT.steel), s * 0.28, 0.08, -L / 2 - 0.1));      // garfos
+  g.add(at(rbox(0.85, 1.05, 0.6, 0.08, MAT.forklift), 0, 0.6, 0.25));                                    // corpo (bateria/motor)
+  g.add(at(bx(0.86, 0.12, 0.62, MAT.black), 0, 1.16, 0.25));
+  g.add(at(bx(0.8, 0.06, 0.55, MAT.black), 0, 0.12, 0.85));                                              // plataforma
+  g.add(at(cyl(0.025, 0.025, 0.7, MAT.black, 6), 0, 1.35, 0.15, 0.3));                                   // timão
+  g.add(at(bx(0.42, 0.06, 0.08, MAT.black), 0, 1.68, 0.02));
+  g.add(at(bx(0.06, 0.12, 0.06, MAT.light), 0.3, 1.0, -0.06));
+  g.add(at(wheel(0.14, 0.12), 0, 0.14, 0.4));
+  const forks = new THREE.Group(); g.add(forks);
+  g.userData.forks = forks; g.userData.L = L;
   return shadows(g);
 }
 

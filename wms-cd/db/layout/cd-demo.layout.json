@@ -123,7 +123,7 @@
   "docks": {
     "receiving": 2,
     "receiving_prefix": "DOCA-REC",
-    "shipping": 4,
+    "shipping": 6,
     "shipping_prefix": "DOCA-EXP",
     "wall": "south"
   },

@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { Session, stats, sleep } from './api.js';
 import { buildScenario, useCatalog } from './scenario.js';
-import { SPEED, events, log, world, picker, forklift, packer, auditor, loader, coordinator } from './agents.js';
+import { SPEED, events, log, world, picker, forklift, packer, auditor, loader, coordinator, jet, repositor } from './agents.js';
 
 /**
  * SIMULADOR DE TURNO — operadores virtuais trabalhando pela API real.
@@ -24,6 +24,8 @@ const TEAM = {
   coord: ['CRACHA-0100', '9999'],
   pickers: ['0500', '0501', '0502', '0503', '0504', '0505', '0506', '0507', '0508', '0509', '0510', '0511'].map((n) => [`CRACHA-${n}`, '1234']),
   forklifts: ['0400', '0401', '0402'].map((n) => [`CRACHA-${n}`, '1234']),
+  jets: ['0800', '0801', '0802'].map((n) => [`CRACHA-${n}`, '1234']),
+  repositores: ['0900', '0901'].map((n) => [`CRACHA-${n}`, '1234']),
   packers: [['CRACHA-0600', 'MIUDEZA'], ['CRACHA-0601', 'NOBRE'], ['CRACHA-0602', null], ['CRACHA-0603', null]] as [string, string | null][],
   loaders: ['0700', '0701', '0702'].map((n) => [`CRACHA-${n}`, '1234']),
   auditor: ['CRACHA-0200', '1234'],
@@ -97,6 +99,9 @@ async function main() {
   const login = (b: string[]) => new Session(b[0], b[1]).login();
   const pickers = await Promise.all(TEAM.pickers.map(login));
   const forklifts = await Promise.all(TEAM.forklifts.map(login));
+  // jets e repositores só existem no banco novo (layout real); no antigo o login falha e eles ficam de fora
+  const jets = (await Promise.all(TEAM.jets.map((b) => login(b).catch(() => null)))).filter(Boolean) as any[];
+  const repositores = (await Promise.all(TEAM.repositores.map((b) => login(b).catch(() => null)))).filter(Boolean) as any[];
   const packers = await Promise.all(TEAM.packers.map(([b]) => new Session(b, '1234').login()));
   const loaders = await Promise.all(TEAM.loaders.map(login));
   const aud = await login(TEAM.auditor);
@@ -106,6 +111,8 @@ async function main() {
     coordinator(coord, MAX_ACTIVE, () => ourLoads, MANUAL),
     ...pickers.map((s) => picker(s)),
     ...forklifts.map((s) => forklift(s)),
+    ...jets.map((s, i) => jet(s, i === 2)),
+    ...repositores.map((s) => repositor(s)),
     ...packers.map((s, i) => packer(s, TEAM.packers[i][1])),
     ...loaders.map((s) => loader(s, { badge: TEAM.coord[0], pin: TEAM.coord[1] }, claimed)),
     auditor(aud),

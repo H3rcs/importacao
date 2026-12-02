@@ -212,6 +212,8 @@ def main():
     # ---------------- tempo ----------------
     starts = [float(p['t_claim']) for p in picks] + [float(t['t_arrive']) for t in trucks] + [float(r['t_claim']) for r in reps]
     t0, t1 = min(starts), max(float(t['t_dispatch']) for t in trucks)
+    # o turno do gêmeo termina no último caminhão: paletes que desceram depois ficam para o próximo turno
+    reps = [r for r in reps if float(r['t_done']) <= t1]
     scale = a.shift_hours * 3600.0 / max(1.0, t1 - t0)
     lead = TRUCK_MOVE_MIN + 1.0
     op = lambda t: lead + (float(t) - t0) * scale / 60.0

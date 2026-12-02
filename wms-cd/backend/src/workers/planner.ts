@@ -52,8 +52,8 @@ export async function plannerTick(): Promise<{ allocated: number; replenish: num
       const keepRep: string[] = [], keepCut: string[] = [];
       for (const [productId, d] of demandByProduct) {
         const open = await one(pool,
-          `SELECT COALESCE(SUM(qty_expected), 0) AS q FROM warehouse_tasks
-            WHERE task_type = 'REPLENISH' AND product_id = $1 AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')`, [productId]);
+          `SELECT COALESCE(SUM(COALESCE(repor_qty, qty_expected)), 0) AS q FROM warehouse_tasks
+            WHERE task_type IN ('REPLENISH','VERT_DOWN','HORIZ','REPOS_FLOW') AND product_id = $1 AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')`, [productId]);
         const need = d.qty - Number(open.q);
         if (need <= 0) continue; // já tem palete descendo
         const prod = await one(pool, 'SELECT sku, description FROM products WHERE id = $1', [productId]);
@@ -95,7 +95,7 @@ export async function plannerTick(): Promise<{ allocated: number; replenish: num
       for (const m of minmax) {
         const open = await one(pool,
           `SELECT COUNT(*)::int AS n FROM warehouse_tasks
-            WHERE task_type = 'REPLENISH' AND product_id = $1 AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')`, [m.product_id]);
+            WHERE task_type IN ('REPLENISH','VERT_DOWN','HORIZ','REPOS_FLOW') AND product_id = $1 AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')`, [m.product_id]);
         if (open.n > 0) continue;
         if (auto) {
           const c = await createReplenishments(m.product_id, Number(m.qty_to_replenish), 6, 1);
@@ -138,6 +138,20 @@ export async function createReplenishments(productId: string, qtyNeeded: number,
   let count = 0, qty = 0;
   for (const p of pallets) {
     if (qty >= qtyNeeded && count > 0) break;
+    // CD real: a empilhadeira desce o palete até a tag no chão do prédio; o jet leva o que falta até a apanha
+    const tag = await one(pool,
+      `SELECT c.id FROM locations s JOIN locations c ON c.aisle = s.aisle AND c.bay = s.bay AND c.level = '00' AND c.usage = 'TRANSIT'
+        WHERE s.id = $1 LIMIT 1`, [p.location_id]);
+    if (tag) {
+      const repor = Math.max(1, Math.min(Number(p.qty_on_hand), qtyNeeded - qty));
+      await pool.query(
+        `INSERT INTO warehouse_tasks (warehouse_id, task_type, zone, priority, product_id, lot_id, lpn_id,
+                                      source_location_id, dest_location_id, qty_expected, face_location_id, origin_location_id, repor_qty)
+         VALUES ($1, 'VERT_DOWN', $2, $3, $4, $5, $6, $7, $8, $9, $10, $7, $11)`,
+        [p.warehouse_id, p.zone, priority, productId, p.lot_id, p.lpn_id, p.location_id, tag.id, p.qty_on_hand, face.location_id, repor]);
+      count++; qty += repor;
+      continue;
+    }
     await pool.query(
       `INSERT INTO warehouse_tasks (warehouse_id, task_type, zone, priority, product_id, lot_id, lpn_id,
                                     source_location_id, dest_location_id, qty_expected)

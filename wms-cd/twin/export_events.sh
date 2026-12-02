@@ -35,7 +35,7 @@ SELECT t.id AS task_id, d.zone AS deposito, s.aisle AS src_aisle, s.bay AS src_b
   JOIN locations s ON s.id = t.source_location_id
   JOIN locations d ON d.id = t.dest_location_id
   JOIN products p ON p.id = t.product_id
- WHERE t.task_type = 'REPLENISH' AND t.status = 'COMPLETED'
+ WHERE t.task_type IN ('REPLENISH', 'VERT_DOWN') AND t.status = 'COMPLETED'
  ORDER BY t.started_at"
 
 # Caminhões: chegada no box e saída
@@ -56,7 +56,7 @@ SELECT s.aisle, s.bay, s.level, s.usage, t.zone AS deposito, EXTRACT(EPOCH FROM 
 
 # Ocupação de cada posição de armazenagem no INÍCIO do turno (saldo físico pelo Kardex antes da 1ª tarefa)
 q locations.csv "
-WITH t0 AS (SELECT COALESCE(MIN(started_at), NOW()) AS t FROM warehouse_tasks WHERE task_type IN ('PICK','REPLENISH')),
+WITH t0 AS (SELECT COALESCE(MIN(started_at), NOW()) AS t FROM warehouse_tasks WHERE task_type IN ('PICK','REPLENISH','VERT_DOWN')),
 mv AS (
   SELECT dest_location_id AS loc, quantity AS q FROM stock_moves, t0 WHERE executed_at < t0.t
   UNION ALL

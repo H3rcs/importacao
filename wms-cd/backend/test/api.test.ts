@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { buildApp } from '../src/app.js';
 import { pool } from '../src/lib/db.js';
-import { plannerTick } from '../src/workers/planner.js';
+import { plannerTick, createReplenishments } from '../src/workers/planner.js';
 
 const app = buildApp();
 const tokens: Record<string, string> = {};
@@ -71,6 +71,7 @@ beforeAll(async () => {
   tokens.packer = await login('CRACHA-0600', '1234');
   tokens.forklift = await login('CRACHA-0400', '1234');
   tokens.auditor = await login('CRACHA-0200', '1234');
+  tokens.jet = await login('CRACHA-0800', '1234');
 });
 afterAll(async () => { await app.close(); await pool.end(); });
 
@@ -340,6 +341,70 @@ describe('fluxo completo da carga com travas', () => {
     expect((await call('coord', 'POST', `/torre/enderecos/${encodeURIComponent(face)}/bloqueio`, { bloquear: false })).statusCode).toBe(200);
     expect((await pool.query('SELECT is_pickable FROM locations WHERE barcode = $1', [face])).rows[0].is_pickable).toBe(true);
     await pool.query(`UPDATE cycle_count_tasks SET status = 'REJECTED' WHERE trigger_source = 'AD_HOC'`);
+  });
+
+  it('reposição real: empilhadeira desce, jet repõe, sobra volta e a empilhadeira sobe no mesmo endereço', async () => {
+    // palete lacrado no pulmão + tag no chão do mesmo prédio
+    const p = (await pool.query(
+      `SELECT q.product_id, q.lpn_id, q.location_id, q.qty_on_hand, l.aisle, l.bay, l.zone, l.warehouse_id
+         FROM stock_quants q JOIN locations l ON l.id = q.location_id JOIN lpns x ON x.id = q.lpn_id
+        WHERE l.usage = 'BULK_STORAGE' AND x.status = 'SEALED' AND q.qty_on_hand > 2 AND q.qty_reserved = 0 AND q.status = 'AVAILABLE'
+          AND EXISTS (SELECT 1 FROM sku_location_rules r WHERE r.product_id = q.product_id)
+          AND NOT EXISTS (SELECT 1 FROM warehouse_tasks t WHERE t.lpn_id = q.lpn_id AND t.status IN ('PENDING','ASSIGNED','IN_PROGRESS'))
+        LIMIT 1`)).rows[0];
+    expect(p).toBeTruthy();
+    // tag no chão de todo prédio de pulmão onde há palete do produto (o planejador escolhe o palete por FEFO)
+    await pool.query(`INSERT INTO locations (warehouse_id, barcode, usage, zone, aisle, bay, level, position, check_digit)
+                      SELECT DISTINCT l.warehouse_id, 'TAG-' || l.aisle || '-' || l.bay, 'TRANSIT'::location_usage, l.zone, l.aisle, l.bay, '00', '00', '77'
+                        FROM stock_quants q JOIN locations l ON l.id = q.location_id
+                       WHERE q.product_id = $1 AND l.usage = 'BULK_STORAGE'
+                      ON CONFLICT (barcode) DO NOTHING`, [p.product_id]);
+    await pool.query(`UPDATE warehouse_tasks SET status = 'CANCELLED' WHERE product_id = $1 AND status IN ('PENDING','ASSIGNED')`, [p.product_id]);
+    const face = (await pool.query('SELECT location_id FROM sku_location_rules WHERE product_id = $1', [p.product_id])).rows[0].location_id;
+    const faceQty = async () => Number((await pool.query('SELECT COALESCE(SUM(qty_on_hand),0) AS q FROM stock_quants WHERE location_id = $1 AND product_id = $2', [face, p.product_id])).rows[0].q);
+    const before = await faceQty();
+    const r = await createReplenishments(p.product_id, 1, 1, 1);
+    expect(r.count).toBe(1);
+    const vd = (await pool.query(`SELECT t.lpn_id, t.source_location_id, (SELECT SUM(qty_on_hand) FROM stock_quants q WHERE q.lpn_id = t.lpn_id) AS q
+                                    FROM warehouse_tasks t WHERE t.product_id = $1 AND t.task_type = 'VERT_DOWN' AND t.status = 'PENDING'`, [p.product_id])).rows[0];
+    expect(vd).toBeTruthy();
+    const run = async (who: string, type: string) => {
+      const c = (await call(who, 'POST', '/rf/tasks/claim', { type })).json();
+      expect(c.task?.task_type).toBe(type);
+      const ok = await call(who, 'POST', `/rf/tasks/${c.task.id}/confirm`, { checkDigit: c.task.source_check });
+      expect(ok.statusCode).toBe(200);
+      return ok.json();
+    };
+    // o separador não faz movimento horizontal
+    expect((await call('picker', 'POST', '/rf/tasks/claim', { type: 'HORIZ' })).statusCode).toBe(403);
+    await run('forklift', 'VERT_DOWN');
+    const h = await run('jet', 'HORIZ');
+    expect(h.reposto).toBe(1);
+    expect(h.sobra).toBe(true);
+    expect(await faceQty()).toBe(before + 1);
+    await run('forklift', 'VERT_UP');
+    // a sobra voltou para o MESMO endereço de pulmão, com 1 unidade a menos
+    const back = (await pool.query('SELECT location_id, SUM(qty_on_hand) AS q FROM stock_quants WHERE lpn_id = $1 AND qty_on_hand > 0 GROUP BY 1', [vd.lpn_id])).rows;
+    expect(back.length).toBe(1);
+    expect(back[0].location_id).toBe(vd.source_location_id);
+    expect(Number(back[0].q)).toBe(Number(vd.q) - 1);
+    expect(await drift()).toBe(0);
+  });
+
+  it('separação por mapa: o separador recebe o mapa inteiro (CARGA.DEPÓSITO.PALETE) e segue o caminho', async () => {
+    const id = await importLoad('T-MAPA', 5, [[{ sku: 'SKU-1001', qty: 1 }, { sku: 'SKU-1002', qty: 1 }, { sku: 'SKU-1003', qty: 1 }]]);
+    const rel = await call('coord', 'POST', `/loads/${id}/release-wave`);
+    expect(rel.statusCode).toBe(200);
+    await plannerTick();
+    const ts = (await pool.query(`SELECT mapa FROM warehouse_tasks WHERE load_id = $1 AND task_type = 'PICK'`, [id])).rows;
+    expect(ts.length).toBeGreaterThan(0);
+    expect(ts.every((t: any) => /^T-MAPA\.\d\d\.\d+$/.test(t.mapa))).toBe(true);
+    const c = (await call('picker2', 'POST', '/rf/tasks/claim', { type: 'PICK' })).json();
+    const mapa = c.task.mapa;
+    const doMapa = (await pool.query(`SELECT status, assigned_operator_id FROM warehouse_tasks WHERE mapa = $1`, [mapa])).rows;
+    expect(doMapa.every((t: any) => t.status === 'ASSIGNED' && t.assigned_operator_id === doMapa[0].assigned_operator_id)).toBe(true);
+    await workUntilStaged(id);
+    expect(await drift()).toBe(0);
   });
 
   it('o banco recusa salto de estado mesmo vindo de fora da API', async () => {

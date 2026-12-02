@@ -3,7 +3,7 @@ import { pool, one, type Db } from './db.js';
 import { ApiError, forbidden } from './errors.js';
 import { sha256 } from './ids.js';
 
-export type Role = 'RECEIVER' | 'FORKLIFT' | 'PICKER' | 'PACKER' | 'AUDITOR' | 'COORDINATOR' | 'ADMIN';
+export type Role = 'RECEIVER' | 'FORKLIFT' | 'PICKER' | 'PACKER' | 'AUDITOR' | 'COORDINATOR' | 'ADMIN' | 'JET' | 'REPLENISHER';
 
 export interface SessionUser {
   id: string;
@@ -26,12 +26,14 @@ export const RBAC = {
   releaseWave: ['COORDINATOR', 'ADMIN'],
   pick: ['PICKER'],
   replenish: ['FORKLIFT'],
+  jet: ['JET'],
+  repositor: ['REPLENISHER'],
   pack: ['PACKER'],
   load: ['PACKER', 'COORDINATOR'],
   dispatch: ['PACKER', 'COORDINATOR'],
   count: ['AUDITOR'],
   damage: ['RECEIVER', 'FORKLIFT', 'PICKER', 'PACKER', 'AUDITOR', 'COORDINATOR'],
-  view: ['RECEIVER', 'FORKLIFT', 'PICKER', 'PACKER', 'AUDITOR', 'COORDINATOR', 'ADMIN'],
+  view: ['RECEIVER', 'FORKLIFT', 'PICKER', 'PACKER', 'AUDITOR', 'COORDINATOR', 'ADMIN', 'JET', 'REPLENISHER'],
   approve: ['COORDINATOR'],
 } satisfies Record<string, Role[]>;
 

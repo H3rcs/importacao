@@ -86,3 +86,6 @@ select{font:inherit;background:#0b1322;color:var(--tx);border:1px solid var(--ln
 .mini{background:none;border:1px solid var(--ln);color:var(--tx);border-radius:6px;padding:1px 7px;font-size:11px;margin:2px 2px 0 0;min-height:22px;cursor:pointer}
 .mini:hover{border-color:var(--am)}
 a.sku{color:var(--tx);cursor:pointer;text-decoration:underline dotted #8fb4f4}
+
+.tabs button{font-size:12px;padding:12px 0}
+.tabs i{margin-left:1px;padding:0 5px}

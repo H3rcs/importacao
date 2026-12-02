@@ -174,7 +174,18 @@ USERS = [
     ("CRACHA-0700", "Carregador Yago",     "PACKER",      "1234"),
     ("CRACHA-0701", "Carregador Zeca",     "PACKER",      "1234"),
     ("CRACHA-0702", "Carregadora Alana",   "PACKER",      "1234"),
+    # reposição como no CD: jets levam o palete do chão até a apanha; repositor abastece o flowrack
+    ("CRACHA-0800", "Jet Bruno",           "JET",         "1234"),
+    ("CRACHA-0801", "Jet Caio",            "JET",         "1234"),
+    ("CRACHA-0802", "Jetão Dario",         "JET",         "1234"),
+    ("CRACHA-0900", "Repositor Edson",     "REPLENISHER", "1234"),
+    ("CRACHA-0901", "Repositora Fatima",   "REPLENISHER", "1234"),
 ]
+# separadores fixos no flowrack, cerca de 3 letras cada (só no layout real)
+LETRAS = {"CRACHA-0503": "A,B,C", "CRACHA-0504": "D,E,F", "CRACHA-0505": "G,H"}
+# equipamento de cada operador (as 3 empilhadeiras e os 3 jets são laranja; o jetão leva 2 paletes)
+EQUIPMENT = {"CRACHA-0400": "EMPILHADEIRA", "CRACHA-0401": "EMPILHADEIRA", "CRACHA-0402": "EMPILHADEIRA",
+             "CRACHA-0800": "JET", "CRACHA-0801": "JET", "CRACHA-0802": "JETAO"}
 
 CUSTOMERS = [
     ("CLI-10001", "MERCADINHO BOA ESPERANCA"),
@@ -260,6 +271,13 @@ def build_real_locations(layout, real):
                     seen.add(code)
                     locs.append((code, "BULK_STORAGE", dep, rua, str(b), f"{lv:02d}", f"{ap:02d}", 0, False))
 
+    def chao(dep, rua, b):
+        # tag no chão, no pé do prédio: onde a empilhadeira deixa o palete e o jet busca (nível 0)
+        code = f"{DEP_CODE[dep]}.{int(rua):03d}.{b}.0.0"
+        if code not in seen:
+            seen.add(code)
+            locs.append((code, "TRANSIT", dep, rua, str(b), "00", "00", 0, False))
+
     for idx, rua in enumerate(ruas):
         por_predio = {}
         for bay, end, dep, uso, sit in real["ruas"][rua]["enderecos"]:
@@ -282,6 +300,7 @@ def build_real_locations(layout, real):
         for b in order:
             if b in gap_pulmao:
                 pulmao(real["ruas"][rua]["deposito_principal"], rua, b, gap_pulmao[b])
+                chao(real["ruas"][rua]["deposito_principal"], rua, b)
                 continue
             items = por_predio[b]
             # posição física pelo apto: o mesmo apto em dois depósitos ocupa o mesmo lugar
@@ -293,8 +312,13 @@ def build_real_locations(layout, real):
                 locs.append((code, usage, dep, rua, str(b), "01", f"{slot[ap]:02d}", seq if pick else 0, pick))
             dom = max({x[1] for x in items}, key=lambda d: sum(1 for x in items if x[1] == d))
             pulmao(dom, rua, b, 2)
+            chao(dom, rua, b)
     fr, rf = layout["flow_rack"], real["flowrack"]
     pulm = rf.get("pulmao", {})
+    # pontos de entrada do flowrack (M): dois por andar, onde o repositor pega o palete
+    for floor in rf["andares"]:
+        for letter in fr.get("pontos_entrada", ["A", "H"]):
+            locs.append((f"05.{letter}{floor}.100.10.10", "TRANSIT", fr["zone"], letter, "0", f"{floor:02d}", "00", 0, False))
     for floor in rf["andares"]:
         for letter in rf["corredores"]:
             # canais de apanha e pulmão (meio palete nas pontas dos módulos) na ordem física da numeração
@@ -461,8 +485,10 @@ def main(path):
 
     w("-- Usuários (PIN em bcrypt via pgcrypto; demo: operadores 1234, coordenação 9999, admin 0000)")
     for badge, name, role, pin in USERS:
-        w(f"INSERT INTO users (warehouse_id, badge_code, full_name, pin_hash, role) VALUES "
-          f"((SELECT id FROM warehouses WHERE code={q(wh['code'])}), {q(badge)}, {q(name)}, crypt({q(pin)}, gen_salt('bf', 8)), {q(role)});")
+        eq, lt = EQUIPMENT.get(badge), LETRAS.get(badge) if layout.get("enderecos") else None
+        w(f"INSERT INTO users (warehouse_id, badge_code, full_name, pin_hash, role, equipment, letras) VALUES "
+          f"((SELECT id FROM warehouses WHERE code={q(wh['code'])}), {q(badge)}, {q(name)}, crypt({q(pin)}, gen_salt('bf', 8)), {q(role)}, "
+          f"{q(eq) if eq else 'NULL'}, {q(lt) if lt else 'NULL'});")
     w("")
 
     # Slotting: químicos na zona Q; demais na zona A, itens A primeiro no caminho S-Shape

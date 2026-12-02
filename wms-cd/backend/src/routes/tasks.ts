@@ -6,12 +6,16 @@ import { idempotent } from '../lib/idem.js';
 import { derivedUuid } from '../lib/ids.js';
 import { advanceLoad, audit, closeOrdersAndStage } from '../lib/ops.js';
 
-const TYPE_ROLES: Record<string, readonly Role[]> = { PICK: RBAC.pick, PACK: RBAC.pack, REPLENISH: RBAC.replenish };
-const ALL_FLOOR: Role[] = ['PICKER', 'PACKER', 'FORKLIFT'];
+const TYPE_ROLES: Record<string, readonly Role[]> = {
+  PICK: RBAC.pick, PACK: RBAC.pack, REPLENISH: RBAC.replenish,
+  // reposição como no CD: vertical (empilhadeira), horizontal (jet), abastecimento do flowrack (repositor)
+  VERT_DOWN: RBAC.replenish, VERT_UP: RBAC.replenish, HORIZ: RBAC.jet, HORIZ_RET: RBAC.jet, REPOS_FLOW: RBAC.repositor,
+};
+const ALL_FLOOR: Role[] = ['PICKER', 'PACKER', 'FORKLIFT', 'JET', 'REPLENISHER'];
 
 const TASK_VIEW = `
   SELECT t.id, t.task_type, t.zone, t.status, t.priority, t.qty_expected, t.qty_confirmed, t.lpn_id, t.lot_id,
-         t.load_id, t.order_line_id, t.assigned_operator_id, t.parent_task_id,
+         t.load_id, t.order_line_id, t.assigned_operator_id, t.parent_task_id, t.mapa,
          p.sku, p.description,
          s.barcode AS source, s.check_digit AS source_check, s.usage AS source_usage,
          d.barcode AS dest, d.check_digit AS dest_check,
@@ -54,18 +58,146 @@ async function createPackTask(db: Db, t: any, qty: number) {
     [t.warehouse_id, t.zone, t.priority, t.wave_code, t.product_id, t.lot_id, t.dest_location_id, qty, t.load_id, t.order_line_id, t.id]);
 }
 
+// ---------------- reposição: vertical -> horizontal -> (repositor) -> sobra -> vertical ----------------
+async function nextTask(db: Db, t: any, type: string, src: string, dst: string, qty: number) {
+  await db.query(
+    `INSERT INTO warehouse_tasks (warehouse_id, task_type, zone, priority, product_id, lot_id, lpn_id, source_location_id, dest_location_id,
+                                  qty_expected, parent_task_id, face_location_id, origin_location_id, repor_qty)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [t.warehouse_id, type, t.zone, t.priority, t.product_id, t.lot_id, t.lpn_id, src, dst, qty, t.id,
+     t.face_location_id, t.origin_location_id, t.repor_qty]);
+}
+async function lpnQty(db: Db, lpnId: string, locId: string) {
+  return Number((await one(db, `SELECT COALESCE(SUM(qty_on_hand), 0) AS q FROM stock_quants WHERE lpn_id = $1 AND location_id = $2`, [lpnId, locId])).q);
+}
+/** Tira do palete (no endereço src) a quantidade pedida e deixa solta na apanha. Devolve quanto tirou. */
+async function takeFromLpn(db: Db, key: string, t: any, srcLoc: string, faceLoc: string, qty: number, userId: string) {
+  const qs = await all(db, `SELECT product_id, lot_id, status, qty_on_hand FROM stock_quants
+                             WHERE lpn_id = $1 AND location_id = $2 AND qty_on_hand > 0 AND status = 'AVAILABLE'
+                             ORDER BY lot_id NULLS FIRST`, [t.lpn_id, srcLoc]);
+  let left = qty, n = 0;
+  for (const q of qs) {
+    if (left <= 0) break;
+    const take = Math.min(left, Number(q.qty_on_hand));
+    await db.query(
+      `SELECT fn_execute_stock_move_v2($1, 'REPLENISHMENT', $2, $3, $4, $5, $6, 'AVAILABLE', 'AVAILABLE', $7, $8, 'REPOSICAO', $9, FALSE, TRUE, NULL)`,
+      [derivedUuid(key, `repor-${n++}`), q.product_id, q.lot_id, t.lpn_id, srcLoc, faceLoc, take, `REP-${t.id.slice(0, 8)}`, userId]);
+    left -= take;
+  }
+  return qty - left;
+}
+async function tagOf(db: Db, locId: string) {
+  return one(db, `SELECT c.id FROM locations p JOIN locations c ON c.aisle = p.aisle AND c.bay = p.bay AND c.level = '00' AND c.usage = 'TRANSIT'
+                   WHERE p.id = $1 LIMIT 1`, [locId]);
+}
+async function confirmChain(db: Db, key: string, t: any, userId: string) {
+  const ref = `REP-${t.id.slice(0, 8)}`;
+  const move = (dst: string, kind = 'REPLENISHMENT') => db.query(`SELECT fn_move_lpn_tree($1, $2, $3, $4, $5)`, [t.lpn_id, dst, kind, ref, userId]);
+  const consumed = async (loc: string) => {
+    if ((await lpnQty(db, t.lpn_id, loc)) > 0) return false;
+    await db.query(`UPDATE lpns SET status = 'CONSUMED' WHERE id = $1`, [t.lpn_id]);
+    return true;
+  };
+  if (t.task_type === 'VERT_DOWN') {           // empilhadeira: pulmão -> chão (tag)
+    await move(t.dest_location_id);
+    const face = await one(db, 'SELECT id, usage, level, aisle FROM locations WHERE id = $1', [t.face_location_id]);
+    let dst = face.id;
+    if (face.usage === 'FLOW_RACK') {            // Nobre: o jet leva até o ponto de entrada do andar
+      const lado = 'ABCD'.includes(face.aisle) ? 'A' : 'H';
+      const m = await one(db, `SELECT id FROM locations WHERE usage = 'TRANSIT' AND zone = 'NOBRE' AND level = $1
+                                ORDER BY (aisle = $2) DESC LIMIT 1`, [face.level, lado]);
+      if (m) dst = m.id;
+    }
+    await nextTask(db, t, 'HORIZ', t.dest_location_id, dst, Number(t.repor_qty));
+    return { desceu: true };
+  }
+  if (t.task_type === 'HORIZ') {               // jet: chão -> apanha (repõe e a sobra volta para a tag) ou -> ponto M
+    const dst = await one(db, 'SELECT usage FROM locations WHERE id = $1', [t.dest_location_id]);
+    if (dst.usage === 'TRANSIT') {
+      await move(t.dest_location_id);
+      await nextTask(db, t, 'REPOS_FLOW', t.dest_location_id, t.face_location_id, Number(t.repor_qty));
+      return { noPonto: true };
+    }
+    const reposto = await takeFromLpn(db, key, t, t.source_location_id, t.dest_location_id, Number(t.repor_qty), userId);
+    if (!(await consumed(t.source_location_id))) {
+      await nextTask(db, t, 'VERT_UP', t.source_location_id, t.origin_location_id, await lpnQty(db, t.lpn_id, t.source_location_id));
+      return { reposto, sobra: true };
+    }
+    return { reposto, sobra: false };
+  }
+  if (t.task_type === 'REPOS_FLOW') {          // repositor: ponto M -> canal do flowrack
+    const reposto = await takeFromLpn(db, key, t, t.source_location_id, t.dest_location_id, Number(t.repor_qty), userId);
+    if (!(await consumed(t.source_location_id))) {
+      const tag = await tagOf(db, t.origin_location_id);
+      await nextTask(db, t, 'HORIZ_RET', t.source_location_id, tag.id, await lpnQty(db, t.lpn_id, t.source_location_id));
+      return { reposto, sobra: true };
+    }
+    return { reposto, sobra: false };
+  }
+  if (t.task_type === 'HORIZ_RET') {           // jet: sobra do ponto M de volta para a tag
+    await move(t.dest_location_id, 'INTERNAL_TRANSFER');
+    await nextTask(db, t, 'VERT_UP', t.dest_location_id, t.origin_location_id, Number(t.qty_expected));
+    return { voltou: true };
+  }
+  await move(t.dest_location_id, 'INTERNAL_TRANSFER');   // VERT_UP: empilhadeira sobe a sobra para o MESMO pulmão
+  return { guardou: true };
+}
+
+/**
+ * Separação por mapa: nos porta-paletes o separador recebe o MAPA inteiro (todas as linhas do palete,
+ * no caminho de separação); no flowrack fica fixo nas letras dele e pega o item da caixa que está passando.
+ */
+async function claimPick(db: Db, userId: string, wh: string) {
+  const u = await one(db, 'SELECT letras FROM users WHERE id = $1', [userId]);
+  if (u?.letras) {
+    const letras = String(u.letras).split(',').map((x) => x.trim()).filter(Boolean);
+    const r = await one(db,
+      `SELECT t.id FROM warehouse_tasks t JOIN locations s ON s.id = t.source_location_id
+        WHERE t.warehouse_id = $1 AND t.task_type = 'PICK' AND t.status = 'PENDING' AND s.usage = 'FLOW_RACK' AND s.aisle = ANY($2)
+        ORDER BY t.priority, t.mapa NULLS LAST, s.pick_sequence LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, [wh, letras]);
+    if (!r) return null;
+    await db.query(`UPDATE warehouse_tasks SET status = 'ASSIGNED', assigned_operator_id = $2, started_at = NOW() WHERE id = $1`, [r.id, userId]);
+    return one(db, `${TASK_VIEW} WHERE t.id = $1`, [r.id]);
+  }
+  const m = await one(db,
+    `SELECT t.mapa FROM warehouse_tasks t JOIN locations s ON s.id = t.source_location_id
+      WHERE t.warehouse_id = $1 AND t.task_type = 'PICK' AND t.status = 'PENDING' AND t.mapa IS NOT NULL AND s.usage <> 'FLOW_RACK'
+        AND pg_try_advisory_xact_lock(hashtext(t.mapa))
+      ORDER BY t.priority, t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, [wh]);
+  if (!m) return null;
+  await db.query(`UPDATE warehouse_tasks SET status = 'ASSIGNED', assigned_operator_id = $2, started_at = NOW()
+                   WHERE mapa = $1 AND task_type = 'PICK' AND status = 'PENDING'`, [m.mapa, userId]);
+  return one(db, `${TASK_VIEW} WHERE t.assigned_operator_id = $1 AND t.mapa = $2 AND t.status = 'ASSIGNED' ORDER BY s.pick_sequence LIMIT 1`, [userId, m.mapa]);
+}
+
 export default async function taskRoutes(app: FastifyInstance) {
   /** Próxima tarefa da fila (SKIP LOCKED): ninguém pega a mesma tarefa, ninguém escolhe fora da fila. */
   app.post('/rf/tasks/claim', { preHandler: requireRole(ALL_FLOOR) }, async (req, reply) =>
     idempotent(req, reply, 'POST /rf/tasks/claim', async (db) => {
-      const { type, zone } = (req.body ?? {}) as { type?: string; zone?: string };
+      const { type, zone, extra } = (req.body ?? {}) as { type?: string; zone?: string; extra?: boolean };
       const tt = String(type ?? '').toUpperCase();
       if (!TYPE_ROLES[tt]) throw bad('TASK_TYPE', 'Tipo de tarefa inválido.');
       if (!TYPE_ROLES[tt].includes(req.user!.role)) throw forbidden();
       // tarefa que já está com o operador volta para ele (aparelho reiniciou, Wi-Fi caiu)
       const mine = await one(db, `${TASK_VIEW} WHERE t.assigned_operator_id = $1 AND t.task_type = $2
-                                   AND t.status IN ('ASSIGNED','IN_PROGRESS') ORDER BY t.started_at LIMIT 1`, [req.user!.id, tt]);
-      if (mine) return { task: mine, resumed: true, severity: 'INFO' };
+                                   AND t.status IN ('ASSIGNED','IN_PROGRESS') ORDER BY t.status = 'IN_PROGRESS' DESC, t.started_at, s.pick_sequence LIMIT 1`, [req.user!.id, tt]);
+      // o jetão leva dois paletes: pode pegar uma segunda tarefa horizontal com a primeira aberta
+      let jetao = false;
+      if (mine && extra && tt === 'HORIZ') {
+        const u = await one(db, `SELECT equipment FROM users WHERE id = $1`, [req.user!.id]);
+        const n = await one(db, `SELECT COUNT(*)::int AS n FROM warehouse_tasks WHERE assigned_operator_id = $1 AND task_type = 'HORIZ'
+                                  AND status IN ('ASSIGNED','IN_PROGRESS')`, [req.user!.id]);
+        jetao = u?.equipment === 'JETAO' && n.n < 2;
+      }
+      if (mine && !jetao) return { task: mine, resumed: true, severity: 'INFO' };
+      if (tt === 'PICK') {
+        const got = await claimPick(db, req.user!.id, req.user!.warehouseId);
+        if (got) return { task: got, resumed: false, severity: 'INFO' };
+        // com separadores fixos no flowrack, os demais não pegam item do flowrack
+        if (await one(db, `SELECT 1 FROM users WHERE letras IS NOT NULL AND active LIMIT 1`)) {
+          return { task: null, severity: 'INFO', message: 'Sem mapa na fila agora.' };
+        }
+      }
       const r = await one(db, 'SELECT fn_claim_next_task($1, $2, $3, $4) AS id', [req.user!.warehouseId, tt, zone ?? null, req.user!.id]);
       if (!r.id) return { task: null, severity: 'INFO', message: 'Sem tarefas na fila agora.' };
       const task = await one(db, `${TASK_VIEW} WHERE t.id = $1`, [r.id]);
@@ -126,6 +258,13 @@ export default async function taskRoutes(app: FastifyInstance) {
         await db.query(`UPDATE lpns SET status = 'CONSUMED' WHERE id = $1`, [t.lpn_id]);
         await db.query(`UPDATE warehouse_tasks SET status = 'COMPLETED', qty_confirmed = qty_expected, completed_at = NOW() WHERE id = $1`, [t.id]);
         return { ok: true, replenished: Number(t.qty_expected), severity: 'INFO' };
+      }
+      if (['VERT_DOWN', 'HORIZ', 'REPOS_FLOW', 'HORIZ_RET', 'VERT_UP'].includes(t.task_type)) {
+        checkScan(src.check_digit, body.checkDigit, 'Endereço de origem');
+        await startTask(db, t);
+        const r = await confirmChain(db, key, t, user.id);
+        await db.query(`UPDATE warehouse_tasks SET status = 'COMPLETED', qty_confirmed = qty_expected, completed_at = NOW() WHERE id = $1`, [t.id]);
+        return { ok: true, ...r, severity: 'INFO' };
       }
       throw bad('TASK_TYPE', 'Tipo de tarefa sem confirmação.');
     }));

@@ -50,15 +50,17 @@ export default async function torreRoutes(app: FastifyInstance) {
   /** Fotografia ao vivo: equipe com a tarefa de cada um, cargas, decisões, alertas e autonomia. */
   app.get('/torre/estado', { preHandler: requireRole(RBAC.view) }, async () => {
     const equipe = await all(pool,
-      `SELECT u.id, u.full_name AS nome, u.badge_code AS cracha, u.role AS papel,
-              t.id AS tarefa_id, t.task_type AS tipo, t.status, t.started_at AS desde, s.barcode AS origem, d.barcode AS destino,
+      `SELECT u.id, u.full_name AS nome, u.badge_code AS cracha, u.role AS papel, u.equipment AS equipamento,
+              t.id AS tarefa_id, t.task_type AS tipo, t.mapa, u.letras,
+              (SELECT COUNT(*) FILTER (WHERE m.status IN ('COMPLETED','SHORTED')) || '/' || COUNT(*) FROM warehouse_tasks m WHERE m.mapa = t.mapa AND m.task_type = 'PICK') AS mapa_prog, t.status, t.started_at AS desde, s.barcode AS origem, d.barcode AS destino,
               p.sku, p.description AS produto, t.qty_expected AS qtd, ld.load_number AS carga, lp.lpn_code AS palete,
               cc.barcode AS contando, last.barcode AS ultimo
          FROM users u
          JOIN LATERAL (SELECT 1 FROM rf_sessions rs WHERE rs.user_id = u.id AND NOT rs.revoked AND rs.expires_at > NOW()
                           AND rs.last_activity_at > NOW() - INTERVAL '15 minutes' LIMIT 1) sess ON TRUE
-         LEFT JOIN LATERAL (SELECT * FROM warehouse_tasks w WHERE w.assigned_operator_id = u.id
-                               AND w.status IN ('ASSIGNED','IN_PROGRESS') ORDER BY w.started_at LIMIT 1) t ON TRUE
+         LEFT JOIN LATERAL (SELECT w.* FROM warehouse_tasks w LEFT JOIN locations ws ON ws.id = w.source_location_id
+                             WHERE w.assigned_operator_id = u.id AND w.status IN ('ASSIGNED','IN_PROGRESS')
+                             ORDER BY w.status = 'IN_PROGRESS' DESC, w.started_at, ws.pick_sequence LIMIT 1) t ON TRUE
          LEFT JOIN locations s ON s.id = t.source_location_id
          LEFT JOIN locations d ON d.id = t.dest_location_id
          LEFT JOIN products p ON p.id = t.product_id
@@ -68,7 +70,7 @@ export default async function torreRoutes(app: FastifyInstance) {
                                WHERE c.counted_by = u.id AND c.status = 'IN_PROGRESS' LIMIT 1) cc ON TRUE
          LEFT JOIN vw_operator_last_location vl ON vl.operator_id = u.id
          LEFT JOIN locations last ON last.id = vl.location_id
-        WHERE u.role IN ('PICKER','FORKLIFT','PACKER','AUDITOR')
+        WHERE u.role IN ('PICKER','FORKLIFT','PACKER','AUDITOR','JET','REPLENISHER')
         ORDER BY u.role, u.badge_code`);
     const cargas = await all(pool,
       `SELECT v.load_id AS id, v.carga, v.nome, v.veiculo, v.box, v.h24, v.loja, v.status, v.etapa, v.s, v.pct, v.estado,
@@ -121,7 +123,18 @@ export default async function torreRoutes(app: FastifyInstance) {
                 COUNT(*) FILTER (WHERE task_type = 'PICK' AND status = 'COMPLETED' AND completed_at > NOW() - INTERVAL '60 minutes')::int AS separadas_1h
            FROM warehouse_tasks`),
     };
-    return { agora: new Date().toISOString(), kpis, equipe, cargas, decisoes: { pendentes, recentes }, alertas, autonomia };
+    // caixas do flowrack viajando na esteira: em que letra está o próximo item de cada caixa
+    const caixas = await all(pool,
+      `SELECT t.mapa, MIN(s.aisle) FILTER (WHERE t.status IN ('PENDING','ASSIGNED','IN_PROGRESS')) AS letra,
+              COUNT(*) FILTER (WHERE t.status IN ('COMPLETED','SHORTED'))::int AS feitos, COUNT(*)::int AS total
+         FROM warehouse_tasks t JOIN locations s ON s.id = t.source_location_id
+        WHERE t.task_type = 'PICK' AND s.usage = 'FLOW_RACK' AND t.mapa IS NOT NULL
+          AND t.created_at > NOW() - INTERVAL '6 hours'
+        GROUP BY t.mapa
+       HAVING COUNT(*) FILTER (WHERE t.status IN ('PENDING','ASSIGNED','IN_PROGRESS')) > 0
+           OR MAX(t.completed_at) > NOW() - INTERVAL '40 seconds'
+        ORDER BY t.mapa LIMIT 40`);
+    return { agora: new Date().toISOString(), kpis, equipe, cargas, decisoes: { pendentes, recentes }, alertas, autonomia, caixas };
   });
 
   /** Um prédio (ou canal do flowrack / rua do blocado): posições, produtos, saldos, bloqueios e tarefas abertas. */
@@ -253,7 +266,7 @@ export default async function torreRoutes(app: FastifyInstance) {
       if (operadorId) {
         const u = await one(db, 'SELECT id, full_name, role FROM users WHERE id = $1 AND active', [operadorId]);
         if (!u) throw notFound('Operador');
-        const ok = { PICK: 'PICKER', PACK: 'PACKER', REPLENISH: 'FORKLIFT' }[t.task_type as 'PICK'];
+        const ok = { PICK: 'PICKER', PACK: 'PACKER', REPLENISH: 'FORKLIFT', VERT_DOWN: 'FORKLIFT', VERT_UP: 'FORKLIFT', HORIZ: 'JET', HORIZ_RET: 'JET', REPOS_FLOW: 'REPLENISHER' }[t.task_type as 'PICK'];
         if (u.role !== ok) throw bad('ROLE', `${u.full_name} não faz tarefas de ${t.task_type}.`);
         await db.query(`UPDATE warehouse_tasks SET status = 'ASSIGNED', assigned_operator_id = $2, started_at = NOW() WHERE id = $1`, [id, operadorId]);
         await audit(db, 'TASK', id, 'REASSIGNED', req.user!.id, { de: t.assigned_operator_id, para: operadorId });
@@ -283,10 +296,12 @@ export default async function torreRoutes(app: FastifyInstance) {
   app.get('/torre/fila', { preHandler: requireRole(RBAC.view) }, async () =>
     all(pool,
       `SELECT t.id, t.task_type AS tipo, t.status, t.priority AS prioridade, s.barcode AS origem, d.barcode AS destino, p.sku,
+              p.description AS produto, x.lpn_code AS palete,
               t.qty_expected AS qtd, l.load_number AS carga, u.full_name AS operador, t.assigned_operator_id AS operador_id
          FROM warehouse_tasks t JOIN products p ON p.id = t.product_id
          JOIN locations s ON s.id = t.source_location_id JOIN locations d ON d.id = t.dest_location_id
+         LEFT JOIN lpns x ON x.id = t.lpn_id
          LEFT JOIN shipment_loads l ON l.id = t.load_id LEFT JOIN users u ON u.id = t.assigned_operator_id
-        WHERE t.status IN ('PENDING','ASSIGNED') ORDER BY t.priority, t.created_at LIMIT 300`));
+        WHERE t.status IN ('PENDING','ASSIGNED','IN_PROGRESS') ORDER BY t.priority, t.created_at LIMIT 300`));
 }
 

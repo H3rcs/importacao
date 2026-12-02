@@ -139,7 +139,12 @@
     "boxes_deep": 7,
     "estimated": [],
     "prefix": "F",
-    "feeds": "CHECKOUT-NOBRE"
+    "feeds": "CHECKOUT-NOBRE",
+    "pontos_entrada": [
+      "A",
+      "H"
+    ],
+    "$pontos_entrada": "dois pontos de entrada por andar (M), onde o repositor manual pega o palete; 05.A1.100.10.10 é real, o segundo (H) é estimado"
   },
   "blocado": {
     "zone": "BLOCADO",
@@ -502,5 +507,6 @@
       "pulmao_a_partir_do_nivel": 3,
       "obs": "passagem livre nos níveis 1 e 2; estante de pulmão do nível 3 para cima"
     }
-  ]
+  ],
+  "reposicao": "vertical_horizontal"
 }

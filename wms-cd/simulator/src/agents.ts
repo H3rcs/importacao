@@ -64,12 +64,27 @@ export async function picker(s: Session) {
   }
 }
 
-/** Empilhadeira: desce palete do pulmão para a apanha e desmonta. */
+/** Empilhadeira: movimento vertical (desce do pulmão para a tag no chão / sobe a sobra de volta).
+ *  No layout de demonstração faz o ressuprimento antigo (pulmão direto para a apanha). */
 export async function forklift(s: Session) {
+  let k = 0;
   while (world.running) {
-    const c = await s.rf('POST', '/rf/tasks/claim', { type: 'REPLENISH' });
-    const t = c.body?.task;
+    let t: any = null;
+    // alterna: sobe sobra (libera o corredor) e desce palete; cai no REPLENISH antigo se não houver
+    for (const type of (k++ % 2 ? ['VERT_UP', 'VERT_DOWN', 'REPLENISH'] : ['VERT_DOWN', 'VERT_UP', 'REPLENISH'])) {
+      const c = await s.rf('POST', '/rf/tasks/claim', { type });
+      t = c.body?.task; if (t) break;
+    }
     if (!t) { await wait(2000, 4000); continue; }
+    if (t.task_type === 'VERT_DOWN' || t.task_type === 'VERT_UP') {
+      await wait(8000, 13000);
+      const r = await s.rf('POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: t.source_check });
+      if (r.ok) { world.counters.replenish++; log('info', t.task_type === 'VERT_DOWN'
+        ? `Mov. vertical: ${s.name} desceu ${t.lpn_code} (${t.sku}) de ${t.source} para o chão`
+        : `Mov. vertical: ${s.name} subiu a sobra ${t.lpn_code} de volta para ${t.dest}`); }
+      else log('warn', `${s.name}: ${r.body?.error?.message ?? r.status}`);
+      continue;
+    }
     await wait(9000, 16000);
     const r = await s.rf('POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: t.source_check });
     if (r.ok) { world.counters.replenish++; log('info', `Ressuprimento: ${t.lpn_code} (${t.sku}) desceu de ${t.source} para ${t.dest}`); }
@@ -198,5 +213,43 @@ export async function coordinator(s: Session, maxActive: number, mine: () => Set
       if (r.ok) log(d.acao === 'CUT_LINE' ? 'bad' : 'info', `Coordenação aprovou: ${d.titulo}`);
     }
     await wait(4000, 6000);
+  }
+}
+
+
+/** Jet: movimento horizontal — leva o palete do chão até a apanha e repõe (a sobra volta para a tag);
+ *  no Nobre leva até o ponto de entrada do andar e busca a sobra de volta. O jetão leva 2 paletes. */
+export async function jet(s: Session, jetao = false) {
+  while (world.running) {
+    const tasks: any[] = [];
+    for (const type of ['HORIZ_RET', 'HORIZ']) {
+      const c = await s.rf('POST', '/rf/tasks/claim', { type });
+      if (c.body?.task) { tasks.push(c.body.task); break; }
+    }
+    if (jetao && tasks[0]?.task_type === 'HORIZ') {
+      const c2 = await s.rf('POST', '/rf/tasks/claim', { type: 'HORIZ', extra: true });
+      if (c2.body?.task && c2.body.task.id !== tasks[0].id) tasks.push(c2.body.task);
+    }
+    if (!tasks.length) { await wait(1500, 3000); continue; }
+    for (const t of tasks) {
+      await wait(6000, 11000);
+      const r = await s.rf('POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: t.source_check });
+      if (r.ok) log('info', t.task_type === 'HORIZ_RET' ? `Mov. horizontal: ${s.name} trouxe a sobra ${t.lpn_code} de ${t.source} para a tag`
+        : `Mov. horizontal: ${s.name} levou ${t.lpn_code} (${t.sku}) até ${t.dest}${r.body?.sobra ? ' · sobra voltou para a tag' : ''}`);
+      else log('warn', `${s.name}: ${r.body?.error?.message ?? r.status}`);
+    }
+  }
+}
+
+/** Repositor manual do flowrack: pega o palete no ponto de entrada do andar e abastece o canal. */
+export async function repositor(s: Session) {
+  while (world.running) {
+    const c = await s.rf('POST', '/rf/tasks/claim', { type: 'REPOS_FLOW' });
+    const t = c.body?.task;
+    if (!t) { await wait(1500, 3000); continue; }
+    await wait(7000, 12000);
+    const r = await s.rf('POST', `/rf/tasks/${t.id}/confirm`, { checkDigit: t.source_check });
+    if (r.ok) log('info', `Flowrack: ${s.name} abasteceu ${t.dest} com ${t.qty_expected} un. de ${t.sku}`);
+    else log('warn', `${s.name}: ${r.body?.error?.message ?? r.status}`);
   }
 }

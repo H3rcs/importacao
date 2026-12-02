@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makePalletLoad } from './visual.js';
+import { buildTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makeJet, makePalletLoad } from './visual.js';
 
 const API = '/api/v1';
 const $ = (id) => document.getElementById(id);
@@ -59,7 +59,8 @@ const DEP = {
 };
 const DEP_NOME = { GRANDEZA: 'Grandeza', MIUDEZA: 'Miudeza', NOBRE: 'Nobre (flowrack)', NOBRE_GRANDEZA: 'Nobre Grandeza (químicos)', BLOCADO: 'Blocado', PESAVEIS: 'Pesáveis' };
 const rgb = (a) => new THREE.Color(a[0] / 255, a[1] / 255, a[2] / 255);
-const ROLE = { PICKER: 'Separador', FORKLIFT: 'Empilhador', PACKER: 'Conferente', AUDITOR: 'Auditor' };
+const ROLE = { PICKER: 'Separador', FORKLIFT: 'Empilhador', PACKER: 'Conferente', AUDITOR: 'Auditor', JET: 'Operador de jet', REPLENISHER: 'Repositor' };
+const ROLE_PL = { PICKER: 'Separadores', FORKLIFT: 'Empilhadeiras', PACKER: 'Conferentes e carregadores', AUDITOR: 'Auditoria', JET: 'Jets', REPLENISHER: 'Repositores do flowrack' };
 
 // ======================= geometria do CD (mesma regra do gêmeo do JaamSim) =======================
 function range(a, b) { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; }
@@ -126,7 +127,18 @@ function buildGeo(L, locais) {
       const x = f.xc + (ch % 2 ? -f.off : f.off), y = f.y0 + (((ch - 1) >> 1) + 0.5) * CL;
       return { x, y, z: (fl - 1) * G.FL_H + 0.5, w: 0.9, d: CL * 0.8, h: 0.35, front: { x: f.xc, y }, kind: 'flow' };
     }
+    if (usage === 'TRANSIT' && /^[A-Z]$/.test(aisle)) {     // ponto de entrada (M) do andar do flowrack
+      const f = G.flow[aisle]; if (!f) return null;
+      const fl = Number(level), x = f.xc + (aisle === 'A' ? -1 : 1) * (0.6 + fl * 1.3), y = f.y0 - 2.2;
+      return { x, y, z: 0, w: 1.0, d: 1.1, h: 1.2, front: { x, y: y - 1.3 }, kind: 'ponto' };
+    }
     const a = Number(aisle);
+    if (usage === 'TRANSIT' && +level === 0) {                // tag no chão, no pé do prédio
+      if (!G.aisleBlock[a] || !bay) return null;
+      const { xc, off } = G.aisle(a), { y } = G.bayY(a, Number(bay));
+      const x = xc + (Number(bay) % 2 ? -1 : 1) * off * 0.35;
+      return { x, y, z: 0, w: 1.0, d: 1.1, h: 1.3, front: { x: xc + (Number(bay) % 2 ? 1 : -1) * off * 0.2, y }, kind: 'tag' };
+    }
     if (bc.startsWith('B-')) {
       const ab = G.aisleBlock[a]; if (!ab) return null;
       const { b, i, n: k } = ab, m = b.w / k, x = b.x + (i + 0.5) * m, np = G.bloc[aisle] ?? 40, y = b.y + (Number(bay) - 0.5) * b.d / np;
@@ -349,7 +361,7 @@ function buildScene(mapa) {
   }
 
   // paletes: base de madeira + carga de caixas com filme (uma instância por endereço; some quando vazio)
-  const store = mapa.locais.filter((l) => ['PICKING', 'BULK_STORAGE', 'FLOW_RACK'].includes(l[2]));
+  const store = mapa.locais.filter((l) => ['PICKING', 'BULK_STORAGE', 'FLOW_RACK', 'TRANSIT'].includes(l[2]));
   pallets = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.78 }), store.length);
   palletBase = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.pallet, roughness: 0.9 }), store.length);
   pallets.userData.base = [];
@@ -472,6 +484,9 @@ function setCam(name, instant) {
     docas: [V(W / 2 - 20, -58, 34), V(W / 2, 8, 0)],
     cima: [V(W / 2, D / 2 - 0.1, W * 0.95), V(W / 2, D / 2, 0)],
   };
+  const fb = G.blocks.FLOWRACK;   // flowrack de frente: esteira com as caixas e os separadores nas letras
+  const es = G.blocks.ESTEIRA ?? fb;
+  if (fb) cams.flow = [V(fb.x + fb.w / 2 + 3, es.y - 15, 7.5), V(fb.x + fb.w / 2, es.y + 3, 0.8)];
   if (name === 'seguir') { if (!follow) { toast('Clique num operador e depois em Seguir.'); return; } return; }
   follow = null;
   document.querySelectorAll('#views button[data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === name));
@@ -499,11 +514,21 @@ function makeOp(o) {
     kind = 'empilhadeira';
     g = makeForklift(); forks = g.userData.forks;
     load = makePalletLoad(); load.position.set(0, 0.12, -1.75); load.visible = false; forks.add(load);
+  } else if (o.papel === 'JET') {
+    // jet laranja com o operador em pé na plataforma; o jetão leva dois paletes
+    kind = 'jet';
+    const jetao = o.equipamento === 'JETAO';
+    g = makeJet(jetao);
+    const p = makePerson('#f08c1e'); p.position.set(0, 0.15, 0.85); g.add(p);
+    load = new THREE.Group();
+    for (let k = 0; k < (jetao ? 2 : 1); k++) { const pl = makePalletLoad(); pl.position.set(0, 0.12, -0.75 - k * 1.2); load.add(pl); }
+    load.visible = false; g.add(load);
   } else {
     g = new THREE.Group();
     const loader = /^CRACHA-07/.test(o.cracha ?? '');
-    const vest = o.papel === 'PICKER' ? '#fac800' : o.papel === 'AUDITOR' ? '#8f5bd6' : loader ? '#f08c1e' : '#00964a';
+    const vest = o.papel === 'PICKER' ? '#fac800' : o.papel === 'AUDITOR' ? '#8f5bd6' : o.papel === 'REPLENISHER' ? '#3ea0ff' : loader ? '#f08c1e' : '#00964a';
     const p = makePerson(vest); g.add(p); legs = p.userData.legs;
+    if (o.papel === 'REPLENISHER') { kind = 'repositor'; cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart); }
     if (o.papel === 'PICKER') {
       cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart);
       jack = makeJack(); jack.position.set(0, 0, -1.0); jack.visible = false; g.add(jack);
@@ -512,7 +537,7 @@ function makeOp(o) {
   }
   g.scale.setScalar(OP_SCALE);
   const tag = textSprite(o.nome, { size: 0.32, color: '#ffffff', bg: '#0b1322cc', bold: false });
-  tag.position.y = o.papel === 'FORKLIFT' ? 3.3 : 2.25; g.add(tag); tag.material.depthTest = false; tag.renderOrder = 10;
+  tag.position.y = o.papel === 'FORKLIFT' ? 3.3 : o.papel === 'JET' ? 2.4 : 2.25; g.add(tag); tag.material.depthTest = false; tag.renderOrder = 10;
   g.userData.opId = o.id;
   g.traverse((m) => { m.userData.opId = o.id; });
   scene.add(g);
@@ -574,14 +599,25 @@ function updateOps(equipe) {
       const src = planOf(o.origem), dst = planOf(o.destino);
       if (o.tipo === 'PICK' && src) tgt = src.front;
       else if (o.tipo === 'PACK' && src) tgt = src.front;
-      else if (o.tipo === 'REPLENISH' && src) {
+      else if (['REPLENISH', 'VERT_DOWN', 'VERT_UP'].includes(o.tipo) && src) {
         if (op.key !== key) {   // nova descida de palete: ir, subir, pegar, descer, levar
           op.key = key; op.phase = 'ir'; op.src = src; op.dst = dst;
           go(op, src.front); if (op.load) op.load.visible = false;
         }
         continue;
       }
+      else if ((op.kind === 'jet' || op.kind === 'repositor') && src) {
+        if (op.key !== key) {   // pega no chão (ou no ponto do flowrack) e leva até o destino
+          op.key = key; op.phase = 'ir'; op.src = src; op.dst = dst;
+          go(op, src.front); if (op.load) op.load.visible = false;
+        }
+        continue;
+      }
     } else if (o.contando) { const c = planOf(o.contando); if (c) tgt = c.front; key = `conta-${o.contando}`; }
+    if ((op.kind === 'jet' || op.kind === 'repositor') && !o.tarefa_id && op.phase && op.phase !== 'fim') {
+      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, 1500); if (op.load) setTimeout(() => { op.load.visible = false; }, 1500);
+      op.key = 'idle'; continue;
+    }
     if (op.kind === 'empilhadeira' && !o.tarefa_id && op.phase && op.phase !== 'fim') {
       // a tarefa terminou no WMS: termina a animação rápido e solta o palete na apanha
       op.phase = 'fim'; if (op.dst) go(op, op.dst.front, 1500); lift(op, 0, 1200); if (op.load) setTimeout(() => { op.load.visible = false; }, 1300);
@@ -616,6 +652,9 @@ function stepOps(now) {
       if (f < 1) op.g.rotation.y = p.dir + Math.PI;
       const walking = f < 1;
       op.legs.forEach((l, k) => { l.rotation.x = walking ? Math.sin(now * 0.012 + k * Math.PI) * 0.45 : 0; });
+      if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'ir') {
+        op.phase = 'levar'; if (op.load) op.load.visible = true; if (op.dst) go(op, op.dst.front, 4000);
+      } else if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'levar') { op.phase = 'entregue'; if (op.load) op.load.visible = false; }
       if (f >= 1 && op.kind === 'empilhadeira' && op.phase) {
         if (op.phase === 'ir') { op.phase = 'subir'; lift(op, Math.max(0, op.src.z), 1800); op.path = null; }
         else if (op.phase === 'levar') { op.phase = 'baixar'; lift(op, Math.max(0, (op.dst?.z ?? 0)), 1200); op.path = null; }
@@ -646,6 +685,7 @@ function animate() {
   }
   stepOps(now);
   if (marks) placeMarks(now - markT0);
+  stepCaixas();
   controls.update();
   if (quality === 'alta' && composer) composer.render(); else renderer.render(scene, camera);
   for (const l of labelScene.children) {
@@ -772,7 +812,7 @@ async function openOp(id) {
     const d = await api('GET', `/torre/operador/${id}`);
     let h = `<h2>${esc(d.nome)}</h2><p class="who">${esc(ROLE[d.papel] ?? d.papel)} · ${esc(d.cracha)} · ${d.feitas_1h} tarefas na última hora</p>`;
     if (o?.tarefa_id) {
-      h += `<div class="item"><h3>${o.tipo === 'PICK' ? 'Separando' : o.tipo === 'REPLENISH' ? 'Descendo palete' : 'Conferindo'}${o.carga ? ` · carga ${esc(o.carga)}` : ''}</h3>
+      h += `<div class="item"><h3>${TIPO_NOME[o.tipo] ?? o.tipo}${o.carga ? ` · carga ${esc(o.carga)}` : ''}</h3>
         <p>${esc(o.sku)} · ${esc(o.produto)}<br>${esc(o.origem)} → ${esc(o.destino)} · ${num(o.qtd)} un.${o.palete ? ` · ${esc(o.palete)}` : ''}<br>desde ${hora(o.desde)}</p>`;
       if (o.status === 'ASSIGNED' && d.colegas.length) {
         h += `<div class="row"><select id="opPara">${d.colegas.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
@@ -829,10 +869,12 @@ document.addEventListener('click', (e) => {
 });
 
 // ======================= painel lateral =======================
-let tab = 'decisoes', state = null, cargaFiltro = 'ativas';
-document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => {
-  tab = b.dataset.tab; document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderPanel();
+let tab = 'decisoes', state = null, cargaFiltro = 'ativas', movFila = null;
+document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', async () => {
+  tab = b.dataset.tab;
+  if (tab === 'mov') { try { movFila = await api('GET', '/torre/fila'); } catch { /* segue */ } } document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderPanel();
 }));
+const TIPO_NOME = { PICK: 'Separando', PACK: 'Conferindo', REPLENISH: 'Descendo palete', VERT_DOWN: 'Mov. vertical ↓ (descendo do pulmão)', VERT_UP: 'Mov. vertical ↑ (subindo a sobra)', HORIZ: 'Mov. horizontal (levando à apanha)', HORIZ_RET: 'Mov. horizontal (sobra de volta à tag)', REPOS_FLOW: 'Abastecendo o flowrack' };
 const ACAO = { RELEASE_WAVE: 'Liberar onda', CUT_LINE: 'Cortar item', REPLENISH: 'Ressuprimento', COUNT_ADJUST: 'Ajuste de contagem' };
 const ST = { AUTO: ['g', 'automático'], APPROVED: ['bl', 'aprovado'], REJECTED: ['b', 'rejeitado'] };
 
@@ -867,11 +909,24 @@ function renderPanel() {
         <div class="bar"><i class="${c.atrasada ? 'late' : ''}" style="width:${Math.min(100, pct)}%"></i></div></div>`;
     }).join('') || '<p class="empty">Nenhuma carga neste filtro.</p>';
   } else if (tab === 'equipe') {
-    for (const papel of ['PICKER', 'FORKLIFT', 'PACKER', 'AUDITOR']) {
+    for (const papel of ['PICKER', 'FORKLIFT', 'JET', 'REPLENISHER', 'PACKER', 'AUDITOR']) {
       const es = state.equipe.filter((o) => o.papel === papel); if (!es.length) continue;
-      h += `<div class="sec">${ROLE[papel]}es · ${es.filter((o) => o.tarefa_id || o.contando).length} de ${es.length} trabalhando</div>`.replace('Conferentees', 'Conferentes').replace('Separadores', 'Separadores');
-      h += es.map((o) => `<div class="item click" data-focus="op" data-v="${o.id}"><h3>${esc(o.nome)}</h3><p>${o.tarefa_id ? `${o.tipo === 'PICK' ? 'Separando' : o.tipo === 'REPLENISH' ? 'Descendo palete' : 'Conferindo'} ${esc(o.sku)} · ${esc(o.origem)}${o.carga ? ` · carga ${esc(o.carga)}` : ''}` : o.contando ? `Contando ${esc(o.contando)}` : 'Sem tarefa'}</p></div>`).join('');
+      h += `<div class="sec">${ROLE_PL[papel]} · ${es.filter((o) => o.tarefa_id || o.contando).length} de ${es.length} trabalhando</div>`;
+      h += es.map((o) => `<div class="item click" data-focus="op" data-v="${o.id}"><h3>${esc(o.nome)}</h3><p>${o.tarefa_id ? `${TIPO_NOME[o.tipo] ?? o.tipo} ${esc(o.sku)} · ${esc(o.origem)}${o.mapa ? ` · mapa ${esc(o.mapa)} (${esc(o.mapa_prog)})` : o.carga ? ` · carga ${esc(o.carga)}` : ''}` : o.contando ? `Contando ${esc(o.contando)}` : 'Sem tarefa'}${o.letras ? `<br><span class="who">fixo no flowrack, letras ${esc(o.letras)}</span>` : ''}</p></div>`).join('');
     }
+  } else if (tab === 'mov') {
+    // igual ao apontamento de atividades do WMS: vertical (empilhadeira) e horizontal (jet / repositor)
+    const fila = movFila ?? [];
+    const grupo = (titulo, tipos) => {
+      const ts = fila.filter((t) => tipos.includes(t.tipo));
+      h += `<div class="sec">${titulo} · ${ts.length}</div>`;
+      h += ts.map((t) => `<div class="item click" data-focus="local" data-v="${esc(t.origem)}"><h3><span class="tag ${t.status === 'PENDING' ? '' : 'y'}">P${t.prioridade}</span> ${esc(TIPO_NOME[t.tipo] ?? t.tipo)}</h3>
+        <p><span class="lv">${esc(t.origem)}</span> → <span class="lv">${esc(t.destino)}</span><br>${esc(t.sku)} ${esc(t.produto ?? '')} · ${num(t.qtd)} un.<br>
+        <span class="who">${t.operador ? `com ${esc(t.operador)}` : 'na fila'}${t.palete ? ` · ${esc(t.palete)}` : ''}</span></p></div>`).join('') || '<p class="empty">Nada agora.</p>';
+    };
+    grupo('Mov. vertical (empilhadeira)', ['VERT_DOWN', 'VERT_UP', 'REPLENISH']);
+    grupo('Mov. horizontal (jet)', ['HORIZ', 'HORIZ_RET']);
+    grupo('Abastecimento do flowrack (repositor)', ['REPOS_FLOW']);
   } else if (tab === 'autonomia') {
     h += '<p class="who" style="margin:0 0 10px">Escolha o que o sistema faz sozinho e o que espera a sua aprovação. A mudança vale na hora e fica registrada na auditoria.</p>';
     h += state.autonomia.map((r) => `<div class="item"><h3>${esc(r.nome)}</h3><p>${esc(r.descricao)}</p><div class="auto">
@@ -926,7 +981,8 @@ async function poll() {
   if (busy) return; busy = true;
   try {
     state = await api('GET', '/torre/estado');
-    renderTop(); renderPanel(); paintBoxes(); updateOps(state.equipe);
+    if (tab === 'mov') movFila = await api('GET', '/torre/fila');
+    renderTop(); renderPanel(); paintBoxes(); updateOps(state.equipe); updateCaixas(state.caixas ?? []);
     if (cursor) {
       const oc = await api('GET', `/torre/ocupacao?desde=${encodeURIComponent(cursor)}`);
       cursor = oc.cursor;
@@ -1133,4 +1189,42 @@ function onHover(e) {
   if (!html) { tip.hidden = true; renderer.domElement.style.cursor = ''; return; }
   tip.innerHTML = html; tip.style.left = `${e.clientX - r.left}px`; tip.style.top = `${e.clientY - r.top}px`; tip.hidden = false;
   renderer.domElement.style.cursor = 'pointer';
+}
+
+
+// ---------------- caixas do flowrack na esteira ----------------
+// Cada mapa do Nobre é uma caixa que anda pela esteira e para na letra do próximo item;
+// o separador fixo naquela letra coloca o produto e a caixa segue. Pronta, vai para o checkout.
+const caixas = new Map();
+function updateCaixas(list) {
+  const est = G?.blocks?.ESTEIRA; if (!est || !scene) return;
+  const vivos = new Set();
+  list.forEach((c, k) => {
+    vivos.add(c.mapa);
+    let cx = caixas.get(c.mapa);
+    if (!cx) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.38, 0.42), new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.8 }));
+      m.castShadow = true; m.userData.mapa = c.mapa;
+      const tag = textSprite(c.mapa.split('.').slice(-1)[0], { size: 0.28, color: '#ffffff', bg: '#5b2f91cc', bold: true });
+      tag.position.y = 0.45; tag.material.depthTest = false; m.add(tag);
+      m.position.copy(V(est.x + 0.3, est.y + est.d / 2, 1.1)); scene.add(m);
+      cx = { m, x: est.x + 0.3 }; caixas.set(c.mapa, cx);
+    }
+    const f = c.letra ? G.flow[c.letra] : null;
+    // caixas na mesma letra fazem fila (uma atrás da outra)
+    const fila = list.slice(0, k).filter((o) => o.letra === c.letra).length;
+    cx.alvo = f ? f.xc - fila * 0.7 : est.x + est.w + 1.5;
+    cx.fim = !c.letra;
+  });
+  for (const [mapa, cx] of caixas) if (!vivos.has(mapa)) { scene.remove(cx.m); caixas.delete(mapa); }
+}
+let caixaT = 0;
+function stepCaixas() {
+  const est = G?.blocks?.ESTEIRA; if (!est) return;
+  const now = performance.now(), dt = Math.min(1, (now - (caixaT || now)) / 1000); caixaT = now;
+  for (const cx of caixas.values()) {
+    if (cx.alvo == null) continue;
+    const dx = cx.alvo - cx.x; cx.x += Math.sign(dx) * Math.min(Math.abs(dx), 2.5 * dt);   // esteira a ~2,5 m/s
+    cx.m.position.copy(V(cx.x, est.y + est.d / 2, 1.1));
+  }
 }

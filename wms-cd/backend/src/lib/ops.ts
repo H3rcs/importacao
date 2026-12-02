@@ -44,6 +44,26 @@ export async function linkNewTasks(db: Db, waveId: string) {
        JOIN outbound_order_lines ol ON ol.id = a.order_line_id
        JOIN outbound_orders o ON o.id = ol.order_id
       WHERE a.task_id = t.id AND a.wave_id = $1 AND t.load_id IS NULL`, [waveId]);
+  await assignMapas(db, waveId);
+}
+
+/**
+ * Mapa de separação = CARGA.DEPÓSITO.PALETE. Fatia as tarefas de cada carga/depósito
+ * no caminho de separação: 25 itens por palete; no flowrack, 12 itens por caixa.
+ */
+export async function assignMapas(db: Db, waveId: string) {
+  await db.query(
+    `WITH alvo AS (
+       SELECT t.id, ld.load_number, t.zone,
+              ROW_NUMBER() OVER (PARTITION BY t.load_id, t.zone ORDER BY (t.mapa IS NULL), t.created_at, s.pick_sequence, t.id) AS rn,
+              (s.usage = 'FLOW_RACK') AS flow, t.mapa
+         FROM warehouse_tasks t JOIN locations s ON s.id = t.source_location_id JOIN shipment_loads ld ON ld.id = t.load_id
+        WHERE t.task_type = 'PICK' AND t.load_id IN (SELECT o.load_id FROM outbound_orders o WHERE o.wave_id = $1))
+     UPDATE warehouse_tasks t
+        SET mapa = a.load_number || '.' || CASE a.zone WHEN 'GRANDEZA' THEN '01' WHEN 'MIUDEZA' THEN '02' WHEN 'BLOCADO' THEN '03'
+                                                       WHEN 'PESAVEIS' THEN '04' WHEN 'NOBRE' THEN '05' WHEN 'NOBRE_GRANDEZA' THEN '06' ELSE '00' END
+                   || '.' || ((a.rn - 1) / CASE WHEN a.flow THEN 12 ELSE 25 END + 1)
+       FROM alvo a WHERE a.id = t.id AND t.mapa IS NULL`, [waveId]);
 }
 
 /**

@@ -1,5 +1,5 @@
 {
-  "$comment": "Layout físico do CD (formato real; itens ESTIMADOS marcados). Fonte única para endereços (gen_seed.py) e modelo 3D. Medidas em metros. Eixo X = esquerda->direita (rua 01 -> blocado). Eixo Y = de baixo (boxes) para cima (fundo). Baseado no desenho de 30/11. 39 ruas: 01–35 com prateleira (03–06 é o flowrack do Nobre) e 36–39 de chão (blocado).",
+  "$comment": "Layout físico do CD (formato real; itens ESTIMADOS marcados). Fonte única para endereços (gen_seed.py) e modelo 3D. Medidas em metros. Eixo X = esquerda->direita (rua 01 -> blocado). Eixo Y = de baixo (boxes) para cima (fundo). Baseado no desenho de 30/11. 37 ruas com porta-paletes (03–06 é o flowrack do Nobre); o Blocado vai da rua 29 até a 37. Endereços de apanha reais em cd-fsa.enderecos.json.",
   "warehouse": {
     "code": "CD-FSA-01",
     "name": "CD Feira de Santana",
@@ -102,10 +102,10 @@
     {
       "prefix": "A",
       "zone": "BLOCADO",
-      "label": "Blocado (Pesáveis na rua 32)",
+      "label": "Blocado (ruas 29 a 37; Pesáveis na rua 32)",
       "aisles": {
         "from": 29,
-        "to": 35
+        "to": 37
       }
     }
   ],
@@ -136,13 +136,8 @@
   "blocado": {
     "zone": "BLOCADO",
     "prefix": "B",
-    "label": "Blocado de chão (ruas 36 a 39, sem prateleira)",
-    "aisles": [
-      36,
-      37,
-      38,
-      39
-    ],
+    "label": "Sem blocado de chão: o Blocado fica nas ruas 29 a 37 (porta-paletes)",
+    "aisles": [],
     "positions_per_rua": 40,
     "stack_height": 3,
     "estimated": [
@@ -311,29 +306,16 @@
         }
       },
       {
-        "id": "BLOCADO",
-        "label": "Blocado de chão (ruas 36 a 39)",
-        "x": 222,
-        "y": 40,
-        "w": 24,
-        "d": 88,
-        "kind": "blocado",
-        "aisles": {
-          "from": 36,
-          "to": 39
-        }
-      },
-      {
-        "id": "RUAS-29-35",
-        "label": "Ruas 29 a 35 (Blocado)",
+        "id": "RUAS-29-37",
+        "label": "Ruas 29 a 37 (Blocado)",
         "x": 179,
         "y": 40,
-        "w": 39.5,
+        "w": 50.5,
         "d": 88,
         "kind": "rack",
         "aisles": {
           "from": 29,
-          "to": 35
+          "to": 37
         }
       }
     ],
@@ -454,7 +436,5 @@
   ],
   "depositos_sem_local": [],
   "enderecos": "cd-fsa.enderecos.json",
-  "enderecos_ignorar_ruas": [
-    37
-  ]
+  "enderecos_ignorar_ruas": []
 }

@@ -233,10 +233,16 @@ def picking_split(rk, aisle, bay, blk=None):
 REAL_SIT = {}
 
 
+DEP_CODE = {"GRANDEZA": "01", "MIUDEZA": "02", "BLOCADO": "03", "PESAVEIS": "04", "NOBRE": "05", "NOBRE_GRANDEZA": "06"}
+
+
 def build_real_locations(layout, real):
-    """Endereços reais (relatório do ERP): apanha no nível 1 exatamente como na planilha;
-    níveis de pulmão (2..N) estimados, um por prédio. Flowrack com os canais reais."""
+    """Endereços reais (relatório do ERP) no formato do WMS da empresa: DEP.RUA.PREDIO.NIVEL.APTO
+    (ex.: 01.024.84.1.1). Apanha no nível 1 exatamente como na planilha — o mesmo endereço físico
+    pode existir em dois depósitos. Pulmão do nível 2 ao 6 com 2 aptos por nível (estimado até
+    chegar a lista real). Flowrack com os canais reais (05.A1.100.0.0)."""
     rk = layout["rack"]
+    pp = rk.get("pulmao_aptos", 2)
     ignore = {f"{a:02d}" for a in layout.get("enderecos_ignorar_ruas", [])}
     first_of = {}
     for blk in layout["rack_blocks"]:
@@ -245,31 +251,48 @@ def build_real_locations(layout, real):
     locs, seen, seq = [], set(), 0
     REAL_SIT.clear()
     ruas = [r for r in sorted(real["ruas"]) if r not in ignore and r in first_of]
+
+    def pulmao(dep, rua, b, lv0):
+        for lv in range(lv0, rk["levels"] + 1):
+            for ap in range(1, pp + 1):
+                code = f"{DEP_CODE[dep]}.{int(rua):03d}.{b}.{lv}.{ap}"
+                if code not in seen:
+                    seen.add(code)
+                    locs.append((code, "BULK_STORAGE", dep, rua, str(b), f"{lv:02d}", f"{ap:02d}", 0, False))
+
     for idx, rua in enumerate(ruas):
         por_predio = {}
         for bay, end, dep, uso, sit in real["ruas"][rua]["enderecos"]:
             parts = end.split(".")
-            if bay < first_of[rua] or parts[2] != "1" or end in seen:
+            code = f"{DEP_CODE[dep]}.{end}"
+            if bay < first_of[rua] or parts[2] != "1" or code in seen:
                 continue
-            seen.add(end)
-            por_predio.setdefault(bay, []).append((end, dep, uso))
-            REAL_SIT[end] = sit
-        bays = sorted(por_predio)
+            seen.add(code)
+            por_predio.setdefault(bay, []).append((code, dep, uso, int(parts[3])))
+            REAL_SIT[code] = sit
+        # ruas transversais: prédio sem apanha (passagem), mas com pulmão do nível N para cima
+        gap_pulmao = {}
+        for t in layout.get("transversais", []):
+            if int(rua) in aisle_list(t["ruas"]):
+                for b in range(t["predios"][0], t["predios"][1] + 1):
+                    if b not in por_predio:
+                        gap_pulmao[b] = t.get("pulmao_a_partir_do_nivel", 3)
+        bays = sorted(set(por_predio) | set(gap_pulmao))
         order = bays if idx % 2 == 0 else list(reversed(bays))
         for b in order:
+            if b in gap_pulmao:
+                pulmao(real["ruas"][rua]["deposito_principal"], rua, b, gap_pulmao[b])
+                continue
             items = por_predio[b]
-            for k, (end, dep, uso) in enumerate(items, start=1):
+            # posição física pelo apto: o mesmo apto em dois depósitos ocupa o mesmo lugar
+            slot = {ap: k for k, ap in enumerate(sorted({x[3] for x in items}), start=1)}
+            for code, dep, uso, ap in items:
                 seq += 10
-                pick = uso == "APANHA" and REAL_SIT[end] not in ("BLOQUEADO", "INATIVO")
+                pick = uso == "APANHA" and REAL_SIT[code] not in ("BLOQUEADO", "INATIVO")
                 usage = "PICKING" if uso == "APANHA" else "BULK_STORAGE"
-                locs.append((end, usage, dep, rua, str(b), "01", f"{k:02d}", seq if pick else 0, pick))
-            dom = max({d for _, d, _ in items}, key=lambda d: sum(1 for _, x, _ in items if x == d))
-            for lv in range(2, rk["levels"] + 1):
-                code = f"{int(rua):03d}.{b}.{lv}.1"
-                if code in seen:
-                    continue
-                seen.add(code)
-                locs.append((code, "BULK_STORAGE", dom, rua, str(b), f"{lv:02d}", "01", 0, False))
+                locs.append((code, usage, dep, rua, str(b), "01", f"{slot[ap]:02d}", seq if pick else 0, pick))
+            dom = max({x[1] for x in items}, key=lambda d: sum(1 for x in items if x[1] == d))
+            pulmao(dom, rua, b, 2)
     fr, rf = layout["flow_rack"], real["flowrack"]
     pulm = rf.get("pulmao", {})
     for floor in rf["andares"]:
@@ -279,7 +302,7 @@ def build_real_locations(layout, real):
             items += [(ch, False) for ch in pulm.get(letter, {}).get(str(floor), [])]
             for i, (ch, pick) in enumerate(sorted(items), start=1):
                 seq += 10
-                code = f"{letter}{floor}{'' if pick else 'D'}.{ch}.0.0"
+                code = f"05.{letter}{floor}{'' if pick else 'D'}.{ch}.0.0"
                 locs.append((code, "FLOW_RACK", fr["zone"], letter, str(i), f"{floor:02d}", "01", seq if pick else 0, pick))
     return locs
 

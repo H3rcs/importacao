@@ -20,7 +20,7 @@ abd895e8841aac1dd21cf7ef965d511ff6fb133a37cb83ebcc381f692c0f0323  ./backend/src/
 2abbea549ccbb630d54c3336c04f15eadd0624a8548da86f332183f8eb0b471d  ./backend/src/routes/situacao.ts
 693e149e03d9db811003c0d03a58927d94e4bc7d84eb643c3836a387b8484962  ./backend/src/routes/tasks.ts
 4b6cab2495f6d04cadbc6603b19dab39a9b71f30b653a493a35ebe8946403392  ./backend/src/routes/torre.ts
-9e6e78fe828818f89e8019579759798bc53a63cc247db5fbbbc68015e0002257  ./backend/src/routes/torre_mapa.ts
+4a9a0dee4345b95461987b89f818d7fa455d39b8ec70d00d81955faa14649c05  ./backend/src/routes/torre_mapa.ts
 ea484ce8644b4790c50d6ad128e7bfa5bb7311b632bbe86422bc92af12136b0a  ./backend/src/routes/waves.ts
 754d3a218a2da734e44e09756566430c300919c0fc5a1bd4c9e709688ca50f4b  ./backend/src/server.ts
 ba1dd629b5a9db9e32491f7405f8ef868da92f0c17d2a6bafd941319d3a06884  ./backend/src/workers/outbox.ts
@@ -38,7 +38,7 @@ a1327a053ca1e3346400f229754b309c5b81f228c82eb0fae284bb754820eeb1  ./colab/WMS_To
 e01b7f631778a33976e7dde75e9f62ea05ad4c857bcd99b5b98e7d9a8b73c97a  ./colab/run_shift.py
 6f3e4e98f26fa72193e18fd9bed943ba619a3932e5f51f5bcf7e14419035fb3f  ./db/layout/cd-demo.layout.json
 8cd447574278dcb3aefbf8c061080279d782a759bba8c95049f09485aae2a1c0  ./db/layout/cd-fsa.enderecos.json
-c2b2cd391ec921cc70a2d6fd7bb05f74d40d6b89f4ea69d9e89b25ee720a1a59  ./db/layout/cd-fsa.layout.json
+fbd67e2371d0ece0f10fd6a5b08207a89b1808d53fdc3bcaf2fabd5bceea521e  ./db/layout/cd-fsa.layout.json
 4a9a80cae3005bba471aca3375aade013cde83d697fb75328cb019df4c4c3dc9  ./db/migrations/0001_core_engine.sql
 0ce3eadf88177f9bbb8a2488a9099c8ae2325218eecfccac9bc8226bb507e5c6  ./db/migrations/0002_idempotency_hardening.sql
 af58322e2663000d04628b205b4f9815ff004e49fbd6cc6485c8f7547e414625  ./db/migrations/0003_operations.sql
@@ -53,7 +53,7 @@ d008ed2a2f5b012d9be8cc37a68a065bedfcc3b29682d506b718075d3862aac5  ./db/migration
 f46d17f918712fe5b5368a4789e96a94e5839372bd4ff332566fe5b6d1b37939  ./db/migrations/0012_stock_move_v2_lpn_change.sql
 e0061089fdfbebd0260481bf60de2d8a265ae4fab61b8e8c04b55d23f70f8bc6  ./db/migrations/0013_situacao_conferencia_ruptura_zero.sql
 4a2a2064655fd62a32db13f30d7fa02939f2423e69a548ac95b73b7be3f94509  ./db/migrations/0014_torre_controle.sql
-9afbfc7270dbda427265a010db0f916ce1ec1240b01c9baf99148dc07451c38b  ./db/scripts/gen_seed.py
+bf8bcb23fc3e222a00ba22e31068de32e4b4ab219a26772e75d63ca2094915bd  ./db/scripts/gen_seed.py
 26815833e6035d723d8230e525b8c847de2da024f20b3007b966e899e5a3acdd  ./db/scripts/import_enderecos.py
 21e837eb0504712ea1b3dd41c1c76d0b8c27eebb9f60666361a99c2d5a70e09d  ./db/scripts/migrate.sh
 f9708d490f8f6126bb0b24f1db32a7c30f9290e53ab5fa3f0230de04d9d2ba95  ./db/scripts/reset_demo.sh
@@ -123,7 +123,7 @@ a5508523cceb38c7ec2a0b1cd5426be4d79033e8968c23ba021e47438da22696  ./tsconfig.bas
 665e771108502f6deb1ddb8cde220d3ad3601cd55ac19a36b277e4ccee447cc3  ./twin/COMO_ABRIR.txt
 c0bfb304680f9a10f5d5ab0a85faf56da5af3345eb8a5fb6deb02614c682bfa3  ./twin/dae.py
 1ace79eca06bc1e829e618ff3ce476b9ee5c8d54c1be61bbf7db61c63d73762a  ./twin/export_events.sh
-e3d406a643f52ce59058ad7d5911809d956acc5bec62df57a896db46f86815d9  ./twin/gen_jaamsim.py
+d593b0cea71e221d9915ce1143812029672e33e83564b683ff04e0624a77162b  ./twin/gen_jaamsim.py
 914744d42ccb12a9769b235003269fe78662e090c408a2fc6a02a2a0578d7c82  ./twin/marca.py
 852e0e8699169bf9f6fdc6bda3e682d078dcbc738b5d33e74df594721bff271d  ./web-control-tower/LICENSE-three.txt
 5a44a9e86a2a0fb11933eed69bc2cd33c76a496854c1aed6ed776efa87d7b064  ./web-control-tower/addons/controls/OrbitControls.js
@@ -141,7 +141,7 @@ b3c6128340eaa37e40a6a2f1b738e894c855239417d50959759b34a2b5e89f92  ./web-control-
 94edb1040c7b5e859b17c2817782c8e895118a2d824ed162cab187aa32cc5a15  ./web-control-tower/addons/shaders/GTAOShader.js
 53a52e430c27bc36ceaab8ae90a2b4af7b02672d7ee4b29d6ba3c28e09c92c2a  ./web-control-tower/addons/shaders/OutputShader.js
 3dab419b23529f8fd59e2713458502f9f51d2dd3af3e1285dc671fcc451d49fb  ./web-control-tower/addons/shaders/PoissonDenoiseShader.js
-6536d5392659330838916f17ddb8b896d28acbcc399885dca397d343290375ef  ./web-control-tower/app.js
+2a8c7a0e53986dfcfb50428fbbad3c579fde209932cd6a144abad06b66777f3f  ./web-control-tower/app.js
 4fa248e66a5e8b75203231cfdf4c83c43903800cafbfd8a38a476ee5116f361c  ./web-control-tower/index.html
 6ab98d81c51cd1415cad0de89e29d914ddad5ff17e659ad100c3308c0536194c  ./web-control-tower/style.css
 76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495  ./web-control-tower/three.module.js

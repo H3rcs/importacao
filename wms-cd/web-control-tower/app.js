@@ -90,8 +90,9 @@ function buildGeo(L, locais) {
     return { xc, y0: b.y, y1: b.y + b.d, off: Math.max(0.6, Math.min(module / 2 - G.DEPTH / 2, 2.25)), module };
   };
   // ruas transversais: prédios que não existem na planilha viram corredor (só nas ruas cortadas)
-  const tem = new Set(locais.filter((l) => l[4] && /^\d+$/.test(String(l[3]))).map((l) => `${+l[3]}|${+l[4]}`));
+  const tem = new Set(locais.filter((l) => l[4] && +l[5] === 1 && /^\d+$/.test(String(l[3]))).map((l) => `${+l[3]}|${+l[4]}`));
   G.trans = (L.transversais ?? []).map((t) => ({ ...t, al: aisleList(t.ruas), lo: t.predios[0], hi: t.predios[1] }));
+  G.gapFrom = (a, bay) => (G.trans.find((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a))?.pulmao_a_partir_do_nivel ?? 3);
   G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a)) && !tem.has(`${a}|${bay}`);
   G.bayY = (a, bay) => {
     const { y0, y1 } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
@@ -291,14 +292,15 @@ function buildScene(mapa) {
       const x = xc + side * off;
       // prédio do par k neste lado (ímpar = esquerda); vão = transversal
       const bayOf = (k) => { const b = first + 2 * k; return (side < 0) === (b % 2 === 1) ? b : b + 1; };
-      let k0 = null;
+      // montantes em todo o comprimento; longarinas por trecho: na transversal só do nível do pulmão para cima
+      for (let k = 0; k <= pairs; k++) ups.push([x, y0 + k * BL, NL * LH + 0.2]);
+      let k0 = 0, lv0 = null;
       for (let k = 0; k <= pairs; k++) {
-        const gap = k === pairs || G.isGap(a, bayOf(k));
-        if (!gap && k0 === null) k0 = k;
-        if (gap && k0 !== null) {          // fecha um trecho contínuo de estante
-          for (let j = k0; j <= k; j++) ups.push([x, y0 + j * BL, NL * LH + 0.2]);
-          for (let lv = 1; lv < NL; lv++) beams.push([x, y0 + (k0 + k) / 2 * BL, lv * LH, (k - k0) * BL]);
-          k0 = null;
+        const from = k === pairs ? -1 : G.isGap(a, bayOf(k)) ? G.gapFrom(a, bayOf(k)) : 1;
+        if (lv0 === null) { lv0 = from; k0 = k; continue; }
+        if (from !== lv0) {
+          for (let lv = Math.max(1, lv0 - 1); lv < NL; lv++) beams.push([x, y0 + (k0 + k) / 2 * BL, lv * LH, (k - k0) * BL]);
+          lv0 = from; k0 = k;
         }
       }
     }
@@ -369,7 +371,6 @@ function buildScene(mapa) {
     const { xc, off } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
     const aisleStr = mapa.locais.find((l) => +l[3] === a && l[4])?.[3] ?? String(a);
     for (let bay = first; bay < first + count; bay++) {
-      if (G.isGap(a, bay)) continue;
       const { y, BL } = G.bayY(a, bay), x = bay % 2 ? xc - off : xc + off;
       cols.push({ x, y, w: G.DEPTH, d: BL, h: NL * LH, info: { rua: aisleStr, predio: String(bay), titulo: `Rua ${String(a).padStart(2, '0')} · Prédio ${bay}` } });
     }

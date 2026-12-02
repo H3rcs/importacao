@@ -32,8 +32,8 @@ export default async function torreMapaRoutes(app: FastifyInstance) {
           ORDER BY (p.sku ILIKE $1) DESC, p.description LIMIT 12`, [pre, words, q]),
       all(pool,
         `SELECT l.barcode, l.zone, l.usage, l.aisle, l.bay
-           FROM locations l WHERE NOT l.is_virtual AND l.active AND l.barcode ILIKE $1
-          ORDER BY length(l.barcode), l.barcode LIMIT 8`, [pre]),
+           FROM locations l WHERE NOT l.is_virtual AND l.active AND (l.barcode ILIKE $1 OR l.barcode ILIKE $2)
+          ORDER BY length(l.barcode), l.barcode LIMIT 8`, [pre, `__.${pre}`]),  // aceita com ou sem o depósito na frente
       all(pool,
         `SELECT s.id, s.load_number AS carga, s.route_code AS rota, s.status
            FROM shipment_loads s WHERE s.load_number ILIKE $1 OR s.route_code ILIKE $2

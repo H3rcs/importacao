@@ -431,7 +431,9 @@ def main():
             for yy in (ya, yb - 0.09):                       # montantes (azuis)
                 m.box(xs_ - d2, yy, 0, xs_ - d2 + 0.09, yy + 0.09, NL * LH + 0.2, dae.STEEL)
                 m.box(xs_ + d2 - 0.09, yy, 0, xs_ + d2, yy + 0.09, NL * LH + 0.2, dae.STEEL)
-            for lv in range(2, NL + 1):                      # longarinas (laranja)
+            # rua transversal: sem apanha (passagem livre embaixo), longarinas só do pulmão para cima
+            lv_ini = 2 if any(lv <= 2 for (b, lv) in cells if b == bay) else 3
+            for lv in range(lv_ini, NL + 1):                 # longarinas (laranja)
                 z = (lv - 1) * LH
                 m.box(xs_ - d2, ya, z - 0.13, xs_ - d2 + 0.06, yb, z, dae.BEAM)
                 m.box(xs_ + d2 - 0.06, ya, z - 0.13, xs_ + d2, yb, z, dae.BEAM)

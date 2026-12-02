@@ -12,9 +12,9 @@
     "estimated": true
   },
   "addressing": {
-    "pattern": "RUA.PREDIO.NIVEL.APTO",
-    "example": "016.20.1.2",
-    "fonte": "relatório de endereços do ERP (apanha real); pulmão nos níveis 2 a 5 é estimado"
+    "pattern": "DEP.RUA.PREDIO.NIVEL.APTO",
+    "example": "01.024.84.1.1",
+    "fonte": "formato do WMS da empresa; apanha real da planilha; pulmão (níveis 2 a 6, aptos 1 e 2) estimado"
   },
   "rack": {
     "bay_first_number": 10,
@@ -58,7 +58,8 @@
       },
       "estimated": true
     },
-    "$pulmao": "1 nível de apanha + 5 de pulmão (endereços do pulmão ainda estimados: RUA.PREDIO.N.1, N de 2 a 6)"
+    "$pulmao": "nível 1 = apanha; níveis 2 a 6 = pulmão, 2 aptos por nível (ex.: 01.017.149.5.1 P)",
+    "pulmao_aptos": 2
   },
   "rack_blocks": [
     {
@@ -479,10 +480,12 @@
         57
       ],
       "ruas": {
-        "from": 7,
-        "to": 34
+        "from": 8,
+        "to": 32
       },
-      "fonte": "planilha: prédios 54 a 57 não existem nas ruas 09 a 30"
+      "fonte": "planilha: prédios 54 a 57 não existem nas ruas 09 a 30",
+      "pulmao_a_partir_do_nivel": 3,
+      "obs": "passagem livre nos níveis 1 e 2; estante de pulmão do nível 3 para cima"
     },
     {
       "id": "T2",
@@ -492,10 +495,12 @@
         105
       ],
       "ruas": {
-        "from": 7,
-        "to": 34
+        "from": 8,
+        "to": 32
       },
-      "fonte": "planilha: prédios 102 a 105 não existem nas ruas 09 a 30"
+      "fonte": "planilha: prédios 102 a 105 não existem nas ruas 09 a 30",
+      "pulmao_a_partir_do_nivel": 3,
+      "obs": "passagem livre nos níveis 1 e 2; estante de pulmão do nível 3 para cima"
     }
   ]
 }

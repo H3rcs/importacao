@@ -73,13 +73,13 @@
     {
       "prefix": "A",
       "zone": "MIUDEZA",
-      "label": "Miudeza (ruas mais curtas, começam no prédio 38)",
+      "label": "Miudeza (ruas mais curtas: 07, 08 e 10 começam no prédio 38; 09 no 31)",
       "aisles": {
         "from": 7,
         "to": 10
       },
-      "bay_first_number": 38,
-      "bays_per_aisle": 124
+      "bay_first_number": 31,
+      "bays_per_aisle": 131
     },
     {
       "prefix": "A",
@@ -102,11 +102,17 @@
     {
       "prefix": "A",
       "zone": "BLOCADO",
-      "label": "Blocado (ruas 29 a 37; Pesáveis na rua 32)",
-      "aisles": {
-        "from": 29,
-        "to": 37
-      }
+      "label": "Blocado (ruas 29 a 37; não existe rua 36; Pesáveis na rua 32)",
+      "aisles": [
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        37
+      ]
     }
   ],
   "flow_rack": {
@@ -261,9 +267,9 @@
         "id": "RUAS-07-10",
         "label": "Ruas 07 a 10 (Miudeza)",
         "x": 50,
-        "y": 57,
+        "y": 52,
         "w": 22.4,
-        "d": 71,
+        "d": 76,
         "kind": "rack",
         "aisles": {
           "from": 7,
@@ -276,7 +282,7 @@
         "x": 50,
         "y": 44,
         "w": 28,
-        "d": 10,
+        "d": 7,
         "kind": "checkout"
       },
       {
@@ -307,16 +313,22 @@
       },
       {
         "id": "RUAS-29-37",
-        "label": "Ruas 29 a 37 (Blocado)",
+        "label": "Ruas 29 a 37 (Blocado, sem rua 36)",
         "x": 179,
         "y": 40,
-        "w": 50.5,
+        "w": 45,
         "d": 88,
         "kind": "rack",
-        "aisles": {
-          "from": 29,
-          "to": 37
-        }
+        "aisles": [
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          37
+        ]
       }
     ],
     "circulation": [
@@ -436,5 +448,24 @@
   ],
   "depositos_sem_local": [],
   "enderecos": "cd-fsa.enderecos.json",
-  "enderecos_ignorar_ruas": []
+  "enderecos_ignorar_ruas": [],
+  "mezanino": {
+    "ruas": [
+      100,
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      202,
+      203,
+      204,
+      205,
+      206
+    ],
+    "implantado": false,
+    "obs": "está na planilha de endereços mas ainda não foi implantado; fica fora do mapa"
+  }
 }

@@ -230,6 +230,9 @@ def picking_split(rk, aisle, bay, blk=None):
     return 1
 
 
+REAL_SIT = {}
+
+
 def build_real_locations(layout, real):
     """Endereços reais (relatório do ERP): apanha no nível 1 exatamente como na planilha;
     níveis de pulmão (2..N) estimados, um por prédio. Flowrack com os canais reais."""
@@ -240,6 +243,7 @@ def build_real_locations(layout, real):
         for a in aisle_list(blk["aisles"]):
             first_of[f"{a:02d}"] = blk.get("bay_first_number", rk["bay_first_number"])
     locs, seen, seq = [], set(), 0
+    REAL_SIT.clear()
     ruas = [r for r in sorted(real["ruas"]) if r not in ignore and r in first_of]
     for idx, rua in enumerate(ruas):
         por_predio = {}
@@ -249,14 +253,16 @@ def build_real_locations(layout, real):
                 continue
             seen.add(end)
             por_predio.setdefault(bay, []).append((end, dep, uso))
+            REAL_SIT[end] = sit
         bays = sorted(por_predio)
         order = bays if idx % 2 == 0 else list(reversed(bays))
         for b in order:
             items = por_predio[b]
             for k, (end, dep, uso) in enumerate(items, start=1):
                 seq += 10
-                pick = uso == "APANHA"
-                locs.append((end, "PICKING" if pick else "BULK_STORAGE", dep, rua, str(b), "01", f"{k:02d}", seq if pick else 0, pick))
+                pick = uso == "APANHA" and REAL_SIT[end] not in ("BLOQUEADO", "INATIVO")
+                usage = "PICKING" if uso == "APANHA" else "BULK_STORAGE"
+                locs.append((end, usage, dep, rua, str(b), "01", f"{k:02d}", seq if pick else 0, pick))
             dom = max({d for _, d, _ in items}, key=lambda d: sum(1 for _, x, _ in items if x == d))
             for lv in range(2, rk["levels"] + 1):
                 code = f"{int(rua):03d}.{b}.{lv}.1"
@@ -265,11 +271,16 @@ def build_real_locations(layout, real):
                 seen.add(code)
                 locs.append((code, "BULK_STORAGE", dom, rua, str(b), f"{lv:02d}", "01", 0, False))
     fr, rf = layout["flow_rack"], real["flowrack"]
+    pulm = rf.get("pulmao", {})
     for floor in rf["andares"]:
         for letter in rf["corredores"]:
-            for i, ch in enumerate(rf["canais"][letter].get(str(floor), []), start=1):
+            # canais de apanha e pulmão (meio palete nas pontas dos módulos) na ordem física da numeração
+            items = [(ch, True) for ch in rf["canais"][letter].get(str(floor), [])]
+            items += [(ch, False) for ch in pulm.get(letter, {}).get(str(floor), [])]
+            for i, (ch, pick) in enumerate(sorted(items), start=1):
                 seq += 10
-                locs.append((f"{letter}{floor}.{ch}.0.0", "FLOW_RACK", fr["zone"], letter, str(i), f"{floor:02d}", "01", seq, True))
+                code = f"{letter}{floor}{'' if pick else 'D'}.{ch}.0.0"
+                locs.append((code, "FLOW_RACK", fr["zone"], letter, str(i), f"{floor:02d}", "01", seq if pick else 0, pick))
     return locs
 
 
@@ -365,10 +376,12 @@ def main(path):
     chem_z = next((b["zone"] for b in layout["rack_blocks"] if b.get("segregation")), None)
     cap = {}
     for l in locs:
+        if REAL_SIT and l[1] == "PICKING" and REAL_SIT.get(l[0]) != "OCUPADO":
+            continue
         if l[1] == "PICKING":
             key = "QUIMICO" if l[2] == chem_z else l[2]
             cap[key] = cap.get(key, 0) + 1
-        elif l[1] == "FLOW_RACK":
+        elif l[1] == "FLOW_RACK" and l[8]:
             cap["NOBRE"] = cap.get("NOBRE", 0) + 1
     base_need = {"QUIMICO": 2, "MIUDEZA": 6, "GRANDEZA": 7}
     cap = {k: max(0, v - base_need.get(k, 0)) for k, v in cap.items()}
@@ -444,9 +457,10 @@ def main(path):
     unknown = stock_zones - DEPOSITOS
     if unknown:
         raise SystemExit(f"Layout com depósito desconhecido: {sorted(unknown)}. Use: {sorted(DEPOSITOS)}")
-    faces = {z: sorted([l for l in locs if l[1] == "PICKING" and l[2] == z], key=lambda l: l[7]) for z in [chem_zone] + gen_zones if z}
+    occ = lambda l: (0 if REAL_SIT.get(l[0]) == "OCUPADO" else 1) if REAL_SIT else 0
+    faces = {z: sorted([l for l in locs if l[1] == "PICKING" and l[8] and l[2] == z], key=lambda l: (occ(l), l[7])) for z in [chem_zone] + gen_zones if z}
     flow_zone = layout["flow_rack"]["zone"]
-    faces[flow_zone] = sorted([l for l in locs if l[1] == "FLOW_RACK"], key=lambda l: l[7])
+    faces[flow_zone] = sorted([l for l in locs if l[1] == "FLOW_RACK" and l[8]], key=lambda l: l[7])
     def zone_of(p):
         # químico -> zona segregada; catálogo ampliado -> depósito declarado;
         # demais: unidade leve (<= 600 g) -> Miudeza; resto -> Grandeza
@@ -462,7 +476,7 @@ def main(path):
     for p in PRODUCTS:
         need[zone_of(p)] = need.get(zone_of(p), 0) + 1
     # espaça as faces conforme o tamanho do depósito (visual mais distribuído no 3D)
-    step = {z: max(1, min(4, len(faces[z]) // max(1, need.get(z, 1)))) for z in faces}
+    step = {z: 1 if REAL_SIT else max(1, min(4, len(faces[z]) // max(1, need.get(z, 1)))) for z in faces}
     used = {z: 0 for z in faces}
     face_of = {}
     for p in sorted(PRODUCTS, key=lambda p: ("ABC".index(p[8]), p[0])):
@@ -471,7 +485,7 @@ def main(path):
             raise SystemExit(f"Depósito {z} sem faces de apanha suficientes para os produtos.")
         face_of[p[0]] = faces[z][used[z]][0]
         used[z] += step[z]
-    flow_faces = [l[0] for l in locs if l[1] == "FLOW_RACK"]
+    flow_faces = [l[0] for l in locs if l[1] == "FLOW_RACK" and l[8]]
 
     w("-- Regras de picking Min/Max (ressuprimento Pulmão -> Picking)")
     for p in PRODUCTS:
@@ -485,7 +499,7 @@ def main(path):
     occ = layout.get("seed", {}).get("bulk_occupancy", 0.6)
     bulk_by_zone = {}
     for l in locs:
-        if l[1] == "BULK_STORAGE":
+        if l[1] == "BULK_STORAGE" and REAL_SIT.get(l[0]) not in ("BLOQUEADO", "INATIVO"):
             bulk_by_zone.setdefault(l[2], []).append(l[0])
     for v in bulk_by_zone.values():
         RNG.shuffle(v)

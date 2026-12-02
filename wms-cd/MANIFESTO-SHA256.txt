@@ -36,8 +36,8 @@ a1327a053ca1e3346400f229754b309c5b81f228c82eb0fae284bb754820eeb1  ./colab/WMS_To
 25fd2441a2059d754af9847b4898fa65d576dceae8a2af6167f7996728e6c126  ./colab/pipeline.sh
 e01b7f631778a33976e7dde75e9f62ea05ad4c857bcd99b5b98e7d9a8b73c97a  ./colab/run_shift.py
 6f3e4e98f26fa72193e18fd9bed943ba619a3932e5f51f5bcf7e14419035fb3f  ./db/layout/cd-demo.layout.json
-f7bedce43c8dbeae003cc86ed33d2a9c8a4c3df73437516e7f2cbc5ef8d7d701  ./db/layout/cd-fsa.enderecos.json
-5d6103479ff4733c5e556f2b27f2490090d6e28c155e9dedd06838c80835b5c5  ./db/layout/cd-fsa.layout.json
+8cd447574278dcb3aefbf8c061080279d782a759bba8c95049f09485aae2a1c0  ./db/layout/cd-fsa.enderecos.json
+03bd0f28293a3cdd6651bb0752030108d84227b9f63d3e63e16e7dc49f6be08e  ./db/layout/cd-fsa.layout.json
 4a9a80cae3005bba471aca3375aade013cde83d697fb75328cb019df4c4c3dc9  ./db/migrations/0001_core_engine.sql
 0ce3eadf88177f9bbb8a2488a9099c8ae2325218eecfccac9bc8226bb507e5c6  ./db/migrations/0002_idempotency_hardening.sql
 af58322e2663000d04628b205b4f9815ff004e49fbd6cc6485c8f7547e414625  ./db/migrations/0003_operations.sql
@@ -52,8 +52,8 @@ d008ed2a2f5b012d9be8cc37a68a065bedfcc3b29682d506b718075d3862aac5  ./db/migration
 f46d17f918712fe5b5368a4789e96a94e5839372bd4ff332566fe5b6d1b37939  ./db/migrations/0012_stock_move_v2_lpn_change.sql
 e0061089fdfbebd0260481bf60de2d8a265ae4fab61b8e8c04b55d23f70f8bc6  ./db/migrations/0013_situacao_conferencia_ruptura_zero.sql
 4a2a2064655fd62a32db13f30d7fa02939f2423e69a548ac95b73b7be3f94509  ./db/migrations/0014_torre_controle.sql
-e2ee1e7838fac6becba53017afbb22a66a77ab626d6db6899f39a8c3a1c551d9  ./db/scripts/gen_seed.py
-2effacfcfcfa931d487bd7cf2c1ac8a8c975d846b9e7ed7cb744c4f984497545  ./db/scripts/import_enderecos.py
+9afbfc7270dbda427265a010db0f916ce1ec1240b01c9baf99148dc07451c38b  ./db/scripts/gen_seed.py
+26815833e6035d723d8230e525b8c847de2da024f20b3007b966e899e5a3acdd  ./db/scripts/import_enderecos.py
 21e837eb0504712ea1b3dd41c1c76d0b8c27eebb9f60666361a99c2d5a70e09d  ./db/scripts/migrate.sh
 f9708d490f8f6126bb0b24f1db32a7c30f9290e53ab5fa3f0230de04d9d2ba95  ./db/scripts/reset_demo.sh
 486e60c78cf44c798d69c1f93f7d92e6799b585b866fa5cba80cf65f0c39fac8  ./db/scripts/test_db.sh

@@ -7,8 +7,8 @@ Uso:  python3 db/scripts/import_enderecos.py relatorio.csv [saida.json]
 
 Formato do endereço no relatório: RUA.PREDIO.NIVEL.APTO
   - ruas 001..039: porta-paletes; prédio par = lado direito, ímpar = esquerdo
-  - A1..H4: flowrack do Nobre (letra = corredor, número = andar); "A1D" etc. = pulmão do flowrack
-  - 100..107 e 202..206: estruturas auxiliares (ainda sem posição no mapa)
+  - A1..H4: flowrack do Nobre (letra = corredor, número = andar); "A1D" etc. = pulmão do flowrack (paletes meio nas pontas dos módulos)
+  - 100..107 e 202..206: mezanino (ainda não implantado; fica fora do mapa)
   - BOX: endereços virtuais de expedição
 """
 import csv
@@ -39,6 +39,7 @@ def main(src, dst):
     rows = ler(src)
     ruas = defaultdict(list)
     flow = defaultdict(lambda: defaultdict(set))
+    pulm = defaultdict(lambda: defaultdict(set))
     fora = Counter()
     for r in rows:
         dep = DEPOSITO.get(r["CODDEPOSITO"].strip().zfill(2))
@@ -56,15 +57,19 @@ def main(src, dst):
             if predio.isdigit():
                 flow[m.group(1)][int(m.group(2))].add(int(predio))
             continue
+        m = re.fullmatch(r"([A-Z])([1-9])D", rua)
+        if m and predio.isdigit() and nivel == "0" and int(predio) % 100 in (1, 5, 81, 85):
+            pulm[m.group(1)][int(m.group(2))].add(int(predio))
+            continue
         if re.fullmatch(r"[A-Z]\d[A-Z]", rua):
-            fora["pulmao_flowrack"] += 1
+            fora["flowrack_outros"] += 1
             continue
         if not (rua.isdigit() and predio.isdigit() and apto.isdigit()):
             fora["formato"] += 1
             continue
         n = int(rua)
         if n >= 100:
-            fora[f"auxiliar_{n}"] += 1
+            fora[f"mezanino_{n}"] += 1
             continue
         uso = "PULMAO" if r["TIPEND"].strip() == "AM" else "APANHA"
         ruas[n].append([int(predio), int(apto), end, dep, uso, SIT.get(r["SIT_END"].strip(), "?")])
@@ -88,7 +93,8 @@ def main(src, dst):
         "gerado_em": str(date.today()),
         "depositos": DEPOSITO,
         "ruas": out_ruas,
-        "flowrack": {"corredores": letras, "andares": andares, "canais": canais},
+        "flowrack": {"corredores": letras, "andares": andares, "canais": canais,
+                     "pulmao": {L: {str(a): sorted(pulm[L][a]) for a in sorted(pulm[L])} for L in sorted(pulm)}},
         "fora_do_mapa": dict(sorted(fora.items())),
         "resumo": dict(resumo),
     }

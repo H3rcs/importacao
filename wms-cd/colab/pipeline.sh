@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Pipeline do WMS + gêmeo digital (Google Colab ou qualquer Linux Ubuntu).
+# Pipeline da Torre de Controle do CD (Google Colab ou qualquer Linux Ubuntu).
 # Cada etapa é chamada pelo notebook:  bash colab/pipeline.sh <etapa>
-#   setup     instala PostgreSQL 16, Node 22, pnpm, Java 17 e baixa o JaamSim (só no Colab)
-#   db        cria e liga o banco local
-#   deps      instala as dependências do projeto
-#   reset     monta o CD de demonstração (layout real, dados fictícios)
-#   api       sobe a API em segundo plano
-#   audit     auditoria do banco depois do turno
-#   twin      exporta o turno e gera o modelo 3D do JaamSim (e valida rodando sem janela)
-#   preview   (opcional) tira 3 fotos do 3D com tela virtual
-#   package   empacota o modelo em gemeo_digital_cd.zip
+#   setup        instala PostgreSQL 16, Node 22 e pnpm
+#   db           cria e liga o banco local
+#   deps         instala as dependências do projeto
+#   reset        monta o CD (endereços reais, estoque e cargas fictícios)
+#   api          sobe a API e o painel da Torre em segundo plano
+#   torre        coloca a equipe simulada para trabalhar
+#   torre-parar  para a equipe simulada
+#   audit        auditoria do banco (Kardex x saldos)
 # =============================================================================
 set -euo pipefail
 
@@ -18,13 +17,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${WMS_WORK:-/content/wms_trabalho}"
 PGDATA="${WMS_PGDATA:-$WORK/pgdata}"
 PGBIN="${WMS_PGBIN:-/usr/lib/postgresql/16/bin}"
-JAAM_VERSION="${JAAM_VERSION:-2026-09}"
-JAAM_JAR="${JAAM_JAR:-$WORK/JaamSim$JAAM_VERSION.jar}"
 LAYOUT="${LAYOUT:-$ROOT/db/layout/cd-fsa.layout.json}"
 export DATABASE_URL="${DATABASE_URL:-postgres://wms:wms_dev_password@localhost:5432/wms_core}"
 mkdir -p "$WORK"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
-JAVA_OPTS_UTF8="-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
 
 say() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
 
@@ -44,12 +40,7 @@ step_setup() {
     apt-get -qq install -y nodejs >/dev/null
   fi
   npm i -g pnpm@10 >/dev/null 2>&1
-  if [ "${SEM_JAAMSIM:-0}" = "1" ]; then echo "OK: $(psql --version | head -1) · node $(node -v) · pnpm $(pnpm -v)"; return; fi
-  say "Instalando Java 17 (para o JaamSim)"
-  java -version 2>&1 | grep -qE 'version "(1[7-9]|2[0-9])' || DEBIAN_FRONTEND=noninteractive apt-get -qq install -y openjdk-17-jre-headless >/dev/null
-  say "Baixando o JaamSim $JAAM_VERSION"
-  [ -s "$JAAM_JAR" ] || curl -fsSL -o "$JAAM_JAR" "https://github.com/jaamsim/jaamsim/releases/download/v$JAAM_VERSION/JaamSim$JAAM_VERSION.jar"
-  echo "OK: $(psql --version | head -1) · node $(node -v) · pnpm $(pnpm -v) · $(java -version 2>&1 | head -1)"
+  echo "OK: $(psql --version | head -1) · node $(node -v) · pnpm $(pnpm -v)"
 }
 
 step_db() {
@@ -104,78 +95,8 @@ step_audit() {
   [ "$drift" = "0" ] || { echo "FALHA: Kardex não bate com os saldos"; exit 1; }
 }
 
-step_twin() {
-  say "Exportando o turno do WMS"
-  rm -rf "$WORK/eventos" "$WORK/gemeo_digital_cd"
-  bash "$ROOT/twin/export_events.sh" "$WORK/eventos"
-  say "Gerando o modelo 3D do JaamSim"
-  local logo="${WMS_LOGO:-$WORK/marca/logo.png}"
-  [ -s "$logo" ] && echo "Logo: $logo" || { echo "Sem logo (placa neutra). Para usar o logo, rode a célula 6a."; logo=""; }
-  python3 -I "$ROOT/twin/gen_jaamsim.py" --layout "$LAYOUT" --events "$WORK/eventos" --out "$WORK/gemeo_digital_cd" --logo "$logo" ${TWIN_ARGS:-}
-  say "Validando no JaamSim (sem janela)"
-  cd "$WORK/gemeo_digital_cd"
-  rm -f wms_cd_batch.dat wms_cd_batch.log
-  timeout 600 java $JAVA_OPTS_UTF8 -jar "$JAAM_JAR" wms_cd_batch.cfg -b -h > /dev/null 2>&1 || true
-  if [ ! -s wms_cd_batch.dat ]; then
-    echo "FALHA: o JaamSim não terminou. Erros:"; grep -E "ERROR|rror" wms_cd_batch.log | head -10; exit 1
-  fi
-  python3 -I - "$WORK/gemeo_digital_cd" <<'PY'
-import json, sys, os
-d = sys.argv[1]
-esp = json.load(open(os.path.join(d, 'esperado.json')))
-head, vals = [l.rstrip('\n').split('\t') for l in open(os.path.join(d, 'wms_cd_batch.dat'))][:2]
-head = [h for h in head if h]; vals = [v for v in vals if v]
-got = dict(zip(head[2:], [float(v) for v in vals[2:]]))
-sep = sum(v for k, v in got.items() if k.startswith('[Separacao_'))
-rows = [('Separações (caixas)', esp['separacoes'], sep), ('Viagens dos separadores', esp['separacoes'], got.get('[FimViagem].NumberAdded', 0)),
-        ('Cargas montadas embarcadas', esp['separacoes'], got.get('[Embarcado].NumberAdded', 0)),
-        ('Caminhões despachados', esp['caminhoes'], got.get('[Despachado].NumberAdded', 0)),
-        ('Paletes descidos', esp['ressuprimentos'], got.get('[PaleteNaApanha].NumberAdded', 0))]
-ok = True
-print(f"{'':28} {'WMS':>6} {'JaamSim':>8}")
-for n, a, b in rows:
-    flag = 'OK' if int(a) == int(b) else 'DIFERENTE'
-    ok &= flag == 'OK'
-    print(f'{n:28} {int(a):>6} {int(b):>8}  {flag}')
-print(f"Turno reproduzido: {esp['turno_min'] / 60:.1f} h · {esp['objetos']} objetos no modelo · {esp['posicoes_ocupadas']} posições ocupadas no 3D")
-sys.exit(0 if ok else 1)
-PY
-}
 
-step_preview() {
-  say "Fotos do 3D (tela virtual)"
-  command -v Xvfb >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get -qq install -y xvfb imagemagick libgl1-mesa-dri >/dev/null
-  mkdir -p "$WORK/fotos"
-  cat > "$WORK/Click.java" <<'J'
-import java.awt.Robot; import java.awt.event.InputEvent;
-public class Click { public static void main(String[] a) throws Exception { Robot r = new Robot();
-  r.mouseMove(Integer.parseInt(a[0]), Integer.parseInt(a[1])); Thread.sleep(300);
-  r.mousePress(InputEvent.BUTTON1_DOWN_MASK); r.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); } }
-J
-  cd "$WORK/gemeo_digital_cd"
-  local i=0
-  for hours in ${PREVIEW_HOURS:-1.5 4 7}; do
-    i=$((i + 1))
-    cp wms_cd.cfg _foto.cfg
-    sed -i 's/^Simulation RealTime { TRUE }/Simulation RealTime { FALSE }/' _foto.cfg
-    echo "Simulation PauseCondition { 'this.SimTime > ${hours}[h]' }" >> _foto.cfg
-    xvfb-run -a -s "-screen 0 1600x1000x24" bash -c "java $JAVA_OPTS_UTF8 -jar '$JAAM_JAR' _foto.cfg > /dev/null 2>&1 & sleep 25; java '$WORK/Click.java' 15 64 2>/dev/null; sleep ${PREVIEW_WAIT:-60}; import -window root '$WORK/fotos/foto_$i.png'; kill %1" || true
-    [ -s "$WORK/fotos/foto_$i.png" ] && convert "$WORK/fotos/foto_$i.png" -crop 1500x860+0+110 +repage "$WORK/fotos/foto_$i.png" && echo "foto $i: turno + ${hours} h"
-  done
-  rm -f _foto.cfg
-}
 
-step_package() {
-  say "Empacotando o modelo"
-  cd "$WORK"
-  rm -f gemeo_digital_cd.zip
-  cp "$ROOT/twin/COMO_ABRIR.txt" gemeo_digital_cd/ 2>/dev/null || true
-  # laboratórios do curso de JaamSim (abrem direto desta pasta, usando os modelos 3D dela)
-  for f in "$ROOT"/docs/curso-jaamsim/labs/*.cfg; do cp "$f" "gemeo_digital_cd/curso_$(basename "$f")"; done
-  cp "$ROOT"/docs/curso-jaamsim/labs/data/*.txt gemeo_digital_cd/data/ 2>/dev/null || true
-  (cd gemeo_digital_cd && rm -f wms_cd_batch.dat wms_cd_batch.log *.log && zip -qr ../gemeo_digital_cd.zip .)
-  echo "OK: $WORK/gemeo_digital_cd.zip ($(du -h gemeo_digital_cd.zip | cut -f1))"
-}
 
 # Torre de Controle: operadores robôs trabalhando sem parar; quem decide é você na torre (ou o sistema, no que estiver automático).
 step_torre() {
@@ -186,7 +107,7 @@ step_torre() {
     > "$WORK/torre_sim.log" 2>&1 < /dev/null &
   disown || true
   sleep 8
-  if pgrep -f "src/index.ts" >/dev/null; then echo "OK: equipe no chão (separadores, empilhadeiras, conferentes, carregadores e auditor)"; else tail -20 "$WORK/torre_sim.log"; exit 1; fi
+  if pgrep -f "src/index.ts" >/dev/null; then echo "OK: equipe no chão (separadores, empilhadeiras, jets, repositores, conferentes, carregadores e auditor)"; else tail -20 "$WORK/torre_sim.log"; exit 1; fi
 }
 step_torre_parar() { pkill -f "src/index.ts" 2>/dev/null || true; echo "OK: operação simulada parada"; }
 

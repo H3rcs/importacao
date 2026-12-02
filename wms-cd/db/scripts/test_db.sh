@@ -16,7 +16,7 @@ step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 step "1. Banco descartável + migrations"
 psql "$ADMIN_URL" -q -X -c "DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE);" -c "CREATE DATABASE ${TEST_DB};"
-DATABASE_URL="$URL" "$ROOT/db/scripts/migrate.sh"
+DATABASE_URL="$URL" bash "$ROOT/db/scripts/migrate.sh"
 
 step "2. Testes do motor (02) no banco limpo — em transação desfeita"
 { echo "BEGIN;"; cat "$ROOT/db/tests/02_engine.sql"; echo "ROLLBACK;"; } | "${PSQL[@]}" 2>&1 | grep -E 'NOTICE|ERROR'

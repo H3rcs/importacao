@@ -51,7 +51,7 @@ O painel de gestão: o CD em 3D no navegador, ligado direto no banco do WMS (`we
 - **Alertas:** carga atrasada, carga pronta sem caminhão, ruptura (endereço bloqueado), fila na conferência, ressuprimento parado e erro na integração com o ERP.
 - **Ações:** aprovar ou rejeitar decisão, liberar onda, priorizar carga (sobe na liberação, na alocação e na fila do chão), passar tarefa para outro operador.
 
-Para rodar no Colab, use o notebook `colab/WMS_Torre_Controle.ipynb`. Ele sobe tudo, liga a equipe robô (`pipeline.sh torre`) e abre a torre no navegador. Login: CRACHA-0100 / 9999.
+Para rodar no Colab: gere o pacote com `python3 colab/empacotar.py` (sai o `wmscdfeira.zip`, só com o que a Torre usa, sem testes, documentação nem histórico), abra o notebook `Torre_de_Controle.ipynb` que vem dentro dele e envie o `wmscdfeira.zip` na primeira célula. Login: CRACHA-0100 / 9999.
 No computador: `bash colab/pipeline.sh torre` com a API ligada e abra `http://localhost:3000/torre/`.
 
 ## Rodar no Google Colab + gêmeo digital no JaamSim (forma de apresentação)

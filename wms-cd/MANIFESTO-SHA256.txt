@@ -1,7 +1,7 @@
 b70eaa5bd2794b76f787c05dbc05a580db2043677f42a2b04ec3a9d48a50bf99  ./.env.example
 e5767dd15afb52ae4148687fb9028a4d40c00b6d808bad408c405745f9aaebc7  ./.gitignore
 52fd6d9fc14ceb3e45ddb98e06a18c1fbed840405ffedde5476373138460c148  ./AUTORIA.md
-b77e146ce5b8cf599a2dcee3cf32107ec83eaa4013df3db3f42a8653016fd2ec  ./README.md
+4ee2d6586f3d068574cbc78f53b5e39aef5a3df74ae9aa9c87bfb9ade0e3da22  ./README.md
 47e4621a61ea868ac41e52b4dd491892f3a03befc86de3e5b3d72468dc088844  ./backend/package.json
 b280125330bee9f6e27a9df53b37524c45b45f865fdb8bd56422c58919e2eb11  ./backend/src/app.ts
 86b6374066fc2238de5181edb2b676368ffeece34d24074416aedca4ccdc9786  ./backend/src/lib/actions.ts
@@ -9,7 +9,7 @@ b280125330bee9f6e27a9df53b37524c45b45f865fdb8bd56422c58919e2eb11  ./backend/src/
 5df8bdea4ec6452c6a0649db66c601286a38de076ca03708dd9fd928ddbdc8d2  ./backend/src/lib/autonomy.ts
 0bf1094e29ec3c8a3801287ab4fabf06db0c5a88b7f2303dceb4e48612e74f45  ./backend/src/lib/db.ts
 a5f2b1f6506cfd8d529bd807232fd66244ed435093b6721b82b41b610e08c08e  ./backend/src/lib/errors.ts
-8de0e31d79d7c869c333af50494ae02617f72f22b6b59bddc879c5602806a0f2  ./backend/src/lib/idem.ts
+cc954ec7e8794e3b49cb02161da07436531a0f2e0a56a7c3d8a4b8fe32a2abfc  ./backend/src/lib/idem.ts
 54337a0998363ec243685feb2f0a196425dcaa19ce0d0c7709403b8d5c142a9a  ./backend/src/lib/ids.ts
 edaa407f482bf9f1d8588e12da43860cb18a8c7a4e3168703dde489eca43f6f3  ./backend/src/lib/ops.ts
 07131b18811c8b97facc6c88fc3077f44aac1453eb2513638a24647eab0db3aa  ./backend/src/routes/auth.ts
@@ -31,10 +31,10 @@ ba1dd629b5a9db9e32491f7405f8ef868da92f0c17d2a6bafd941319d3a06884  ./backend/src/
 32d562b4e85b02c4f17376edac7f8d9040aa4ec69697db81c6e214114bb4c0a9  ./backend/tsconfig.json
 d392ba074ada5c7e3c7fd90b9781ea675b4697a58a925537ebb439fcafe04548  ./backend/vitest.config.ts
 51306a13489322ecd486e0c3d3c5314c706581bc74577c9ef42b07df8e60ccff  ./colab/WMS_Curso_Pratico.ipynb
-3e9eb23a94abc0b1158dcc83659495c1f87c824660445d12afb9431f82f1044d  ./colab/WMS_Gemeo_Digital.ipynb
-b3eccaa4c3678efedfbe756a827ae85aafc89ecb0aa6d1d78ad3551f77b5f8db  ./colab/WMS_Torre_Controle.ipynb
+8a3181aa387c24d91a276dd3b5cdf8f4dd9934d1ffec67c98f94c3db06040fc0  ./colab/WMS_Torre_Controle.ipynb
 2167bbf93bed516110c0c63eefd4f11b6d6924bb46116c1c8a1256eaccd600b9  ./colab/curso/build_curso.py
-5dcf6f7d92ec1db1837f84422bdca10a783d7a69b3e8841c13ce535aa7094202  ./colab/pipeline.sh
+61e5647788eee3be7e203035c150a9508996a9de94b484eb038f3bbc154fc280  ./colab/empacotar.py
+ae08130b919f179efc69dc872b067914bfc47d9cbad0f72ed710f8cdab491cb8  ./colab/pipeline.sh
 e01b7f631778a33976e7dde75e9f62ea05ad4c857bcd99b5b98e7d9a8b73c97a  ./colab/run_shift.py
 5fc2412dfb2e9062ffeab9de345feb791b8d56c5bd505b8585ac445539e73e16  ./db/layout/cd-demo.layout.json
 8cd447574278dcb3aefbf8c061080279d782a759bba8c95049f09485aae2a1c0  ./db/layout/cd-fsa.enderecos.json
@@ -58,8 +58,8 @@ e2a1d0f19c4e22b8e8e225aa711eb078ba0b556549e08352ad1c35590c24bb6e  ./db/migration
 cde13866b2f7c2917dd90a348501d153ce3c2ef6695654503872bd532e28d650  ./db/scripts/gen_seed.py
 26815833e6035d723d8230e525b8c847de2da024f20b3007b966e899e5a3acdd  ./db/scripts/import_enderecos.py
 21e837eb0504712ea1b3dd41c1c76d0b8c27eebb9f60666361a99c2d5a70e09d  ./db/scripts/migrate.sh
-f9708d490f8f6126bb0b24f1db32a7c30f9290e53ab5fa3f0230de04d9d2ba95  ./db/scripts/reset_demo.sh
-486e60c78cf44c798d69c1f93f7d92e6799b585b866fa5cba80cf65f0c39fac8  ./db/scripts/test_db.sh
+6d6142261e2dbb1d027afc2fdd0b16dca24aa25308d14356874fc27d26b399f0  ./db/scripts/reset_demo.sh
+5fe927ce94fabd80e047c42162ae16d2045473dd5775e4637b503d68e89c52aa  ./db/scripts/test_db.sh
 3782f6b154c22e8b9b04c8ca162daa5a2ca60c2130aac17c75c0e327bc281203  ./db/tests/02_engine.sql
 a8ca7b0d39311fa6ec149174a2ba4eeed411acce291924ee9bbfcb7466ea2ef0  ./db/tests/10_ledger_drift.sql
 510bf9de9bddf8f5a1c97c2ca8f7f1a5bf8d79570b752621bc8d08463870807c  ./db/tests/guards.sql

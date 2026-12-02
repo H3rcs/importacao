@@ -4,7 +4,7 @@ import { ApiError, bad } from './errors.js';
 import { canonical, isUuid, sha256 } from './ids.js';
 
 /**
- * Invariante 4 (CLAUDE.md): toda rota do coletor que muda estado exige Idempotency-Key.
+ * Invariante 4 do pacote técnico: toda rota do coletor que muda estado exige Idempotency-Key.
  * Tudo roda numa transação só: registro da chave + operação + resposta gravada.
  *  - 1ª vez            -> executa e grava a resposta
  *  - retry igual       -> devolve a resposta gravada (header Idempotent-Replay: true)

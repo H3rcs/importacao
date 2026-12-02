@@ -112,9 +112,19 @@
         32,
         33,
         34,
-        35,
-        37
+        35
       ]
+    },
+    {
+      "prefix": "A",
+      "zone": "BLOCADO",
+      "label": "Blocado rua 37 (mais curta: prédios 61 a 144)",
+      "aisles": [
+        37
+      ],
+      "bay_first_number": 61,
+      "bays_per_aisle": 84,
+      "encurtar": true
     }
   ],
   "flow_rack": {
@@ -508,5 +518,18 @@
       "obs": "passagem livre embaixo; pela planilha o pulmão começa no nível 4"
     }
   ],
-  "reposicao": "vertical_horizontal"
+  "reposicao": "vertical_horizontal",
+  "blocado_chao": {
+    "$comment": "Lados de rua do Blocado sem porta-paletes: o palete fica direto no chão (sem pulmão). Ímpar = lado esquerdo.",
+    "33": [
+      "impar"
+    ],
+    "34": [
+      "impar",
+      "par"
+    ],
+    "37": [
+      "par"
+    ]
+  }
 }

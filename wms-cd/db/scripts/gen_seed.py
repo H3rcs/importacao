@@ -266,6 +266,8 @@ def build_real_locations(layout, real):
     REAL_SIT.clear(); REAL_OCC.clear(); STORAGE.clear()
     pul = real.get("pulmao", {}).get("ruas", {})
     ruas = [r for r in sorted(real["ruas"]) if r not in ignore and r in first_of]
+    # Blocado: lados sem porta-paletes (palete no chão) não têm pulmão
+    no_chao = {f"{int(k):02d}": set(v) for k, v in layout.get("blocado_chao", {}).items() if not k.startswith("$")}
 
     def pulmao_real(rua, b, gap):
         """Pulmão da planilha: os ocupados como estão; os vazios do prédio completados
@@ -293,6 +295,8 @@ def build_real_locations(layout, real):
                     REAL_OCC.add(code)
 
     def pulmao(dep, rua, b, lv0):
+        if ("impar" if b % 2 else "par") in no_chao.get(rua, ()):
+            return
         if pul:                                 # planilha de pulmões carregada: usa a real
             if rua in pul:
                 pulmao_real(rua, b, lv0 if lv0 > 2 else None)

@@ -77,7 +77,7 @@ function buildGeo(L, locais) {
   G.bays = {};
   for (const rb of L.rack_blocks) {
     const first = rb.bay_first_number ?? rk.bay_first_number, count = rb.bays_per_aisle ?? rk.bays_per_aisle;
-    for (const a of aisleList(rb.aisles)) G.bays[a] = { first, count, zone: rb.zone };
+    for (const a of aisleList(rb.aisles)) G.bays[a] = { first, count, zone: rb.zone, encurtar: !!rb.encurtar };
   }
   const circ = [...plan.circulation].sort((a, b) => a.y - b.y);
   G.road = circ[0]; G.roadY = circ[0].y + circ[0].d / 2;
@@ -88,11 +88,20 @@ function buildGeo(L, locais) {
   G.aisle = (a) => {
     const { b, i, n: k } = G.aisleBlock[a];
     const module = b.w / k, xc = b.x + (i + 0.5) * module;
-    return { xc, y0: b.y, y1: b.y + b.d, off: Math.max(0.6, Math.min(module / 2 - G.DEPTH / 2, 2.25)), module };
+    let y0 = b.y, y1 = b.y + b.d;
+    const bb = G.bays[a];
+    if (bb?.encurtar) {   // rua mais curta: ocupa só o trecho dos seus prédios, na mesma escala das vizinhas
+      const f0 = rk.bay_first_number, n0 = rk.bays_per_aisle;
+      y0 = b.y + (bb.first - f0) / n0 * b.d; y1 = y0 + bb.count / n0 * b.d;
+    }
+    return { xc, y0, y1, off: Math.max(0.6, Math.min(module / 2 - G.DEPTH / 2, 2.25)), module };
   };
   // ruas transversais: prédios que não existem na planilha viram corredor (só nas ruas cortadas)
   const tem = new Set(locais.filter((l) => l[4] && +l[5] === 1 && /^\d+$/.test(String(l[3]))).map((l) => `${+l[3]}|${+l[4]}`));
   G.trans = (L.transversais ?? []).map((t) => ({ ...t, al: aisleList(t.ruas), lo: t.predios[0], hi: t.predios[1] }));
+  // Blocado: lados sem porta-paletes (palete no chão)
+  const BC = L.blocado_chao ?? {};
+  G.noChao = (a, side) => (BC[String(a)] ?? []).includes(side < 0 ? 'impar' : 'par');
   G.gapFrom = (a, bay) => (G.trans.find((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a))?.pulmao_a_partir_do_nivel ?? 3);
   G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a)) && !tem.has(`${a}|${bay}`);
   G.bayY = (a, bay) => {
@@ -302,6 +311,11 @@ function buildScene(mapa) {
     const { first } = G.bays[a] ?? { first: 10 };
     for (const side of [-1, 1]) {
       const x = xc + side * off;
+      if (G.noChao(a, side)) {   // blocado no chão: só a faixa amarela demarcando a área
+        scene.add(slab(x - G.DEPTH / 2, y0, 0.01, x - G.DEPTH / 2 + 0.1, y1, 0.03, MAT.yellow));
+        scene.add(slab(x + G.DEPTH / 2 - 0.1, y0, 0.01, x + G.DEPTH / 2, y1, 0.03, MAT.yellow));
+        continue;
+      }
       // prédio do par k neste lado (ímpar = esquerda); vão = transversal
       const bayOf = (k) => { const b = first + 2 * k; return (side < 0) === (b % 2 === 1) ? b : b + 1; };
       // montantes em todo o comprimento; longarinas por trecho: na transversal só do nível do pulmão para cima

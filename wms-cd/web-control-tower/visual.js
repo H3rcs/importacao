@@ -24,6 +24,8 @@ export function loadPhotoTextures() {
   const swap = (tex, url) => { const im = new Image(); im.onload = () => { tex.image = im; tex.needsUpdate = true; }; im.src = url; };
   swap(TEX.trailer, 'img/bau.jpg');
   swap(TEX.carton, 'img/caixa.jpg');
+  swap(TEX.concrete, 'img/piso.jpg');
+  swap(TEX.wall, 'img/parede.jpg');
 }
 export function buildTextures() {
   // piso de concreto polido com juntas de dilatação

@@ -156,6 +156,6 @@ export default async function torreMapaRoutes(app: FastifyInstance) {
       const res = await createReplenishments(id, Number(r.max_qty), 1, 1);
       if (!res.count) throw conflict('NO_PALLET', 'Não há palete disponível no pulmão para descer.');
       await audit(db, 'PRODUCT', id, 'REPLENISH_REQUESTED', req.user!.id, res);
-      return { ...res, severity: 'INFO', message: `Ressuprimento criado: ${res.count} palete(s)` };
+      return { ...res, severity: 'INFO', message: `Reposição criada: ${res.count} palete(s)` };
     }));
 }

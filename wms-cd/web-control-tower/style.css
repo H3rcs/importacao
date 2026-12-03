@@ -114,3 +114,7 @@ a.sku{color:var(--tx);cursor:pointer;text-decoration:underline dotted #8fb4f4}
 .vel button{background:#0b1322cc;color:var(--tx);border:1px solid var(--ln);padding:7px 9px;min-height:36px;border-radius:0;font-weight:700;font-size:12px;cursor:pointer}
 .vel button:first-child{border-radius:7px 0 0 7px}.vel button:last-child{border-radius:0 7px 7px 0}
 .vel button.on{background:var(--am);color:#111;border-color:var(--am)}
+
+/* marca da empresa (arquivo img/marca.png; se faltar, some) */
+.title .marca{height:30px;width:auto;margin-right:4px}
+.brand .marca{height:44px;width:auto;display:block;margin-bottom:10px}

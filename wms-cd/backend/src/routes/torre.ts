@@ -105,8 +105,8 @@ export default async function torreRoutes(app: FastifyInstance) {
       alertas.push({ nivel: 'medio', tipo: 'checkout', titulo: `Fila na conferência ${f.zona}: ${f.n} itens`, detalhe: 'considere mais conferentes', foco: { zona: f.zona } });
     const rep = await one(pool,
       `SELECT COUNT(*)::int AS n, MIN(created_at) AS desde FROM warehouse_tasks
-        WHERE task_type = 'REPLENISH' AND status = 'PENDING' AND created_at < NOW() - INTERVAL '3 minutes'`);
-    if (rep.n > 0) alertas.push({ nivel: 'medio', tipo: 'ressuprimento', titulo: `${rep.n} ressuprimento(s) parados há mais de 3 min`, detalhe: 'empilhadeiras ocupadas ou paradas' });
+        WHERE task_type IN ('REPLENISH','VERT_DOWN','HORIZ','REPOS_FLOW') AND status = 'PENDING' AND created_at < NOW() - INTERVAL '3 minutes'`);
+    if (rep.n > 0) alertas.push({ nivel: 'medio', tipo: 'reposicao', titulo: `${rep.n} reposição(ões) parada(s) há mais de 3 min`, detalhe: 'empilhadeiras ocupadas ou paradas' });
     const dlq = await one(pool, `SELECT COUNT(*)::int AS n FROM integration_outbox WHERE status = 'DEAD_LETTER'`);
     if (dlq.n > 0) alertas.push({ nivel: 'alto', tipo: 'erp', titulo: `${dlq.n} mensagem(ns) ao ERP com falha`, detalhe: 'fila de erro da integração' });
 
@@ -119,7 +119,7 @@ export default async function torreRoutes(app: FastifyInstance) {
       tarefas: await one(pool,
         `SELECT COUNT(*) FILTER (WHERE task_type = 'PICK' AND status = 'PENDING')::int AS separar,
                 COUNT(*) FILTER (WHERE task_type = 'PACK' AND status = 'PENDING')::int AS conferir,
-                COUNT(*) FILTER (WHERE task_type = 'REPLENISH' AND status IN ('PENDING','ASSIGNED','IN_PROGRESS'))::int AS ressuprir,
+                COUNT(*) FILTER (WHERE task_type IN ('REPLENISH','VERT_DOWN','HORIZ','REPOS_FLOW') AND status IN ('PENDING','ASSIGNED','IN_PROGRESS'))::int AS ressuprir,
                 COUNT(*) FILTER (WHERE task_type = 'PICK' AND status = 'COMPLETED' AND completed_at > NOW() - INTERVAL '60 minutes')::int AS separadas_1h
            FROM warehouse_tasks`),
     };

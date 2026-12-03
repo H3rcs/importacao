@@ -19,6 +19,12 @@ function noise(ctx, w, h, amt, alpha = 0.08) {
   ctx.putImageData(img, 0, 0);
 }
 export const TEX = {};
+/** Fotos (geradas e tratadas à parte) por cima das texturas desenhadas: se o arquivo faltar, fica a desenhada. */
+export function loadPhotoTextures() {
+  const swap = (tex, url) => { const im = new Image(); im.onload = () => { tex.image = im; tex.needsUpdate = true; }; im.src = url; };
+  swap(TEX.trailer, 'img/bau.jpg');
+  swap(TEX.carton, 'img/caixa.jpg');
+}
 export function buildTextures() {
   // piso de concreto polido com juntas de dilatação
   TEX.concrete = canvasTex(512, 512, (x, w, h) => {

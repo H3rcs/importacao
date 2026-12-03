@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makeJet, makePalletLoad } from './visual.js';
+import { buildTextures, loadPhotoTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makeJet, makePalletLoad } from './visual.js';
 
 const API = '/api/v1';
 const $ = (id) => document.getElementById(id);
@@ -226,7 +226,7 @@ function setQuality(q) {
 function buildScene(mapa) {
   G = buildGeo(mapa.layout, mapa.locais);
   const { W, D, LH, NL } = G;
-  buildTextures(); buildMaterials();
+  buildTextures(); buildMaterials(); loadPhotoTextures();
   scene = new THREE.Scene();
   scene.background = skyTexture();
   scene.fog = new THREE.Fog('#d3dde6', 320, 900);
@@ -935,7 +935,7 @@ document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('cli
   if (tab === 'slot') { try { slot = slot ?? await api('GET', '/torre/slotting'); showSlot(); if (antes !== 'slot') document.querySelector('#views [data-cam=cima]')?.click(); } catch (err) { toast(err.message, true); } } document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderPanel();
 }));
 const TIPO_NOME = { PICK: 'Separando', PACK: 'Conferindo', REPLENISH: 'Descendo palete', VERT_DOWN: 'Mov. vertical ↓ (descendo do pulmão)', VERT_UP: 'Mov. vertical ↑ (subindo a sobra)', HORIZ: 'Mov. horizontal (levando à apanha)', HORIZ_RET: 'Mov. horizontal (sobra de volta à tag)', REPOS_FLOW: 'Abastecendo o flowrack' };
-const ACAO = { RELEASE_WAVE: 'Liberar onda', CUT_LINE: 'Cortar item', REPLENISH: 'Ressuprimento', COUNT_ADJUST: 'Ajuste de contagem' };
+const ACAO = { RELEASE_WAVE: 'Liberar onda', CUT_LINE: 'Cortar item', REPLENISH: 'Reposição', COUNT_ADJUST: 'Ajuste de contagem' };
 const ST = { AUTO: ['g', 'automático'], APPROVED: ['bl', 'aprovado'], REJECTED: ['b', 'rejeitado'] };
 
 function renderPanel() {
@@ -1077,7 +1077,7 @@ function renderTop() {
   const pend = state.decisoes.pendentes.length, al = state.alertas.length, alto = state.alertas.filter((a) => a.nivel === 'alto').length;
   const K = [
     [`${k.despachadas}/${k.cargas}`, 'cargas despachadas'], [`${k.no_chao}/${k.limite_no_chao}`, 'cargas no chão'], [k.prontas, 'prontas na doca'],
-    [t.separar, 'a separar'], [t.conferir, 'a conferir'], [t.ressuprir, 'ressuprimentos'], [t.separadas_1h, 'separações/hora'],
+    [t.separar, 'a separar'], [t.conferir, 'a conferir'], [t.ressuprir, 'reposições'], [t.separadas_1h, 'separações/hora'],
     [state.equipe.filter((o) => o.tarefa_id).length + '/' + state.equipe.length, 'operadores ativos'],
     [pend, 'decisões', pend ? 'warn' : ''], [al, 'alertas', alto ? 'bad' : al ? 'warn' : ''],
   ];
@@ -1194,7 +1194,7 @@ async function openProduct(id, voar = true) {
       <p class="who">${esc(DEP_NOME[p.deposito] ?? p.deposito ?? 'sem depósito')} · curva ${esc(p.abc ?? '-')}${p.un_caixa ? ` · ${num(p.un_caixa)} un./caixa` : ''}${p.validade_dias ? ` · validade ${num(p.validade_dias)} dias` : ''}</p>
       <p>Saldo <b>${num(d.total.saldo)}</b> · reservado ${num(d.total.reservado)} · livre <b>${num(livre)}</b></p>
       <p class="who"><span class="tag y">amarelo</span> apanha · <span class="tag bl">azul</span> pulmão (pinos no mapa)</p>
-      <div class="row"><button class="b3" data-act="ressuprir" data-id="${esc(p.id)}">Ressuprir agora</button>${d.faces[0] ? `<button class="b2" data-act="contar" data-id="${esc(d.faces[0].barcode)}">Contar a apanha</button>` : ''}</div>`;
+      <div class="row"><button class="b3" data-act="ressuprir" data-id="${esc(p.id)}">Repor agora</button>${d.faces[0] ? `<button class="b2" data-act="contar" data-id="${esc(d.faces[0].barcode)}">Contar a apanha</button>` : ''}</div>`;
     if (d.faces.length) {
       h += '<div class="sec">Apanha</div><table><tr><th>Endereço</th><th class="n">Livre</th><th class="n">Mín.</th><th class="n">Máx.</th></tr>';
       for (const f of d.faces) {

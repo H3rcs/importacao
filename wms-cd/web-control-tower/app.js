@@ -104,6 +104,14 @@ function buildGeo(L, locais) {
   G.noChao = (a, side) => (BC[String(a)] ?? []).includes(side < 0 ? 'impar' : 'par');
   G.gapFrom = (a, bay) => (G.trans.find((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a))?.pulmao_a_partir_do_nivel ?? 3);
   G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a)) && !tem.has(`${a}|${bay}`);
+  // até onde vai cada lado da rua e quantos níveis tem, pelo que existe na planilha (apanha + pulmão)
+  G.lado = {};
+  for (const l of locais) {
+    if (!['PICKING', 'BULK_STORAGE'].includes(l[2]) || !/^\d+$/.test(String(l[3])) || !/^\d+$/.test(String(l[4]))) continue;
+    const a = +l[3], bay = +l[4], k = `${a}|${bay % 2 ? -1 : 1}`, lv = +l[5] || 1;
+    const e = G.lado[k] ?? (G.lado[k] = { lo: bay, hi: bay, nl: 1 });
+    e.lo = Math.min(e.lo, bay); e.hi = Math.max(e.hi, bay); e.nl = Math.max(e.nl, lv);
+  }
   G.bayY = (a, bay) => {
     const { y0, y1 } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
     const pairs = Math.max(1, Math.ceil(count / 2)), BL = (y1 - y0) / pairs;
@@ -318,14 +326,25 @@ function buildScene(mapa) {
       }
       // prédio do par k neste lado (ímpar = esquerda); vão = transversal
       const bayOf = (k) => { const b = first + 2 * k; return (side < 0) === (b % 2 === 1) ? b : b + 1; };
-      // montantes em todo o comprimento; longarinas por trecho: na transversal só do nível do pulmão para cima
-      for (let k = 0; k <= pairs; k++) ups.push([x, y0 + k * BL, NL * LH + 0.2]);
-      let k0 = 0, lv0 = null;
-      for (let k = 0; k <= pairs; k++) {
-        const from = k === pairs ? -1 : G.isGap(a, bayOf(k)) ? G.gapFrom(a, bayOf(k)) : 1;
+      // o lado só existe do primeiro ao último prédio que a planilha tem nele, e só com os níveis que ele tem
+      const ext = G.lado[`${a}|${side}`]; if (!ext) continue;
+      const kLo = Math.max(0, Math.floor((ext.lo - first) / 2)), kHi = Math.min(pairs - 1, Math.floor((ext.hi - first) / 2));
+      if (kHi < kLo) continue;
+      const nl = ext.nl, topo = nl * LH + 0.2;
+      // montantes: dentro da transversal não tem (a passagem fica livre); só nas bordas dela
+      for (let k = kLo; k <= kHi + 1; k++) {
+        const vaoAntes = k > kLo && G.isGap(a, bayOf(k - 1)), vaoDepois = k <= kHi && G.isGap(a, bayOf(k));
+        if (vaoAntes && vaoDepois) continue;
+        ups.push([x, y0 + k * BL, topo]);
+      }
+      // longarinas por trecho: na transversal só do nível do pulmão para cima; prateleira de 1 nível tem a longarina do topo
+      const nivelTopo = Math.max(1, nl - 1);
+      let k0 = kLo, lv0 = null;
+      for (let k = kLo; k <= kHi + 1; k++) {
+        const from = k === kHi + 1 ? -1 : G.isGap(a, bayOf(k)) ? G.gapFrom(a, bayOf(k)) : 1;
         if (lv0 === null) { lv0 = from; k0 = k; continue; }
         if (from !== lv0) {
-          for (let lv = Math.max(1, lv0 - 1); lv < NL; lv++) beams.push([x, y0 + (k0 + k) / 2 * BL, lv * LH, (k - k0) * BL]);
+          for (let lv = Math.max(1, lv0 - 1); lv <= nivelTopo; lv++) beams.push([x, y0 + (k0 + k) / 2 * BL, lv * LH, (k - k0) * BL]);
           lv0 = from; k0 = k;
         }
       }

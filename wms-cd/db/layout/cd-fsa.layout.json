@@ -232,27 +232,28 @@
       {
         "id": "RUA-01",
         "label": "",
-        "x": 3,
+        "x": 0,
         "y": 40,
-        "w": 2.2,
+        "w": 5.6,
         "d": 88,
         "kind": "rack",
         "aisles": [
           1
-        ]
+        ],
+        "$comment": "Prateleira do lado ímpar da rua 01 colada na parede; o lado par da 01 e o ímpar da 02 formam uma fileira só, costas com costas; o lado par da 02 fica de costas para o flowrack."
       },
       {
         "id": "RUA-02",
         "label": "Ruas 01 e 02 (Nobre Grandeza)",
-        "x": 9,
+        "x": 5.6,
         "y": 40,
-        "w": 2.2,
+        "w": 5.6,
         "d": 88,
         "kind": "rack",
         "aisles": [
           2
         ],
-        "label_x_offset": -3
+        "label_x_offset": -2.8
       },
       {
         "id": "FLOWRACK",
@@ -319,7 +320,7 @@
       {
         "id": "RUAS-18-28",
         "label": "Ruas 18 a 28 (Grandeza)",
-        "x": 115.5,
+        "x": 113.5,
         "y": 40,
         "w": 61.5,
         "d": 88,
@@ -332,7 +333,7 @@
       {
         "id": "RUAS-29-37",
         "label": "Ruas 29 a 37 (Blocado, sem rua 36)",
-        "x": 179,
+        "x": 177.0,
         "y": 40,
         "w": 45,
         "d": 88,

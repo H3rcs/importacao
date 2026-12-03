@@ -25,6 +25,7 @@ INCLUIR = [
     "db/migrations", "db/scripts", "db/layout", "db/tests/10_ledger_drift.sql",
     "web-control-tower",
     "colab/pipeline.sh",
+    "COMO_FOI_FEITO.html",
 ]
 NOTEBOOK = ("colab/WMS_Torre_Controle.ipynb", "Torre_de_Controle.ipynb")
 FORA = re.compile(r"(^|/)(node_modules|__pycache__|\.git|test|tests|dist)(/|$)|\.(log|pyc)$|empacotar\.py$")

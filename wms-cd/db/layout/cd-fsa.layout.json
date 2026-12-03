@@ -496,12 +496,12 @@
         57
       ],
       "ruas": {
-        "from": 8,
-        "to": 32
+        "from": 7,
+        "to": 37
       },
       "fonte": "planilha: prédios 54 a 57 não existem nas ruas 09 a 30",
       "pulmao_a_partir_do_nivel": 4,
-      "obs": "passagem livre embaixo; pela planilha o pulmão começa no nível 4"
+      "obs": "passagem livre embaixo de ponta a ponta (ruas 07 a 37); o pulmão começa no nível 4"
     },
     {
       "id": "T2",
@@ -511,12 +511,12 @@
         105
       ],
       "ruas": {
-        "from": 8,
-        "to": 32
+        "from": 7,
+        "to": 37
       },
       "fonte": "planilha: prédios 102 a 105 não existem nas ruas 09 a 30",
       "pulmao_a_partir_do_nivel": 4,
-      "obs": "passagem livre embaixo; pela planilha o pulmão começa no nível 4"
+      "obs": "passagem livre embaixo de ponta a ponta (ruas 07 a 37); o pulmão começa no nível 4"
     }
   ],
   "reposicao": "vertical_horizontal",

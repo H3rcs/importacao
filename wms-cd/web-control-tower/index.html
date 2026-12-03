@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Torre de Controle · WMS do CD</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="data:,">
 <script type="importmap">
@@ -17,13 +17,26 @@
 </head>
 <body>
 <div id="login" class="login">
-  <form id="loginForm" class="loginCard">
-    <div class="brand"><img class="marca" src="img/marca.png" alt="" onerror="this.remove()"><span class="stripe"></span><h1>Torre de Controle</h1><p>WMS do CD · Feira de Santana</p></div>
-    <label>Crachá<input id="badge" value="CRACHA-0100" autocomplete="username"></label>
-    <label>PIN<input id="pin" type="password" inputmode="numeric" value="9999" autocomplete="current-password"></label>
-    <button type="submit">Entrar</button>
-    <p id="loginErr" class="err"></p>
-    <p class="hint">Ambiente de demonstração com dados fictícios. Coordenação: crachá CRACHA-0100, PIN 9999.</p>
+  <!-- mesma entrada do GSL: faixa da marca ao lado do cartão (no celular, acima) -->
+  <div class="espera-marca" aria-hidden="true">
+    <div class="espera-marca-linha"><img class="logo-icone" src="img/marca-icone.png" alt="" onerror="this.remove()"><span class="espera-sigla">WMS</span></div>
+    <div class="espera-titulo">BARTOFIL CD FEIRA DE SANTANA</div>
+    <div class="espera-sub">Torre de Controle · Centro de Distribuição</div>
+    <div class="espera-listras"><i></i><i></i></div>
+  </div>
+  <form id="loginForm" class="espera-cartao">
+    <img class="logo-completa" src="img/marca-completa.png" alt="" onerror="this.remove()">
+    <h1>Entrar no WMS</h1>
+    <p>Digite o seu crachá e o seu PIN.</p>
+    <div class="login-caixa">
+      <label class="entrar-rotulo" for="badge">Crachá</label>
+      <input id="badge" value="CRACHA-0100" autocomplete="username">
+      <label class="entrar-rotulo" for="pin">PIN</label>
+      <input id="pin" type="password" inputmode="numeric" value="9999" autocomplete="current-password">
+      <p id="loginErr" class="login-erro"></p>
+      <button type="submit" class="botao">Entrar</button>
+      <p class="dica">Ambiente de demonstração com dados fictícios. Coordenação: crachá CRACHA-0100, PIN 9999.</p>
+    </div>
   </form>
 </div>
 

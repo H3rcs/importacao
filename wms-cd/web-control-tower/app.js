@@ -649,11 +649,13 @@ function along(p, f) {
   }
   return { ...p.pts[p.pts.length - 1], dir: 0 };
 }
+const VEL_OP = { empilhadeira: 2.2, jet: 2.4, repositor: 1.2, carga: 1.1 };   // pessoas a pé: 1,3 m/s
 function go(op, target, ms) {
   const from = op.pos ?? target;
   const p = route(from, target);
-  const v = Math.max(simVel, 1);
-  op.path = { p, t0: performance.now(), ms: (ms ?? Math.min(40000, Math.max(1500, p.len * 770))) / v };
+  // velocidade constante por tipo (m/s), igual em qualquer distância: nada de correr no caminho curto e voar no longo
+  const v = Math.max(simVel, 1), mps = VEL_OP[op.kind] ?? 1.3;
+  op.path = { p, t0: performance.now(), ms: Math.max(500, (p.len / mps) * 1000) / v };
 }
 function lift(op, toZ, ms = 1800) { op.forkFrom = op.fork; op.forkTo = toZ; op.forkT0 = performance.now(); op.forkMs = (ms * 2.5) / Math.max(simVel, 1); }
 /** Vira a máquina de frente para o endereço (garfo apontando para a estante ou para a tag). */
@@ -723,12 +725,12 @@ function updateOps(equipe) {
     if ((op.kind === 'jet' || op.kind === 'repositor') && !o.tarefa_id && op.phase && op.phase !== 'fim') {
       const ms = 2500;
       if (op.load && op.phase === 'ir') op.load.visible = true;    // já pegou o palete no chão
-      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, ms); if (op.load) setTimeout(() => { op.load.visible = false; }, ms / Math.max(simVel, 1));
+      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, ms); else if (op.load) op.load.visible = false;   // some ao chegar (stepOps)
       op.key = 'idle'; continue;
     }
     if (op.kind === 'empilhadeira' && !o.tarefa_id && op.phase && op.phase !== 'fim') {
       // a tarefa terminou no WMS: termina a animação rápido e solta o palete na apanha
-      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, 1500); lift(op, 0, 1200); if (op.load) setTimeout(() => { op.load.visible = false; }, 1300);
+      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, 1500); else if (op.load) op.load.visible = false; lift(op, 0, 1200);
       op.key = 'idle'; continue;
     }
     if (!tgt && !op.pos) {
@@ -763,6 +765,7 @@ function stepOps(now) {
       if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'ir') {
         op.phase = 'levar'; if (op.load) op.load.visible = true; if (op.dst) go(op, op.dst.front, 4000);
       } else if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'levar') { op.phase = 'entregue'; if (op.load) op.load.visible = false; }
+      if (f >= 1 && op.phase === 'fim' && op.load && op.kind !== 'carga') { op.load.visible = false; op.phase = null; }
       if (f >= 1 && op.kind === 'carga' && op.pts) {
         if (op.chegaZ) op.zOff = op.chegaZ;
         if (op.vai && simVel > 0) {   // auxiliar: leva a caixa da pilha até a esteira e volta

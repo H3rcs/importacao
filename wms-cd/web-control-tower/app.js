@@ -107,7 +107,8 @@ function buildGeo(L, locais) {
   const BC = L.blocado_chao ?? {};
   G.noChao = (a, side) => (BC[String(a)] ?? []).includes(G.paridade(a, side));
   G.gapFrom = (a, bay) => (G.trans.find((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a))?.pulmao_a_partir_do_nivel ?? 3);
-  G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a)) && !tem.has(`${a}|${bay}`);
+  // a passagem da transversal é livre em todas as ruas que ela corta (mesmo onde a planilha tem algum endereço de apanha nesses prédios)
+  G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a));
   // até onde vai cada lado da rua e quantos níveis tem, pelo que existe na planilha (apanha + pulmão)
   G.lado = {};
   for (const l of locais) {
@@ -173,6 +174,7 @@ function buildGeo(L, locais) {
       return { x, y, z: 0, w: m * 0.7, d: Math.min(1.1, b.d / np - 0.2), h: 1.4, front: { x: x + m * 0.45, y }, kind: 'bloc' };
     }
     if (!G.aisleBlock[a] || !bay || !level) return null;
+    if (G.isGap(a, +bay) && +level < G.gapFrom(a, +bay)) return null;   // dentro da passagem da transversal não se desenha palete
     const { xc, off } = G.aisle(a), { y, BL } = G.bayY(a, Number(bay));
     const nCell = G.cell[`${a}|${+bay}|${+level}`] ?? 1, slot = (BL - 0.2) / nCell, kpos = Math.max(0, Number(position || 1) - 1);
     const x = xc + G.side(a, bay) * off;
@@ -919,7 +921,9 @@ async function openBay(info, g) {
     const ocup = pos.filter((p) => p.itens.length).length;
     let h = `<h2>${esc(info.titulo)}</h2><p class="who">${pos.length} posições · ${ocup} ocupadas · ${pos.length - ocup} vazias${pos.some((p) => p.bloqueado) ? ' · <span class="tag b">bloqueio por ruptura</span>' : ''}</p>`;
     h += '<table><tr><th>Posição</th><th>Produto</th><th class="n">Saldo</th><th class="n">Reserv.</th><th>Palete / validade</th></tr>';
-    const sorted = [...pos].sort((a, b) => Number(b.level) - Number(a.level) || String(a.position).localeCompare(String(b.position)) || a.barcode.localeCompare(b.barcode));
+    // apanha primeiro; depois o pulmão do nível mais baixo para o mais alto; a tag do chão por último
+    const ordem = (p) => (['PICKING', 'FLOW_RACK'].includes(p.usage) ? 0 : p.usage === 'TRANSIT' ? 2 : 1);
+    const sorted = [...pos].sort((a, b) => ordem(a) - ordem(b) || Number(a.level) - Number(b.level) || String(a.position).localeCompare(String(b.position)) || a.barcode.localeCompare(b.barcode));
     for (const p of sorted.slice(0, 160)) {
       const travado = !p.armazena;
       const TIPO_ARM = { INFLAMAVEL_IIIB: 'inflamável III-B', INFLAMAVEL_I_II_IIIA: 'inflamável I/II/III-A', FORRO: 'forro', MANUTENCAO: 'em manutenção' };

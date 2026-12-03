@@ -18,7 +18,7 @@ CREATE TABLE autonomy_rules (
 INSERT INTO autonomy_rules (action_type, mode, label, description, sort_order) VALUES
   ('REPLENISH',     'AUTO',     'Ressuprimento',
    'Descer palete do pulmão para a apanha quando falta saldo ou a apanha fica abaixo do mínimo.', 1),
-  ('RELEASE_WAVE',  'APPROVAL', 'Liberar onda',
+  ('RELEASE_WAVE',  'APPROVAL', 'Liberar lote',
    'Liberar a separação de uma carga que chegou do ERP, respeitando o limite de cargas em andamento no chão.', 2),
   ('CUT_LINE',      'APPROVAL', 'Cortar item',
    'Fechar o item do pedido sem o produto quando não há saldo nem na apanha nem no pulmão (avisa o ERP).', 3),

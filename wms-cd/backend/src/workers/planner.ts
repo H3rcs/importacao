@@ -4,7 +4,7 @@ import { modeOf, propose, recordAuto, recentlyRejected, obsolete } from '../lib/
 
 /**
  * Planejador (1 instância por vez, advisory lock):
- *  1. linha de onda liberada sem alocação -> aloca se a apanha tem saldo livre;
+ *  1. linha de lote liberado sem alocação -> aloca se a apanha tem saldo livre;
  *  2. sem saldo na apanha -> cria ressuprimento URGENTE (palete do pulmão, FEFO);
  *  3. sem saldo nem no pulmão -> CORTE da linha (ruptura de estoque), avisando o ERP;
  *  4. ressuprimento PREVENTIVO pela regra Min/Max (vw_replenishment_needs).

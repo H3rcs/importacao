@@ -10,3 +10,4 @@ db/seed_dev.sql
 *.CSV
 relatorio*.csv
 *.xlsx
+dados/

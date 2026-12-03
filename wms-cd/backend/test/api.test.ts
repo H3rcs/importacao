@@ -85,7 +85,7 @@ describe('autenticação e RBAC', () => {
     const r = await app.inject({ method: 'GET', url: '/api/v1/situacao-carga' });
     expect(r.statusCode).toBe(401);
   });
-  it('separador não libera onda nem importa carga', async () => {
+  it('separador não libera lote nem importa carga', async () => {
     const r = await call('picker', 'POST', '/integrations/import/loads', { source: 'X', key: 'y', loads: [] }, null);
     expect(r.statusCode).toBe(403);
   });
@@ -151,7 +151,7 @@ describe('fluxo completo da carga com travas', () => {
     expect(again.json().replay).toBe(true);
   });
 
-  it('libera a onda uma vez; a segunda é recusada pela máquina de estados', async () => {
+  it('libera o lote uma vez; a segunda é recusada pela máquina de estados', async () => {
     const r = await call('coord', 'POST', `/loads/${loadId}/release-wave`);
     expect(r.statusCode).toBe(200);
     expect(r.json().pickTasks).toBeGreaterThan(0);
@@ -291,7 +291,7 @@ describe('fluxo completo da carga com travas', () => {
     expect(await drift()).toBe(0);
   });
 
-  it('torre: liberar onda pede aprovação; em automático o sistema libera sozinho e registra', async () => {
+  it('torre: liberar lote pede aprovação; em automático o sistema libera sozinho e registra', async () => {
     const { torreTick } = await import('../src/workers/torre.js');
     const id = await importLoad('T-TORRE', 1, [[{ sku: 'SKU-1001', qty: 1 }]]);
     await torreTick();

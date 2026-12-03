@@ -267,8 +267,8 @@ sql("SELECT load_number, status, vehicle_type, created_at FROM shipment_loads WH
 
 # ---------------- LAB 4 ----------------
 md("""
-## Laboratório 4 — Você é o coordenador: liberar a onda
-Liberar a onda manda o WMS reservar o estoque e gerar as tarefas de separação.
+## Laboratório 4 — Você é o coordenador: liberar o lote
+Liberar o lote manda o WMS reservar o estoque e gerar as tarefas de separação.
 
 **Missão:** liberar a CURSO-01 e ver as tarefas que nasceram.
 """)
@@ -287,7 +287,7 @@ SELECT t.task_type AS tipo, t.status, p.sku, l.barcode AS origem, t.qty_expected
 md("""
 **O que você deve ver:** uma tarefa `PICK` por item, já com a posição de onde tirar. O saldo reservado dessas posições aumentou. Confira pelo Laboratório 2.
 
-**Desafio 4:** tente liberar a onda **de novo**. O que a API responde, e por quê?
+**Desafio 4:** tente liberar o lote **de novo**. O que a API responde, e por quê?
 """)
 
 # ---------------- LAB 5 ----------------

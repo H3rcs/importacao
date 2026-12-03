@@ -5,7 +5,7 @@
 #   setup        instala PostgreSQL 16, Node 22 e pnpm
 #   db           cria e liga o banco local
 #   deps         instala as dependências do projeto
-#   reset        monta o CD (endereços reais, estoque e cargas fictícios)
+#   reset        monta o CD (endereços reais; produtos do ERP se houver relatórios em dados/; cargas simuladas)
 #   api          sobe a API e o painel da Torre em segundo plano
 #   torre        coloca a equipe simulada para trabalhar
 #   torre-parar  para a equipe simulada
@@ -65,7 +65,7 @@ step_deps() {
 }
 
 step_reset() {
-  say "Montando o CD de demonstração (layout real, dados fictícios)"
+  say "Montando o CD (layout real; produtos do ERP se os relatórios foram enviados)"
   LAYOUT="$LAYOUT" bash "$ROOT/db/scripts/reset_demo.sh" | tail -1
 }
 

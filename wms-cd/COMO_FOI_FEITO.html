@@ -54,7 +54,7 @@ summary{cursor:pointer;font-weight:600;color:var(--az)}
 <p>O sistema tem três peças que conversam entre si:</p>
 <div class="diag">
   <div><b>1. Banco de dados (PostgreSQL)</b>Guarda endereços, produtos, paletes, estoque, cargas, tarefas e o Kardex. As regras que não podem falhar (saldo, reserva, histórico) estão dentro do próprio banco.</div>
-  <div><b>2. API (Node.js + TypeScript + Fastify)</b>É o "cérebro" que recebe os bipes dos coletores, distribui tarefas, cria reposições, libera ondas e entrega os dados para a Torre.</div>
+  <div><b>2. API (Node.js + TypeScript + Fastify)</b>É o "cérebro" que recebe os bipes dos coletores, distribui tarefas, cria reposições, libera lotes e entrega os dados para a Torre.</div>
   <div><b>3. Torre de Controle (navegador, Three.js)</b>Página web que desenha o CD em 3D a partir das planilhas reais de endereços e mostra tudo ao vivo: operadores, paletes, cargas e alertas.</div>
 </div>
 <p>Para testar sem o CD real, existe um <b>simulador</b>: um programa que "vira" a equipe (separadores, empilhadeiras, jets, conferentes, equipe de carregamento) e faz o trabalho chamando a mesma API que os coletores vão usar. Tudo roda no Google Colab com um notebook.</p>
@@ -68,8 +68,8 @@ summary{cursor:pointer;font-weight:600;color:var(--az)}
  Coletores (bipe)  ──┐
                      │  HTTP/JSON (com chave de idempotência)
  Simulador de turno ─┼──────────────►  API Fastify (Node.js / TypeScript)
-                     │                   ├─ rotas: coletor, ondas, carga, contagem, torre
- Torre (navegador) ──┘                   ├─ planejador (reposição, cortes, ondas)
+                     │                   ├─ rotas: coletor, lotes, carga, contagem, torre
+ Torre (navegador) ──┘                   ├─ planejador (reposição, cortes, lotes)
        ▲                                 └─ fila de saída para o ERP (outbox)
        │  a cada 2 s: estado, ocupação,            │
        │  painéis, slotting                         ▼
@@ -82,7 +82,7 @@ summary{cursor:pointer;font-weight:600;color:var(--az)}
 <ul>
 <li><b>Uma API só para todo mundo:</b> o coletor, o simulador e a Torre falam com a mesma API. O que funciona no simulador funciona no chão do CD.</li>
 <li><b>Regra crítica no banco:</b> toda mudança de estoque passa por uma única função do PostgreSQL (<code>fn_execute_stock_move</code>). Não existe outro caminho para mexer em saldo, então o saldo nunca diverge do histórico.</li>
-<li><b>Torre só lê e pede ações:</b> o mapa não altera estoque direto; ele chama ações da API (contar, bloquear, repor, aprovar onda), que ficam registradas na auditoria.</li>
+<li><b>Torre só lê e pede ações:</b> o mapa não altera estoque direto; ele chama ações da API (contar, bloquear, repor, aprovar lote), que ficam registradas na auditoria.</li>
 </ul>
 <a class="voltar" href="#topo">voltar ao topo ↑</a>
 </section>
@@ -134,7 +134,7 @@ summary{cursor:pointer;font-weight:600;color:var(--az)}
 <li><b>Kardex e auditoria só aceitam inserção:</b> gatilhos do banco recusam alterar ou apagar linhas. Nem um erro de programa consegue reescrever o histórico.</li>
 <li><b>Idempotência:</b> cada bipe do coletor leva uma chave única. Se o Wi-Fi cair e o coletor reenviar, o sistema reconhece a mesma chave e não duplica o movimento.</li>
 <li><b>Tarefa sem disputa:</b> quando dois operadores pedem tarefa ao mesmo tempo, o banco entrega uma diferente para cada um (<code>FOR UPDATE SKIP LOCKED</code>).</li>
-<li><b>Acesso por perfil:</b> cada rota só aceita os perfis certos (separador não aprova onda, coordenador aprova).</li>
+<li><b>Acesso por perfil:</b> cada rota só aceita os perfis certos (separador não aprova lote, coordenador aprova).</li>
 </ul>
 <a class="voltar" href="#topo">voltar ao topo ↑</a>
 </section>
@@ -215,8 +215,8 @@ summary{cursor:pointer;font-weight:600;color:var(--az)}
 <p>A carga é dividida em mapas (carga · depósito · palete). O separador pega o mapa inteiro. No flowrack, cada separador fica fixo em cerca de 3 letras e a caixa viaja pela esteira com o mapa. Separadores de paleteira pegam primeiro a Grandeza e o Blocado; os de carrinho, a Miudeza.</p></details>
 <details><summary>Conferência e carregamento</summary>
 <p>O conferente confere e fecha os volumes. A equipe de carregamento (cantador na porta do caminhão, 3 auxiliares, 2 arrumadores) carrega com a esteira de roletes; o cantador bipa cada volume. Volume de outra carga é barrado; despacho com volume faltando só sai com liberação do coordenador, registrada na auditoria.</p></details>
-<details><summary>Ondas, cortes e autonomia</summary>
-<p>O ERP manda as cargas; a Torre propõe liberar a onda respeitando o limite de cargas no chão. Cada tipo de decisão pode ficar em automático ou com aprovação (aba Autonomia). Sem saldo nem na apanha nem no pulmão, o item é cortado e o ERP é avisado.</p></details>
+<details><summary>Lotes, cortes e autonomia</summary>
+<p>O ERP manda as cargas; a Torre propõe liberar o lote respeitando o limite de cargas no chão. Cada tipo de decisão pode ficar em automático ou com aprovação (aba Autonomia). Sem saldo nem na apanha nem no pulmão, o item é cortado e o ERP é avisado.</p></details>
 <details><summary>Contagem</summary>
 <p>Contagem cega pelo conferente de contagem, com recontagem e alçada de aprovação quando a diferença passa do limite.</p></details>
 <a class="voltar" href="#topo">voltar ao topo ↑</a>
@@ -274,7 +274,7 @@ summary{cursor:pointer;font-weight:600;color:var(--az)}
 <h2>Pastas e arquivos</h2>
 <table>
 <tr><th>Caminho</th><th>Conteúdo</th></tr>
-<tr><td><code>backend/src/routes/</code></td><td>Rotas da API: <code>tasks</code> (tarefas do coletor), <code>waves</code> (ondas), <code>loading</code> (carregamento), <code>counts</code> (contagem), <code>inventory</code>, <code>imports</code> (cargas do ERP), <code>situacao</code>, <code>torre</code>, <code>torre_mapa</code>, <code>torre_paineis</code>.</td></tr>
+<tr><td><code>backend/src/routes/</code></td><td>Rotas da API: <code>tasks</code> (tarefas do coletor), <code>waves</code> (lotes), <code>loading</code> (carregamento), <code>counts</code> (contagem), <code>inventory</code>, <code>imports</code> (cargas do ERP), <code>situacao</code>, <code>torre</code>, <code>torre_mapa</code>, <code>torre_paineis</code>.</td></tr>
 <tr><td><code>backend/src/workers/</code></td><td>Planejador (reposição, cortes), decisões da Torre e envio ao ERP.</td></tr>
 <tr><td><code>backend/src/lib/</code></td><td>Login por crachá, permissões, idempotência, erros, conexão com o banco.</td></tr>
 <tr><td><code>simulator/src/</code></td><td>Agentes da equipe e cenário de cargas.</td></tr>

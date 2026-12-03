@@ -8,7 +8,7 @@ import { advanceLoad, audit, linkNewTasks } from './ops.js';
  * e a torre de controle (decisão automática ou aprovada). Mesma regra, um lugar só.
  */
 
-/** Libera a onda da carga: cria a onda, aloca as linhas e gera as tarefas de separação. */
+/** Libera o lote da carga: cria o lote, aloca as linhas e gera as tarefas de separação. */
 export async function releaseWave(db: Db, id: string, actorId: string) {
   const load = await one(db, 'SELECT * FROM shipment_loads WHERE id = $1 FOR UPDATE', [id]);
   if (!load) throw notFound('Carga');
@@ -23,7 +23,7 @@ export async function releaseWave(db: Db, id: string, actorId: string) {
   const wave = await one(db,
     `INSERT INTO waves (warehouse_id, wave_code, picking_strategy, status, created_by)
      VALUES ($1, $2, 'DISCRETE', 'ALLOCATING', $3) RETURNING id, wave_code`,
-    [load.warehouse_id, `ONDA-${load.load_number}`, actorId]);
+    [load.warehouse_id, `LOTE-${load.load_number}`, actorId]);
   await db.query('UPDATE outbound_orders SET wave_id = $2 WHERE load_id = $1', [id, wave.id]);
 
   const lines = await all(db,

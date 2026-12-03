@@ -5,7 +5,7 @@ import { releaseWave } from '../lib/actions.js';
 
 export default async function waveRoutes(app: FastifyInstance) {
   /**
-   * Libera a onda da carga: cria a onda, aloca cada linha (FEFO/FIFO, caixa fechada x fracionado)
+   * Libera o lote da carga: cria o lote, aloca cada linha (FEFO/FIFO, caixa fechada x fracionado)
    * e gera as tarefas de separação. O que não couber na apanha dispara ressuprimento (worker).
    */
   app.post('/loads/:id/release-wave', { preHandler: requireRole(RBAC.releaseWave) }, async (req, reply) =>

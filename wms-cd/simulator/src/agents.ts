@@ -197,7 +197,7 @@ export async function loader(s: Session, coordBadge: { badge: string; pin: strin
 
 /**
  * Coordenação robô.
- *  - modo "turno" (padrão): faz o papel do coordenador humano: libera ondas em ordem de partida e aprova
+ *  - modo "turno" (padrão): faz o papel do coordenador humano: libera lotes em ordem de partida e aprova
  *    as decisões que a torre propõe (corte, ressuprimento, ajuste de contagem), como faria no painel;
  *  - modo "torre" (SIM_COORD=manual): não decide nada. Quem decide é você na Torre de Controle
  *    (ou o próprio sistema, nas ações que estiverem em automático).
@@ -215,7 +215,7 @@ export async function coordinator(s: Session, maxActive: number, mine: () => Set
       const r = await s.rf('POST', `/loads/${l.id}/release-wave`, {});
       if (r.ok) {
         slots--;
-        log('info', `Onda liberada: carga ${l.load_number} (${r.body.pickTasks} tarefas${r.body.waitingReplenishmentQty > 0 ? ', aguardando ressuprimento' : ''})`);
+        log('info', `Lote liberado: carga ${l.load_number} (${r.body.pickTasks} tarefas${r.body.waitingReplenishmentQty > 0 ? ', aguardando ressuprimento' : ''})`);
       }
     }
     // contagens acima da alçada: o coordenador confere e aprova

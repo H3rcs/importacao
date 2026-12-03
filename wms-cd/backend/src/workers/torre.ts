@@ -7,14 +7,14 @@ export const MAX_ACTIVE = Number(process.env.TORRE_MAX_ACTIVE ?? 7);
 
 /**
  * Torre de controle (worker): olha o CD e decide, conforme a autonomia de cada ação,
- *   - liberar onda das cargas que chegaram do ERP (ordem: prioridade da torre, 24 h, partida);
+ *   - liberar lote das cargas que chegaram do ERP (ordem: prioridade da torre, 24 h, partida);
  *   - aprovar ajuste de contagem que passou da alçada do auditor.
  * Ressuprimento e corte ficam no planejador (que também consulta a autonomia).
  */
 export async function torreTick() {
   const sys = await systemUserId();
 
-  // ---------- liberar onda ----------
+  // ---------- liberar lote ----------
   const active = await one(pool,
     `SELECT COUNT(*)::int AS n FROM shipment_loads WHERE status IN ('WAVED','PICKING','PACKING')`);
   const planned = await all(pool,
@@ -33,13 +33,13 @@ export async function torreTick() {
   const hhmm = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: process.env.TZ_DISPLAY ?? 'America/Bahia' });
   for (const l of free.slice(0, mode === 'AUTO' ? slots : slots + 2)) {
     const info = { action: 'RELEASE_WAVE' as const, ref: l.id, loadId: l.id,
-      title: `Liberar a onda da carga ${l.load_number}`,
+      title: `Liberar o lote da carga ${l.load_number}`,
       detail: `${l.route_code ?? ''} · ${l.vehicle_type ?? ''} · ${l.box ?? ''} · partida ${hhmm(l.planned_departure_at)}${l.is_24h ? ' · 24 h' : ''}${l.control_priority > 0 ? ' · PRIORIZADA' : ''}`,
       payload: { pedidos: l.pedidos } };
     if (mode === 'AUTO') {
       try {
         const r = await withTx((db) => releaseWave(db, l.id, sys));
-        await recordAuto({ ...info, title: `Liberou a onda da carga ${l.load_number}`, detail: `${info.detail} · ${r.pickTasks} tarefas` });
+        await recordAuto({ ...info, title: `Liberou o lote da carga ${l.load_number}`, detail: `${info.detail} · ${r.pickTasks} tarefas` });
       } catch { /* box ficou ocupado entre a leitura e a liberação: tenta no próximo ciclo */ }
     } else {
       keep.push(l.id);

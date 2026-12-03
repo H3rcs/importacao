@@ -973,7 +973,7 @@ async function openLoad(id) {
     h += `</table><div class="sec">Pedidos (ordem de entrega)</div><table><tr><th>#</th><th>Cliente</th><th class="n">Itens</th><th class="n">Separado</th><th class="n">Cortado</th></tr>`;
     for (const p of d.pedidos) h += `<tr><td>${p.entrega}</td><td>${esc(p.cliente)}</td><td class="n">${p.itens}</td><td class="n">${num(p.separado)}/${num(p.pedido_qtd)}</td><td class="n">${Number(p.cortado) ? `<span class="tag b">${num(p.cortado)}</span>` : '0'}</td></tr>`;
     h += `</table><p class="who">Na fila: ${d.tarefas.separar} a separar · ${d.tarefas.separando} separando agora · ${d.tarefas.conferir} a conferir</p><div class="row">`;
-    if (c.status === 'PLANNED') h += `<button class="b1" data-act="liberar" data-id="${id}">Liberar onda</button>`;
+    if (c.status === 'PLANNED') h += `<button class="b1" data-act="liberar" data-id="${id}">Liberar lote</button>`;
     if (c.status !== 'DISPATCHED') h += c.prioridade > 0 ? `<button class="b2" data-act="prio0" data-id="${id}">Tirar prioridade</button>` : `<button class="b3" data-act="prio1" data-id="${id}">Priorizar carga</button>`;
     h += '</div>';
     showCard(h);
@@ -1010,7 +1010,7 @@ async function act(kind, id, el) {
     let r;
     if (kind === 'aprovar') r = await api('POST', `/torre/decisoes/${id}/aprovar`);
     else if (kind === 'rejeitar') r = await api('POST', `/torre/decisoes/${id}/rejeitar`, { motivo: 'Rejeitado na torre' });
-    else if (kind === 'liberar') r = { message: `Onda liberada: ${(await api('POST', `/loads/${id}/release-wave`)).pickTasks} tarefas` };
+    else if (kind === 'liberar') r = { message: `Lote liberado: ${(await api('POST', `/loads/${id}/release-wave`)).pickTasks} tarefas` };
     else if (kind === 'prio1' || kind === 'prio0') r = await api('POST', `/torre/cargas/${id}/prioridade`, { prioridade: kind === 'prio1' ? 1 : 0 });
     else if (kind === 'passar') r = await api('POST', `/torre/tarefas/${id}/atribuir`, { operadorId: $('opPara').value });
     else if (kind === 'devolver') r = await api('POST', `/torre/tarefas/${id}/atribuir`, { operadorId: null });
@@ -1057,7 +1057,7 @@ document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('cli
   if (tab === 'slot') { try { slot = slot ?? await api('GET', '/torre/slotting'); showSlot(); if (antes !== 'slot') document.querySelector('#views [data-cam=cima]')?.click(); } catch (err) { toast(err.message, true); } } document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderPanel();
 }));
 const TIPO_NOME = { PICK: 'Separando', PACK: 'Conferindo', REPLENISH: 'Descendo palete', VERT_DOWN: 'Mov. vertical ↓ (descendo do pulmão)', VERT_UP: 'Mov. vertical ↑ (subindo a sobra)', HORIZ: 'Mov. horizontal (levando à apanha)', HORIZ_RET: 'Mov. horizontal (sobra de volta à tag)', REPOS_FLOW: 'Abastecendo o flowrack' };
-const ACAO = { RELEASE_WAVE: 'Liberar onda', CUT_LINE: 'Cortar item', REPLENISH: 'Reposição', COUNT_ADJUST: 'Ajuste de contagem' };
+const ACAO = { RELEASE_WAVE: 'Liberar lote', CUT_LINE: 'Cortar item', REPLENISH: 'Reposição', COUNT_ADJUST: 'Ajuste de contagem' };
 const ST = { AUTO: ['g', 'automático'], APPROVED: ['bl', 'aprovado'], REJECTED: ['b', 'rejeitado'] };
 
 function renderPanel() {
@@ -1172,7 +1172,7 @@ function renderPanel() {
     h += state.autonomia.map((r) => `<div class="item"><h3>${esc(r.nome)}</h3><p>${esc(r.descricao)}</p><div class="auto">
         <button class="${r.modo === 'AUTO' ? 'on a' : ''}" data-act="modoA" data-id="${r.acao}">Automático</button>
         <button class="${r.modo === 'APPROVAL' ? 'on p' : ''}" data-act="modoP" data-id="${r.acao}">Com aprovação</button></div></div>`).join('');
-    h += `<p class="who">Limite de cargas no chão ao mesmo tempo: ${state.kpis.limite_no_chao}. Acima disso o sistema não libera nem propõe novas ondas.</p>`;
+    h += `<p class="who">Limite de cargas no chão ao mesmo tempo: ${state.kpis.limite_no_chao}. Acima disso o sistema não libera nem propõe novos lotes.</p>`;
   }
   const keep = P.scrollTop; P.innerHTML = h; P.scrollTop = keep;
   P.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); cargaFiltro = b.dataset.filtro; renderPanel(); }));

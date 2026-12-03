@@ -9,6 +9,7 @@ SUPPLIER -> endereço), então o Kardex e os quants nascem conciliados.
 Uso:  python3 -I db/scripts/gen_seed.py db/layout/cd-demo.layout.json > db/seed_dev.sql
 """
 import json
+import re
 from collections import Counter
 from pathlib import Path
 import random
@@ -445,6 +446,98 @@ def build_common_locations(layout):
     return locs
 
 
+# ---------------------------------------------------------------------------
+# Catálogo REAL (opcional): relatório de apanhas do ERP (CSV) e planilha de pulmões (xlsx)
+# colocados na pasta dados/ na hora de montar o CD. Os arquivos NÃO fazem parte do projeto
+# (cada um envia os seus no Colab). Sem eles, o CD é montado com o catálogo fictício.
+# ---------------------------------------------------------------------------
+DADOS = Path(__file__).resolve().parents[2] / "dados"
+PESO_DEP = {"GRANDEZA": 2500, "MIUDEZA": 300, "NOBRE": 150, "BLOCADO": 8000, "PESAVEIS": 9000, "NOBRE_GRANDEZA": 4000}
+CAIXA_DEP = {"GRANDEZA": ((500, 400, 300), 6, 5), "MIUDEZA": ((400, 300, 250), 8, 6), "NOBRE": ((300, 200, 150), 12, 8),
+             "BLOCADO": ((1000, 400, 300), 3, 4), "PESAVEIS": ((500, 500, 300), 4, 4), "NOBRE_GRANDEZA": ((400, 400, 300), 6, 4)}
+VALIDADE = ("TINTA", "COLA", "OLEO", "SOLVENTE", "THINNER", "AEROSOL", "SPRAY", "VERNIZ", "SELANTE", "ADESIVO",
+            "INSETICIDA", "PILHA", "MASSA", "TEXTURA", "IMPERMEAB", "GRAXA", "ESMALTE", "PRIMER", "SILICONE", "LUBRIF")
+
+
+def _arquivo(*padroes):
+    if not DADOS.is_dir():
+        return None
+    for pad in padroes:
+        achou = sorted(DADOS.glob(pad))
+        if achou:
+            return achou[0]
+    return None
+
+
+def _num(txt):
+    m = re.search(r"\d+", txt or "")
+    return int(m.group()) if m else 1
+
+
+def carregar_catalogo_real(locs):
+    """Devolve {'products': [...], 'face': {sku: endereço}, 'pulmao': {endereço: sku}, 'zona': {sku: depósito}}
+    ou None quando o relatório de apanhas não foi enviado."""
+    csv_path = _arquivo("*.csv", "*.CSV")
+    if not csv_path:
+        return None
+    import csv as _csv
+    raw = csv_path.read_bytes()
+    try:
+        txt = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        txt = raw.decode("latin-1")
+    # o ERP também trata como apanha o meio palete nas pontas do flowrack (canais "D")
+    zona_loc = {l[0]: l[2] for l in locs if (l[1] == "PICKING" and l[8]) or l[1] == "FLOW_RACK"}
+    info, face, fora = {}, {}, Counter()
+    for r in _csv.DictReader(txt.splitlines(), delimiter=";"):
+        sku = (r.get("SEQPRODUTO") or "").strip()
+        if (r.get("TIPEND") or "").strip() != "AP" or not sku:
+            continue
+        code = f"{r['CODDEPOSITO'].strip()}.{r['ENDERECO'].strip()}"
+        if code not in zona_loc:
+            fora["apanha fora do mapa (mezanino, box, bloqueada)"] += 1
+            continue
+        if sku in face:
+            fora["produto com mais de uma apanha"] += 1
+            continue
+        face[sku] = code
+        emb = (r.get("EMB_COMPRA") or "").split()
+        info[sku] = ((r.get("DESCCOMPLETA") or sku).strip()[:120], emb[0] if emb else "CX", _num(r.get("EMB_COMPRA")), zona_loc[code])
+    pulmao = {}
+    xlsx = _arquivo("*.xlsx")
+    if xlsx:
+        import openpyxl
+        ws = openpyxl.load_workbook(xlsx, read_only=True).worksheets[0]
+        rows = ws.iter_rows(values_only=True)
+        head = [str(h or "") for h in next(rows)]
+        i_sku = next(i for i, h in enumerate(head) if "seqproduto" in h.lower().replace(" ", ""))
+        i_desc = next(i for i, h in enumerate(head) if "descri" in h.lower())
+        i_end = next(i for i, h in enumerate(head) if "ndereço" in h or "ENDERECO" in h.upper())
+        bulk = {l[0]: l[2] for l in locs if l[1] == "BULK_STORAGE"}
+        for r in rows:
+            sku, end = str(r[i_sku] or "").strip(), str(r[i_end] or "").strip()
+            if not sku or end not in bulk or end in pulmao:
+                continue
+            pulmao[end] = sku
+            d = str(r[i_desc] or "").strip()
+            if sku not in info and d and d != "-":
+                info[sku] = (d[:120], "CX", 1, bulk[end])
+        pulmao = {e: s for e, s in pulmao.items() if s in info}
+    r = random.Random(41)
+    products, zona = [], {}
+    for sku in sorted(info, key=lambda s: int(s) if s.isdigit() else 0):
+        desc, unid, upc, dep = info[sku]
+        dims, ti, hi = CAIXA_DEP.get(dep, CAIXA_DEP["GRANDEZA"])
+        fefo = any(k in desc.upper() for k in VALIDADE)
+        abc = r.choices("ABC", weights=(2, 3, 5))[0]
+        products.append((sku, desc, "FD" if unid in ("FD", "BD", "SC") else "CX", max(1, upc), PESO_DEP.get(dep, 1000),
+                         dims, ti, hi, abc, fefo, 730 if fefo else None))
+        zona[sku] = dep
+    print(f"-- Catálogo real: {len(face)} apanhas com produto, {len(pulmao)} pulmões com produto, "
+          f"{len(products)} produtos (fora: {dict(fora)})", file=sys.stderr)
+    return {"products": products, "face": face, "pulmao": pulmao, "zona": zona}
+
+
 def main(path):
     layout = json.load(open(path, encoding="utf-8"))
     layout["_path"] = path
@@ -471,6 +564,11 @@ def main(path):
     w("")
 
     locs = build_locations(layout)
+    REAL = carregar_catalogo_real(locs) if REAL_SIT else None
+    if REAL:   # canal de flowrack que o ERP usa como apanha passa a ser separável
+        faces_reais = set(REAL["face"].values())
+        locs = [l[:7] + (l[7] or (locs[i - 1][7] + 5 if i else 5), True) if l[0] in faces_reais and not l[8] else l
+                for i, l in enumerate(locs)]
 
     # Catálogo na medida do layout (faces de apanha por depósito)
     global PRODUCTS, EXTRA_DEPOT, CHEMICAL_SKUS, FLOWRACK_SKUS
@@ -491,6 +589,10 @@ def main(path):
     PRODUCTS = BASE_PRODUCTS + extra
     CHEMICAL_SKUS = {"SKU-1011", "SKU-1013"} | {k for k, v in EXTRA_DEPOT.items() if v == "QUIMICO"}
     FLOWRACK_SKUS = {"SKU-1005", "SKU-1009", "SKU-1015", "SKU-1014", "SKU-1008"} | {k for k, v in EXTRA_DEPOT.items() if v == "NOBRE"}
+    if REAL:                       # catálogo real: cada produto na apanha que o ERP informa
+        PRODUCTS = REAL["products"]
+        CHEMICAL_SKUS = {k for k, v in REAL["zona"].items() if v == chem_z} if chem_z else set()
+        FLOWRACK_SKUS = set()
     w(f"-- {len(locs)} endereços físicos (sequência S-Shape + dígito verificador)")
     rows = []
     for (code, usage, zone, a, b, lv, p, seq, pick) in locs:
@@ -591,6 +693,9 @@ def main(path):
     flow_zone = layout["flow_rack"]["zone"]
     faces[flow_zone] = sorted([l for l in locs if l[1] == "FLOW_RACK" and l[8]], key=lambda l: l[7])
     def zone_of(p):
+        if REAL:
+            z = REAL["zona"][p[0]]
+            return flow_zone if z == "NOBRE" else z
         # químico -> zona segregada; catálogo ampliado -> depósito declarado;
         # demais: unidade leve (<= 600 g) -> Miudeza; resto -> Grandeza
         if p[0] in CHEMICAL_SKUS and chem_zone:
@@ -602,13 +707,13 @@ def main(path):
             return dep
         return small_zone if p[4] <= 600 else big_zone
     need = {}
-    for p in PRODUCTS:
+    for p in ([] if REAL else PRODUCTS):
         need[zone_of(p)] = need.get(zone_of(p), 0) + 1
     # espaça as faces conforme o tamanho do depósito (visual mais distribuído no 3D)
     step = {z: 1 if REAL_SIT else max(1, min(4, len(faces[z]) // max(1, need.get(z, 1)))) for z in faces}
     used = {z: 0 for z in faces}
-    face_of = {}
-    for p in sorted(PRODUCTS, key=lambda p: ("ABC".index(p[8]), p[0])):
+    face_of = dict(REAL["face"]) if REAL else {}
+    for p in ([] if REAL else sorted(PRODUCTS, key=lambda p: ("ABC".index(p[8]), p[0]))):
         z = zone_of(p)
         if used[z] >= len(faces[z]):
             raise SystemExit(f"Depósito {z} sem faces de apanha suficientes para os produtos.")
@@ -619,6 +724,8 @@ def main(path):
     w("-- Regras de picking Min/Max (ressuprimento Pulmão -> Picking)")
     for p in PRODUCTS:
         sku, upc = p[0], p[3]
+        if sku not in face_of:
+            continue
         w(f"INSERT INTO sku_location_rules (warehouse_id, product_id, location_id, min_qty, max_qty, replenish_multiple) VALUES "
           f"((SELECT id FROM warehouses WHERE code={q(wh['code'])}), (SELECT id FROM products WHERE sku={q(sku)}), "
           f"(SELECT id FROM locations WHERE barcode={q(face_of[sku])}), {upc*4}, {upc*16}, {upc});")
@@ -663,10 +770,14 @@ def main(path):
             return "NULL"
         return f"(SELECT l.id FROM lots l JOIN products pr ON pr.id=l.product_id WHERE pr.sku={q(sku)} AND l.lot_number={q(lot)})"
 
+    prod_by_sku = {p[0]: p for p in PRODUCTS}
     for zone, codes in sorted(bulk_by_zone.items()):
         pool = chem_pool if zone == chem_zone else zone_pools.get(zone) or gen_pool
         for code in codes[: int(len(codes) * occ)]:
-            p = RNG.choice(chem_pool if STORAGE.get(code, "").startswith("INFLAMAVEL") and chem_pool else pool)
+            if REAL and code in REAL["pulmao"]:
+                p = prod_by_sku[REAL["pulmao"][code]]
+            else:
+                p = RNG.choice(chem_pool if STORAGE.get(code, "").startswith("INFLAMAVEL") and chem_pool else pool)
             if plt and plt % 1500 == 0:   # blocos menores: um DO gigante pesa na memória do banco
                 w("END $$;")
                 w("DO $$")
@@ -697,19 +808,21 @@ def main(path):
                   f"'SEED-STATUS', {q('VENCIDO' if situ == 'EXPIRED' else 'QUARENTENA')}, v_op);")
     for p in PRODUCTS:
         sku, upc = p[0], p[3]
+        if sku not in face_of:
+            continue
         lot = lots[sku][0] if sku in lots else None
         w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'RECEIPT', (SELECT id FROM products WHERE sku={q(sku)}), {lot_expr_for(sku, lot)}, NULL, "
           f"v_sup, (SELECT id FROM locations WHERE barcode={q(face_of[sku])}), 'AVAILABLE', 'AVAILABLE', {upc * RNG.randint(6, 14)}, 'SEED-NFE-0001', 'CARGA_INICIAL', v_op);")
     # Canais do flowrack: SKUs pequenos espalhados (7 caixas de profundidade)
     fr_skus = [p for p in PRODUCTS if p[0] in FLOWRACK_SKUS]
-    for i, code in enumerate(flow_faces[: max(len(fr_skus), int(len(flow_faces) * 0.5))]):
+    for i, code in enumerate(flow_faces[: max(len(fr_skus), int(len(flow_faces) * 0.5))] if fr_skus else []):
         p = fr_skus[i % len(fr_skus)]
         sku, upc = p[0], p[3]
         lot = lots[sku][0] if sku in lots else None
         w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'RECEIPT', (SELECT id FROM products WHERE sku={q(sku)}), {lot_expr_for(sku, lot)}, NULL, "
           f"v_sup, (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', 'AVAILABLE', {upc * RNG.randint(3, 7)}, 'SEED-NFE-0001', 'CARGA_INICIAL', v_op);")
     # 2 caixas avariadas para a demo mostrar status DAMAGED
-    dmg = PRODUCTS[9]
+    dmg = next(p for p in PRODUCTS[9:] + PRODUCTS if p[0] in face_of)
     w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'STATUS_CHANGE', (SELECT id FROM products WHERE sku={q(dmg[0])}), NULL, NULL, "
       f"(SELECT id FROM locations WHERE barcode={q(face_of[dmg[0]])}), (SELECT id FROM locations WHERE barcode={q(face_of[dmg[0]])}), "
       f"'AVAILABLE', 'DAMAGED', {dmg[3]*2}, 'AVARIA-DEMO-01', 'CAIXA_AMASSADA', v_op);")
@@ -725,6 +838,7 @@ def main(path):
     w("ALTER TABLE stock_moves ENABLE TRIGGER trg_stock_moves_no_update;")
     w("")
 
+    pick_pool = [p for p in PRODUCTS if p[0] in face_of]
     w("-- Cargas, pedidos e itens (situação de carga fictícia)")
     ship_prefix = layout["docks"].get("shipping_prefix", "DOCA-EXP")
     for ln, (num, rota, doca_n, hours, clis) in enumerate(LOADS, start=1):
@@ -738,7 +852,7 @@ def main(path):
             w(f"INSERT INTO outbound_orders (warehouse_id, load_id, external_order_ref, customer_code, customer_name, delivery_sequence) VALUES "
               f"((SELECT id FROM warehouses WHERE code={q(wh['code'])}), (SELECT id FROM shipment_loads WHERE load_number={q(num)}), "
               f"{q(ref)}, {q(cli)}, {q(name)}, {seq});")
-            for p in RNG.sample(PRODUCTS, RNG.randint(4, 8)):
+            for p in RNG.sample(pick_pool, RNG.randint(4, 8)):
                 sku, upc = p[0], p[3]
                 qty = upc * RNG.randint(1, 6) + (RNG.choice([0, 0, RNG.randint(1, upc - 1)]) if upc > 1 else 0)
                 w(f"INSERT INTO outbound_order_lines (order_id, product_id, qty_ordered) VALUES "

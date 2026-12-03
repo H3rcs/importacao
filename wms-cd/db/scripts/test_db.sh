@@ -62,7 +62,7 @@ drift
 "${PSQL[@]}" -tA -c "SELECT 'Saldos negativos ou reserva > saldo: ' || COUNT(*) FROM stock_quants WHERE qty_on_hand < 0 OR qty_reserved < 0 OR qty_reserved > qty_on_hand;"
 "${PSQL[@]}" -tA -c "SELECT 'Quants em locais virtuais: ' || COUNT(*) FROM stock_quants q JOIN locations l ON l.id = q.location_id WHERE l.is_virtual;"
 "${PSQL[@]}" -tA -c "SELECT 'Movimentos no Kardex: ' || COUNT(*) FROM stock_moves;"
-"${PSQL[@]}" -tA -c "SELECT 'Linhas alocadas na onda de estresse: ' || COUNT(*) FROM stock_allocations a JOIN waves w ON w.id = a.wave_id WHERE w.wave_code='ONDA-STRESS';"
+"${PSQL[@]}" -tA -c "SELECT 'Linhas alocadas no lote de estresse: ' || COUNT(*) FROM stock_allocations a JOIN waves w ON w.id = a.wave_id WHERE w.wave_code='LOTE-STRESS';"
 
 [[ "$((DL_AFTER - DL_BEFORE))" == "0" ]] || { echo "FALHA: houve deadlock"; exit 1; }
 step "PROVA DE FOGO APROVADA"

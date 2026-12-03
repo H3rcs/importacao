@@ -107,7 +107,7 @@ step_torre() {
     > "$WORK/torre_sim.log" 2>&1 < /dev/null &
   disown || true
   sleep 8
-  if pgrep -f "src/index.ts" >/dev/null; then echo "OK: equipe no chão (separadores, empilhadeiras, jets, repositores, conferentes, carregadores e auditor)"; else tail -20 "$WORK/torre_sim.log"; exit 1; fi
+  if pgrep -f "src/index.ts" >/dev/null; then echo "OK: equipe no chão (separadores, empilhadeiras, jets, repositores, conferentes, carregadores e conferente de contagem)"; else tail -20 "$WORK/torre_sim.log"; exit 1; fi
 }
 step_torre_parar() { pkill -f "src/index.ts" 2>/dev/null || true; echo "OK: operação simulada parada"; }
 

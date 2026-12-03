@@ -116,8 +116,15 @@ function buildGeo(L, locais) {
     const e = G.lado[k] ?? (G.lado[k] = { lo: bay, hi: bay, nl: 1 });
     e.lo = Math.min(e.lo, bay); e.hi = Math.max(e.hi, bay); e.nl = Math.max(e.nl, lv);
   }
+  // curva no fundo: a fileira do meio (costas com costas) para antes do fim, abrindo a passagem de uma rua para a outra
+  const CF = L.curva_fundo ?? null; G.curva = CF;
+  G.fimLado = (a, side) => {
+    const { y0, y1 } = G.aisle(a);
+    if (!CF || !(CF.lados?.[String(a)] ?? []).includes(G.paridade(a, side))) return y1;
+    return Math.max(y0 + 1, y1 - (CF.metros ?? 4.5));
+  };
   G.bayY = (a, bay) => {
-    const { y0, y1 } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
+    const { y0 } = G.aisle(a), y1 = G.fimLado(a, G.side(a, bay)), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
     const pairs = Math.max(1, Math.ceil(count / 2)), BL = (y1 - y0) / pairs;
     const k = Math.floor((bay - first) / 2);
     return { y: y0 + (k + 0.5) * BL, BL };
@@ -323,6 +330,7 @@ function buildScene(mapa) {
     const { first } = G.bays[a] ?? { first: 10 };
     for (const side of [-1, 1]) {
       const x = xc + side * off;
+      const y1 = G.fimLado(a, side), BL = (y1 - y0) / pairs;   // lado que termina antes (curva no fundo)
       if (G.noChao(a, side)) {   // blocado no chão: só a faixa amarela demarcando a área
         scene.add(slab(x - G.DEPTH / 2, y0, 0.01, x - G.DEPTH / 2 + 0.1, y1, 0.03, MAT.yellow));
         scene.add(slab(x + G.DEPTH / 2 - 0.1, y0, 0.01, x + G.DEPTH / 2, y1, 0.03, MAT.yellow));
@@ -355,6 +363,14 @@ function buildScene(mapa) {
     }
     const lab = textSprite(String(a).padStart(2, '0'), { size: 2.2, color: '#ffffff', bg: '#0e3d8c' });
     lab.position.copy(V(xc, y0 - 1.6, 7.5)); labelScene.add(lab);
+  }
+  // marcação da curva no fundo das ruas que dão a volta
+  if (G.curva?.ruas?.length === 2) {
+    const [r1, r2] = G.curva.ruas, A1 = G.aisle(r1), A2 = G.aisle(r2);
+    const yc = (G.fimLado(r1, 1) + A1.y1) / 2;
+    scene.add(slab(A1.xc, yc - 0.06, 0.004, A2.xc, yc + 0.06, 0.02, MAT.yellow));
+    for (const A of [A1, A2]) scene.add(slab(A.xc - 0.06, yc - 6, 0.004, A.xc + 0.06, yc, 0.02, MAT.yellow));
+    const lab = textSprite('Curva', { size: 1.2, color: '#0e3d8c', bg: '#fac800' }); lab.position.copy(V((A1.xc + A2.xc) / 2, yc, 1.5)); labelScene.add(lab);
   }
   const upMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.upright, roughness: 0.45, metalness: 0.4 }), ups.length * 2);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();

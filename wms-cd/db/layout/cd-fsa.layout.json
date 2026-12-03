@@ -541,5 +541,21 @@
     33,
     37
   ],
-  "$lado_invertido": "Ruas em que o lado par fica à esquerda: na 33 a estante (par, com pulmão) encosta na estante da 32; na 37 a estante (ímpar) fica do lado da parede."
+  "$lado_invertido": "Ruas em que o lado par fica à esquerda: na 33 a estante (par, com pulmão) encosta na estante da 32; na 37 a estante (ímpar) fica do lado da parede.",
+  "curva_fundo": {
+    "$comment": "No fundo das ruas 01 e 02 a fileira do meio (lado par da 01 + lado ímpar da 02) termina antes e abre a curva de uma rua para a outra.",
+    "ruas": [
+      1,
+      2
+    ],
+    "lados": {
+      "1": [
+        "par"
+      ],
+      "2": [
+        "impar"
+      ]
+    },
+    "metros": 4.5
+  }
 }

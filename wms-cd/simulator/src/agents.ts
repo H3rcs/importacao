@@ -272,3 +272,11 @@ export async function repositor(s: Session) {
     else log('warn', `${s.name}: ${r.body?.error?.message ?? r.status}`);
   }
 }
+
+/** Auxiliares e arrumadores: trabalham no caminhão que o cantador está carregando (o coletor fica ligado). */
+export async function presente(s: Session) {
+  while (world.running) {
+    await s.get('/situacao-carga').catch(() => null);
+    await sleep(30000);
+  }
+}

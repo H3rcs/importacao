@@ -75,7 +75,8 @@ export default async function torreRoutes(app: FastifyInstance) {
     const cargas = await all(pool,
       `SELECT v.load_id AS id, v.carga, v.nome, v.veiculo, v.box, v.h24, v.loja, v.status, v.etapa, v.s, v.pct, v.estado,
               v.gargalo, v.gargalo_pct, v.volumes, v.volumes_carregados, v.atrasada, v.partida_prevista, v.despachada_em,
-              l.control_priority AS prioridade, l.vehicle_arrived_at AS chegou
+              l.control_priority AS prioridade, l.vehicle_arrived_at AS chegou,
+              (SELECT COUNT(*)::int FROM warehouse_tasks t WHERE t.load_id = v.load_id AND t.task_type = 'PICK' AND t.status = 'COMPLETED') AS separados
          FROM vw_situacao_carga v JOIN shipment_loads l ON l.id = v.load_id
         ORDER BY (v.status = 'DISPATCHED'), l.control_priority DESC, v.partida_prevista`);
     const pendentes = await all(pool,

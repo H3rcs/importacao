@@ -149,7 +149,7 @@ USERS = [
     ("CRACHA-0001", "Administrador Demo",  "ADMIN",       "0000"),
     ("CRACHA-0100", "Coordenadora Ana",    "COORDINATOR", "9999"),
     ("CRACHA-0101", "Coordenador Bruno",   "COORDINATOR", "9999"),
-    ("CRACHA-0200", "Auditor Carlos",      "AUDITOR",     "1234"),
+    ("CRACHA-0200", "Conferente Carlos",   "AUDITOR",     "1234"),
     ("CRACHA-0300", "Recebedor Diego",     "RECEIVER",    "1234"),
     ("CRACHA-0301", "Recebedora Elisa",    "RECEIVER",    "1234"),
     ("CRACHA-0400", "Operador Fabio",      "FORKLIFT",    "1234"),
@@ -179,9 +179,14 @@ USERS = [
     ("CRACHA-0516", "Separador Fabricio",  "PICKER",      "1234"),
     ("CRACHA-0517", "Separadora Gilda",    "PICKER",      "1234"),
     ("CRACHA-0603", "Conferente Xavier",   "PACKER",      "1234"),
-    ("CRACHA-0700", "Carregador Yago",     "PACKER",      "1234"),
-    ("CRACHA-0701", "Carregador Zeca",     "PACKER",      "1234"),
-    ("CRACHA-0702", "Carregadora Alana",   "PACKER",      "1234"),
+    # equipe de carregamento: 1 cantador na porta do caminhão, 3 auxiliares levando do box até a esteira de roletes,
+    # 2 arrumadores dentro do caminhão
+    ("CRACHA-0700", "Auxiliar Yago",       "PACKER",      "1234"),
+    ("CRACHA-0701", "Auxiliar Zeca",       "PACKER",      "1234"),
+    ("CRACHA-0702", "Auxiliar Alana",      "PACKER",      "1234"),
+    ("CRACHA-0703", "Cantador Bento",      "PACKER",      "1234"),
+    ("CRACHA-0704", "Arrumador Celso",     "PACKER",      "1234"),
+    ("CRACHA-0705", "Arrumadora Dina",     "PACKER",      "1234"),
     # reposição como no CD: jets levam o palete do chão até a apanha; repositor abastece o flowrack
     ("CRACHA-0800", "Jet Bruno",           "JET",         "1234"),
     ("CRACHA-0801", "Jet Caio",            "JET",         "1234"),
@@ -196,6 +201,8 @@ EQUIPMENT = {"CRACHA-0400": "EMPILHADEIRA", "CRACHA-0401": "EMPILHADEIRA", "CRAC
              "CRACHA-0800": "JET", "CRACHA-0801": "JET", "CRACHA-0802": "JETAO",
              # separador de paleteira pega primeiro os mapas da Grandeza/Blocado; o de carrinho, os da Miudeza
              **{f"CRACHA-{n:04d}": "PALETEIRA" for n in range(512, 518)},
+             "CRACHA-0700": "AUXILIAR", "CRACHA-0701": "AUXILIAR", "CRACHA-0702": "AUXILIAR",
+             "CRACHA-0703": "CANTADOR", "CRACHA-0704": "ARRUMADOR", "CRACHA-0705": "ARRUMADOR",
              **{f"CRACHA-0{n}": "CARRINHO" for n in (500, 501, 502, 506, 507, 508, 509, 510, 511)}}
 
 CUSTOMERS = [

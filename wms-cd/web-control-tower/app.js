@@ -59,8 +59,8 @@ const DEP = {
 };
 const DEP_NOME = { GRANDEZA: 'Grandeza', MIUDEZA: 'Miudeza', NOBRE: 'Nobre (flowrack)', NOBRE_GRANDEZA: 'Nobre Grandeza (químicos)', BLOCADO: 'Blocado', PESAVEIS: 'Pesáveis' };
 const rgb = (a) => new THREE.Color(a[0] / 255, a[1] / 255, a[2] / 255);
-const ROLE = { PICKER: 'Separador', FORKLIFT: 'Empilhador', PACKER: 'Conferente', AUDITOR: 'Auditor', JET: 'Operador de jet', REPLENISHER: 'Repositor' };
-const ROLE_PL = { PICKER: 'Separadores', FORKLIFT: 'Empilhadeiras', PACKER: 'Conferentes e carregadores', AUDITOR: 'Auditoria', JET: 'Jets', REPLENISHER: 'Repositores do flowrack' };
+const ROLE = { PICKER: 'Separador', FORKLIFT: 'Empilhador', PACKER: 'Conferente', AUDITOR: 'Conferente (contagem)', JET: 'Operador de jet', REPLENISHER: 'Repositor' };
+const ROLE_PL = { PICKER: 'Separadores', FORKLIFT: 'Empilhadeiras', PACKER: 'Conferentes e equipe de carregamento', AUDITOR: 'Conferente de contagem', JET: 'Jets', REPLENISHER: 'Repositores do flowrack' };
 
 // ======================= geometria do CD (mesma regra do gêmeo do JaamSim) =======================
 function range(a, b) { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; }
@@ -592,6 +592,11 @@ function makeOp(o) {
     const vest = o.papel === 'PICKER' ? '#fac800' : o.papel === 'AUDITOR' ? '#8f5bd6' : o.papel === 'REPLENISHER' ? '#3ea0ff' : loader ? '#f08c1e' : '#00964a';
     const p = makePerson(vest); g.add(p); legs = p.userData.legs;
     if (o.papel === 'REPLENISHER') { kind = 'repositor'; cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart); }
+    if (CREW[o.equipamento]) {
+      kind = 'carga';
+      load = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.8 }));
+      load.position.set(0, 1.05, -0.32); load.visible = false; g.add(load);
+    }
     if (o.papel === 'PICKER') {
       const pal = o.equipamento === 'PALETEIRA';
       cart = makeCart(); cart.position.set(0, 0, -0.95); cart.visible = !pal; g.add(cart);
@@ -657,6 +662,19 @@ function face(op, alvo) {
 }
 
 let dockPark = 0;
+const CREW = { CANTADOR: 'Cantador', AUXILIAR: 'Auxiliar de carregamento', ARRUMADOR: 'Arrumador' };
+/** Caminhão que a equipe de carregamento está carregando agora (o primeiro encostado em carregamento). */
+function cargaNaDoca() {
+  const cs = (state?.cargas ?? []).filter((c) => c.chegou && ['LOADING', 'STAGED'].includes(c.status));
+  return cs.find((c) => c.status === 'LOADING') ?? cs[0] ?? null;
+}
+/** Posições da equipe no box do caminhão: cantador na porta, arrumadores dentro do baú, auxiliares entre a pilha e a esteira. */
+function posEquipe(o, x) {
+  const crew = (state?.equipe ?? []).filter((e) => e.equipamento === o.equipamento), k = Math.max(0, crew.findIndex((e) => e.id === o.id));
+  if (o.equipamento === 'CANTADOR') return { a: { x: x + 1.35, y: 1.2 } };
+  if (o.equipamento === 'ARRUMADOR') return { a: { x: x + (k ? 0.65 : -0.65), y: -6.5 - k * 1.4 }, z: 1.3 };
+  return { a: { x: x - 1.4 + k * 0.7, y: 7.5 + k * 0.6 }, b: { x: x - 0.75, y: 3.9 } };   // auxiliar: pilha -> esteira
+}
 function updateOps(equipe) {
   const seen = new Set();
   for (const o of equipe) {
@@ -686,6 +704,15 @@ function updateOps(equipe) {
         continue;
       }
     } else if (o.contando) { const c = planOf(o.contando); if (c) tgt = c.front; key = `conta-${o.contando}`; }
+    if (CREW[o.equipamento]) {
+      const c = cargaNaDoca(), x = c ? G.boxX[boxNum(c.box)] : null;
+      if (x != null) {
+        const p = posEquipe(o, x), k2 = `carga-${c.id}`;
+        if (op.key !== k2) { op.key = k2; op.zOff = 0; op.vai = p.b ? 'b' : null; op.pts = p; go(op, p.a); op.chegaZ = p.z ?? 0; }
+        continue;
+      }
+      if (op.key && op.key.startsWith('carga-')) { op.key = 'idle'; op.zOff = 0; op.vai = null; if (op.load) op.load.visible = false; }
+    }
     if ((op.kind === 'jet' || op.kind === 'repositor') && !o.tarefa_id && op.phase && op.phase !== 'fim') {
       const ms = 2500;
       if (op.load && op.phase === 'ir') op.load.visible = true;    // já pegou o palete no chão
@@ -722,13 +749,20 @@ function stepOps(now) {
       const f = (now - op.path.t0) / op.path.ms;
       const p = along(op.path.p, f);
       op.pos = { x: p.x, y: p.y };
-      op.g.position.copy(V(p.x, p.y, 0));
+      op.g.position.copy(V(p.x, p.y, op.zOff ?? 0));
       if (f < 1) op.g.rotation.y = p.dir + Math.PI;
       const walking = f < 1;
       op.legs.forEach((l, k) => { l.rotation.x = walking ? Math.sin(now * 0.012 + k * Math.PI) * 0.45 : 0; });
       if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'ir') {
         op.phase = 'levar'; if (op.load) op.load.visible = true; if (op.dst) go(op, op.dst.front, 4000);
       } else if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'levar') { op.phase = 'entregue'; if (op.load) op.load.visible = false; }
+      if (f >= 1 && op.kind === 'carga' && op.pts) {
+        if (op.chegaZ) op.zOff = op.chegaZ;
+        if (op.vai && simVel > 0) {   // auxiliar: leva a caixa da pilha até a esteira e volta
+          const ida = op.vai === 'b'; op.load.visible = ida; op.vai = ida ? 'a' : 'b';
+          go(op, ida ? op.pts.b : op.pts.a, 5000);
+        }
+      }
       if (f >= 1 && op.kind === 'empilhadeira' && op.phase) {
         if (op.phase === 'ir') { op.phase = 'subir'; face(op, op.src); lift(op, Math.max(0, op.src.z), 1800); op.path = null; }
         else if (op.phase === 'levar') { op.phase = 'baixar'; face(op, op.dst); lift(op, Math.max(0, (op.dst?.z ?? 0)), 1200); op.path = null; }
@@ -1054,7 +1088,7 @@ function renderPanel() {
     for (const papel of ['PICKER', 'FORKLIFT', 'JET', 'REPLENISHER', 'PACKER', 'AUDITOR']) {
       const es = state.equipe.filter((o) => o.papel === papel); if (!es.length) continue;
       h += `<div class="sec">${ROLE_PL[papel]} · ${es.filter((o) => o.tarefa_id || o.contando).length} de ${es.length} trabalhando</div>`;
-      h += es.map((o) => `<div class="item click" data-focus="op" data-v="${o.id}"><h3>${esc(o.nome)}</h3><p>${o.tarefa_id ? `${TIPO_NOME[o.tipo] ?? o.tipo} ${esc(o.sku)} · ${esc(o.origem)}${o.mapa ? ` · mapa ${esc(o.mapa)} (${esc(o.mapa_prog)})` : o.carga ? ` · carga ${esc(o.carga)}` : ''}` : o.contando ? `Contando ${esc(o.contando)}` : 'Sem tarefa'}${o.letras ? `<br><span class="who">fixo no flowrack, letras ${esc(o.letras)}</span>` : ''}</p></div>`).join('');
+      h += es.map((o) => `<div class="item click" data-focus="op" data-v="${o.id}"><h3>${esc(o.nome)}</h3><p>${CREW[o.equipamento] ? `${CREW[o.equipamento]}${cargaNaDoca() ? ` · carregando a carga ${esc(cargaNaDoca().carga)} no box ${boxNum(cargaNaDoca().box)}` : ' · esperando caminhão'}` : o.tarefa_id ? `${TIPO_NOME[o.tipo] ?? o.tipo} ${esc(o.sku)} · ${esc(o.origem)}${o.mapa ? ` · mapa ${esc(o.mapa)} (${esc(o.mapa_prog)})` : o.carga ? ` · carga ${esc(o.carga)}` : ''}` : o.contando ? `Contando ${esc(o.contando)}` : 'Sem tarefa'}${o.letras ? `<br><span class="who">fixo no flowrack, letras ${esc(o.letras)}</span>` : ''}</p></div>`).join('');
     }
   } else if (tab === 'mov') {
     // igual ao apontamento de atividades do WMS: vertical (empilhadeira) e horizontal (jet / repositor)
@@ -1155,7 +1189,51 @@ function renderTop() {
   $('nDec').textContent = pend || ''; $('nAl').textContent = al || '';
 }
 
+// volumes da carga empilhados no box (separados/conferidos, ainda não carregados) e esteira de roletes no caminhão
+let pilhas = null; const esteiras = {};
+function makeEsteira() {
+  const g = new THREE.Group(), L = 10, W = 0.62, steel = MAT.steel;
+  for (const s of [-1, 1]) g.add(slab(s * W / 2 - 0.04, 0, 0, s * W / 2 + 0.04, L, 0.12, steel));
+  const rolo = new THREE.CylinderGeometry(0.035, 0.035, W - 0.06, 8); rolo.rotateZ(Math.PI / 2);
+  const rm = new THREE.InstancedMesh(rolo, new THREE.MeshStandardMaterial({ color: '#c9ced6', metalness: 0.7, roughness: 0.3 }), Math.floor(L / 0.12));
+  for (let i = 0; i < rm.count; i++) { _m.compose(new THREE.Vector3(0, 0.12, -(0.06 + i * 0.12)), _q, _s.set(1, 1, 1)); rm.setMatrixAt(i, _m); }
+  g.add(rm);
+  for (const yy of [1, 5, 9]) for (const s of [-1, 1]) g.add(slab(s * W / 2 - 0.03, yy, -0.9, s * W / 2 + 0.03, yy + 0.06, 0, steel));   // pés
+  return g;
+}
+function paintPilhas() {
+  const lst = [];
+  for (const c of state?.cargas ?? []) {
+    if (['DISPATCHED', 'PLANNED', 'CANCELLED'].includes(c.status)) continue;
+    const x = G.boxX[boxNum(c.box)]; if (x == null) continue;
+    const n = Math.min(72, c.volumes > 0 ? Math.max(0, c.volumes - c.volumes_carregados) : Math.ceil((c.separados ?? 0) / 3));
+    for (let i = 0; i < n; i++) {
+      const col = i % 4, row = Math.floor(i / 4) % 6, lay = Math.floor(i / 24);
+      lst.push([x - 1.2 + col * 0.8, 6 + row * 0.85, lay * 0.36]);
+    }
+  }
+  if (!pilhas || pilhas.userData.cap < lst.length) {
+    if (pilhas) scene.remove(pilhas);
+    const cap = Math.max(256, lst.length * 2);
+    pilhas = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.34, 0.7), new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.8 }), cap);
+    pilhas.userData.cap = cap; pilhas.castShadow = true; scene.add(pilhas);
+  }
+  lst.forEach(([x, y, z], i) => { _m.compose(V(x, y, z + 0.17), _q, _s.set(1, 1, 1)); pilhas.setMatrixAt(i, _m); });
+  pilhas.count = lst.length; pilhas.instanceMatrix.needsUpdate = true;
+  // esteira de roletes: do box para dentro do caminhão enquanto carrega
+  const carregando = new Set();
+  for (const c of state?.cargas ?? []) if (c.chegou && ['STAGED', 'LOADING'].includes(c.status)) carregando.add(boxKey(c.box));
+  for (const [bx, e] of Object.entries(esteiras)) if (!carregando.has(bx)) { scene.remove(e); delete esteiras[bx]; }
+  for (const bx of carregando) {
+    if (esteiras[bx]) continue;
+    const x = G.boxX[boxNum(bx)]; if (x == null) continue;
+    const e = makeEsteira();
+    e.position.copy(V(x - 0.75, -5.8, 0.9));   // vai de dentro do baú (6 m) até o box (4 m), na altura da mão
+    scene.add(e); esteiras[bx] = e;
+  }
+}
 function paintBoxes() {
+  paintPilhas();
   const BOXC = { livre: '#3c4350', sep: '#3ea0ff', pronto: '#00964a', carr: '#fac800', atraso: '#d8432f' };
   const st = {};
   for (const c of state.cargas) {

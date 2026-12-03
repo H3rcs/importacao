@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { Session, stats, sleep } from './api.js';
 import { buildScenario, useCatalog } from './scenario.js';
-import { SPEED, followSpeed, events, log, world, picker, forklift, packer, auditor, loader, coordinator, jet, repositor } from './agents.js';
+import { SPEED, followSpeed, presente, events, log, world, picker, forklift, packer, auditor, loader, coordinator, jet, repositor } from './agents.js';
 
 /**
  * SIMULADOR DE TURNO — operadores virtuais trabalhando pela API real.
@@ -27,7 +27,10 @@ const TEAM = {
   jets: ['0800', '0801', '0802'].map((n) => [`CRACHA-${n}`, '1234']),
   repositores: ['0900', '0901'].map((n) => [`CRACHA-${n}`, '1234']),
   packers: [['CRACHA-0600', 'MIUDEZA'], ['CRACHA-0601', 'NOBRE'], ['CRACHA-0602', null], ['CRACHA-0603', null]] as [string, string | null][],
-  loaders: ['0700', '0701', '0702'].map((n) => [`CRACHA-${n}`, '1234']),
+  // equipe de carregamento: o cantador comanda a carga (bipa os volumes na porta do caminhão);
+  // auxiliares e arrumadores trabalham junto com ele no mesmo caminhão
+  loaders: ['0703'].map((n) => [`CRACHA-${n}`, '1234']),
+  equipeCarga: ['0700', '0701', '0702', '0704', '0705'].map((n) => [`CRACHA-${n}`, '1234']),
   auditor: ['CRACHA-0200', '1234'],
 };
 
@@ -104,7 +107,10 @@ async function main() {
   const jets = (await Promise.all(TEAM.jets.map((b) => login(b).catch(() => null)))).filter(Boolean) as any[];
   const repositores = (await Promise.all(TEAM.repositores.map((b) => login(b).catch(() => null)))).filter(Boolean) as any[];
   const packers = await Promise.all(TEAM.packers.map(([b]) => new Session(b, '1234').login()));
-  const loaders = await Promise.all(TEAM.loaders.map(login));
+  // banco antigo (sem o cantador): os carregadores de antes fazem o papel
+  let loaders = (await Promise.all(TEAM.loaders.map((b) => login(b).catch(() => null)))).filter(Boolean) as any[];
+  if (!loaders.length) loaders = await Promise.all(['0700', '0701', '0702'].map((n) => login([`CRACHA-${n}`, '1234'])));
+  const equipeCarga = (await Promise.all(TEAM.equipeCarga.map((b) => login(b).catch(() => null)))).filter(Boolean) as any[];
   const aud = await login(TEAM.auditor);
 
   const claimed = new Set<string>();
@@ -117,6 +123,7 @@ async function main() {
     ...packers.map((s, i) => packer(s, TEAM.packers[i][1])),
     ...loaders.map((s) => loader(s, { badge: TEAM.coord[0], pin: TEAM.coord[1] }, claimed)),
     auditor(aud),
+    ...equipeCarga.map((s) => presente(s)),
   ].map((p) => p.catch((e) => log('bad', `agente parou: ${e.message}`)));
 
   const started = Date.now();

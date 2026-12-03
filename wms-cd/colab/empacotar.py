@@ -27,7 +27,6 @@ INCLUIR = [
     "colab/pipeline.sh",
     "COMO_FOI_FEITO.html",
 ]
-NOTEBOOK = ("colab/WMS_Torre_Controle.ipynb", "Torre_de_Controle.ipynb")
 FORA = re.compile(r"(^|/)(node_modules|__pycache__|\.git|test|tests|dist)(/|$)|\.(log|pyc)$|empacotar\.py$")
 PROIBIDO = re.compile(r"claude|anthropic|openai|chatgpt|copilot|gemini|github|gitlab|co-authored|intelig[eê]ncia artificial|\bIA\b", re.I)
 TEXTO = {".ts", ".js", ".json", ".sql", ".py", ".sh", ".html", ".css", ".md", ".txt", ".yaml", ".yml", ".ipynb", ".csv"}
@@ -48,7 +47,7 @@ def arquivos():
 def main(dest):
     problemas, n = [], 0
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        lista = [(f, f.relative_to(ROOT).as_posix()) for f in arquivos()] + [(ROOT / NOTEBOOK[0], NOTEBOOK[1])]
+        lista = [(f, f.relative_to(ROOT).as_posix()) for f in arquivos()]
         for f, rel in lista:
             dado = f.read_bytes()
             if f.suffix in TEXTO and f.name != "three.module.js" and "addons" not in rel:

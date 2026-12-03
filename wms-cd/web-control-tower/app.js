@@ -664,6 +664,11 @@ function face(op, alvo) {
 }
 
 let dockPark = 0;
+/** Como mostrar um endereço: a tag do chão (uso interno) vira "chão da rua X, prédio Y". */
+function nomeLoc(bc) {
+  const m = /^\d+\.(\w+)\.(\d+)\.0\.0$/.exec(String(bc ?? ''));
+  return m ? `chão da rua ${m[1].replace(/^0+/, '')}, prédio ${+m[2]}` : (bc ?? '');
+}
 const CREW = { CANTADOR: 'Cantador', AUXILIAR: 'Auxiliar de carregamento', ARRUMADOR: 'Arrumador' };
 /** Caminhão que a equipe de carregamento está carregando agora (o primeiro encostado em carregamento). */
 function cargaNaDoca() {
@@ -917,9 +922,9 @@ async function openBay(info, g) {
   try {
     const q = new URLSearchParams({ rua: info.rua }); if (info.predio) q.set('predio', info.predio);
     const d = await api('GET', `/torre/predio?${q}`);
-    const pos = d.posicoes;
-    const ocup = pos.filter((p) => p.itens.length).length;
-    let h = `<h2>${esc(info.titulo)}</h2><p class="who">${pos.length} posições · ${ocup} ocupadas · ${pos.length - ocup} vazias${pos.some((p) => p.bloqueado) ? ' · <span class="tag b">bloqueio por ruptura</span>' : ''}</p>`;
+    const pos = d.posicoes, reais = pos.filter((p) => p.usage !== 'TRANSIT');   // a tag do chão não conta como posição
+    const ocup = reais.filter((p) => p.itens.length).length;
+    let h = `<h2>${esc(info.titulo)}</h2><p class="who">${reais.length} posições · ${ocup} ocupadas · ${reais.length - ocup} vazias${pos.some((p) => p.bloqueado) ? ' · <span class="tag b">bloqueio por ruptura</span>' : ''}</p>`;
     h += '<table><tr><th>Posição</th><th>Produto</th><th class="n">Saldo</th><th class="n">Reserv.</th><th>Palete / validade</th></tr>';
     // apanha primeiro; depois o pulmão do nível mais baixo para o mais alto; a tag do chão por último
     const ordem = (p) => (['PICKING', 'FLOW_RACK'].includes(p.usage) ? 0 : p.usage === 'TRANSIT' ? 2 : 1);
@@ -928,8 +933,8 @@ async function openBay(info, g) {
       const travado = !p.armazena;
       const TIPO_ARM = { INFLAMAVEL_IIIB: 'inflamável III-B', INFLAMAVEL_I_II_IIIA: 'inflamável I/II/III-A', FORRO: 'forro', MANUTENCAO: 'em manutenção' };
       if (p.usage === 'TRANSIT') {   // tag do chão: ponto de troca entre empilhadeira e jet, não é endereço da planilha
-        const tx = `<span class="lv">Tag do chão</span><br><span class="who">ponto onde a empilhadeira deixa e o jet pega o palete</span>`;
-        if (!p.itens.length) { h += `<tr><td>${tx}</td><td colspan="4" class="who">livre</td></tr>`; continue; }
+        const tx = `<span class="lv">No chão</span><br><span class="who">palete esperando movimentação</span>`;
+        if (!p.itens.length) continue;
         p.itens.forEach((it, k) => { h += `<tr>${k === 0 ? `<td rowspan="${p.itens.length}">${tx}</td>` : ''}<td><b>${esc(it.sku)}</b><br><span class="who">${esc(it.produto)}</span></td><td class="n">${num(it.saldo)}</td><td class="n">${num(it.reservado)}</td><td>${esc(it.palete ?? '')}</td></tr>`; });
         continue;
       }
@@ -944,7 +949,7 @@ async function openBay(info, g) {
       });
     }
     h += '</table>';
-    if (d.tarefas.length) h += `<div class="sec">Tarefas abertas aqui</div>` + d.tarefas.map((t) => `<div class="who">${esc(t.tipo)} · ${esc(t.sku)} · ${esc(t.origem)} → ${esc(t.destino)} · ${num(t.qtd)} un. · ${esc(t.operador ?? 'na fila')}</div>`).join('');
+    if (d.tarefas.length) h += `<div class="sec">Tarefas abertas aqui</div>` + d.tarefas.map((t) => `<div class="who">${esc(t.tipo)} · ${esc(t.sku)} · ${esc(nomeLoc(t.origem))} → ${esc(nomeLoc(t.destino))} · ${num(t.qtd)} un. · ${esc(t.operador ?? 'na fila')}</div>`).join('');
     showCard(h);
   } catch (err) { showCard(`<h2>${esc(info.titulo)}</h2><p class="err">${esc(err.message)}</p>`); }
 }
@@ -981,7 +986,7 @@ async function openOp(id) {
     let h = `<h2>${esc(d.nome)}</h2><p class="who">${esc(ROLE[d.papel] ?? d.papel)} · ${esc(d.cracha)} · ${d.feitas_1h} tarefas na última hora</p>`;
     if (o?.tarefa_id) {
       h += `<div class="item"><h3>${TIPO_NOME[o.tipo] ?? o.tipo}${o.carga ? ` · carga ${esc(o.carga)}` : ''}</h3>
-        <p>${esc(o.sku)} · ${esc(o.produto)}<br>${esc(o.origem)} → ${esc(o.destino)} · ${num(o.qtd)} un.${o.palete ? ` · ${esc(o.palete)}` : ''}<br>desde ${hora(o.desde)}</p>`;
+        <p>${esc(o.sku)} · ${esc(o.produto)}<br>${esc(nomeLoc(o.origem))} → ${esc(nomeLoc(o.destino))} · ${num(o.qtd)} un.${o.palete ? ` · ${esc(o.palete)}` : ''}<br>desde ${hora(o.desde)}</p>`;
       if (o.status === 'ASSIGNED' && d.colegas.length) {
         h += `<div class="row"><select id="opPara">${d.colegas.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
           <button class="b3" data-act="passar" data-id="${o.tarefa_id}">Passar a tarefa</button>
@@ -1098,7 +1103,7 @@ function renderPanel() {
     for (const papel of ['PICKER', 'FORKLIFT', 'JET', 'REPLENISHER', 'PACKER', 'AUDITOR']) {
       const es = state.equipe.filter((o) => o.papel === papel); if (!es.length) continue;
       h += `<div class="sec">${ROLE_PL[papel]} · ${es.filter((o) => o.tarefa_id || o.contando).length} de ${es.length} trabalhando</div>`;
-      h += es.map((o) => `<div class="item click" data-focus="op" data-v="${o.id}"><h3>${esc(o.nome)}</h3><p>${CREW[o.equipamento] ? `${CREW[o.equipamento]}${cargaNaDoca() ? ` · carregando a carga ${esc(cargaNaDoca().carga)} no box ${boxNum(cargaNaDoca().box)}` : ' · esperando caminhão'}` : o.tarefa_id ? `${TIPO_NOME[o.tipo] ?? o.tipo} ${esc(o.sku)} · ${esc(o.origem)}${o.mapa ? ` · mapa ${esc(o.mapa)} (${esc(o.mapa_prog)})` : o.carga ? ` · carga ${esc(o.carga)}` : ''}` : o.contando ? `Contando ${esc(o.contando)}` : 'Sem tarefa'}${o.letras ? `<br><span class="who">fixo no flowrack, letras ${esc(o.letras)}</span>` : ''}</p></div>`).join('');
+      h += es.map((o) => `<div class="item click" data-focus="op" data-v="${o.id}"><h3>${esc(o.nome)}</h3><p>${CREW[o.equipamento] ? `${CREW[o.equipamento]}${cargaNaDoca() ? ` · carregando a carga ${esc(cargaNaDoca().carga)} no box ${boxNum(cargaNaDoca().box)}` : ' · esperando caminhão'}` : o.tarefa_id ? `${TIPO_NOME[o.tipo] ?? o.tipo} ${esc(o.sku)} · ${esc(nomeLoc(o.origem))}${o.mapa ? ` · mapa ${esc(o.mapa)} (${esc(o.mapa_prog)})` : o.carga ? ` · carga ${esc(o.carga)}` : ''}` : o.contando ? `Contando ${esc(o.contando)}` : 'Sem tarefa'}${o.letras ? `<br><span class="who">fixo no flowrack, letras ${esc(o.letras)}</span>` : ''}</p></div>`).join('');
     }
   } else if (tab === 'mov') {
     // igual ao apontamento de atividades do WMS: vertical (empilhadeira) e horizontal (jet / repositor)
@@ -1107,7 +1112,7 @@ function renderPanel() {
       const ts = fila.filter((t) => tipos.includes(t.tipo));
       h += `<div class="sec">${titulo} · ${ts.length}</div>`;
       h += ts.map((t) => `<div class="item click" data-focus="local" data-v="${esc(t.origem)}"><h3><span class="tag ${t.status === 'PENDING' ? '' : 'y'}">P${t.prioridade}</span> ${esc(TIPO_NOME[t.tipo] ?? t.tipo)}</h3>
-        <p><span class="lv">${esc(t.origem)}</span> → <span class="lv">${esc(t.destino)}</span><br>${esc(t.sku)} ${esc(t.produto ?? '')} · ${num(t.qtd)} un.<br>
+        <p><span class="lv">${esc(nomeLoc(t.origem))}</span> → <span class="lv">${esc(nomeLoc(t.destino))}</span><br>${esc(t.sku)} ${esc(t.produto ?? '')} · ${num(t.qtd)} un.<br>
         <span class="who">${t.operador ? `com ${esc(t.operador)}` : 'na fila'}${t.palete ? ` · ${esc(t.palete)}` : ''}</span></p></div>`).join('') || '<p class="empty">Nada agora.</p>';
     };
     grupo('Mov. vertical (empilhadeira)', ['VERT_DOWN', 'VERT_UP', 'REPLENISH']);
@@ -1375,7 +1380,7 @@ async function openProduct(id, voar = true) {
       for (const c of d.demanda) h += `<tr><td><a class="sku" data-focus="carga" data-v="${esc(c.id)}">${esc(c.carga)}</a> <span class="who">${esc(c.status)}</span></td><td class="n">${num(c.pedido)}</td><td class="n">${num(c.separado)}</td><td class="n">${num(c.cortado)}</td></tr>`;
       h += '</table>';
     }
-    if (d.tarefas.length) h += '<div class="sec">Tarefas abertas</div>' + d.tarefas.map((t) => `<div class="who">${esc(t.tipo)} · ${esc(t.origem)} → ${esc(t.destino)} · ${num(t.qtd)} un. · ${esc(t.operador ?? 'na fila')}</div>`).join('');
+    if (d.tarefas.length) h += '<div class="sec">Tarefas abertas</div>' + d.tarefas.map((t) => `<div class="who">${esc(t.tipo)} · ${esc(nomeLoc(t.origem))} → ${esc(nomeLoc(t.destino))} · ${num(t.qtd)} un. · ${esc(t.operador ?? 'na fila')}</div>`).join('');
     showCard(h);
   } catch (err) { showCard(`<h2>Produto</h2><p class="err">${esc(err.message)}</p>`); }
 }
@@ -1541,7 +1546,7 @@ function onHover(e) {
     const ent = byIdx[hit.instanceId];
     if (ent) {
       const v = layerVals?.get(ent.loc[0]);
-      html = `<b>${esc(ent.loc[0])}</b> · ${esc(DEP_NOME[ent.zone] ?? ent.zone)} · ${ent.loc[2] === 'PICKING' || ent.loc[2] === 'FLOW_RACK' ? 'apanha' : 'pulmão'}${v != null ? ` · ${esc(camada === 'validade' ? `${v} dias` : camada === 'apanha' ? `${v}%` : v)}` : ''}`;
+      html = `<b>${esc(nomeLoc(ent.loc[0]))}</b> · ${esc(DEP_NOME[ent.zone] ?? ent.zone)} · ${ent.loc[2] === 'PICKING' || ent.loc[2] === 'FLOW_RACK' ? 'apanha' : 'pulmão'}${v != null ? ` · ${esc(camada === 'validade' ? `${v} dias` : camada === 'apanha' ? `${v}%` : v)}` : ''}`;
     }
   } else if (hit?.object === bayPick) html = `<b>${esc(pickInfo[hit.instanceId].info.titulo)}</b> · clique para abrir`;
   if (!html) { tip.hidden = true; renderer.domElement.style.cursor = ''; return; }

@@ -247,6 +247,12 @@ function buildScene(mapa) {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.485; controls.screenSpacePanning = false; controls.maxDistance = 700;
+  // mouse como no AutoCAD: esquerdo arrasta, rodinha rolando dá zoom (no ponto do cursor), rodinha apertada gira;
+  // o direito abre o menu de ações do que estiver embaixo do cursor
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: -1 };
+  controls.zoomToCursor = true;
+  renderer.domElement.addEventListener('contextmenu', onMenu);
+  renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });   // rodinha apertada não liga a rolagem automática do Windows
   scene.add(new THREE.HemisphereLight('#e8f0ff', '#6b6456', 0.55));
   sun = new THREE.DirectionalLight('#fff3df', 2.4);
   sun.position.copy(V(W * 0.25, -D * 0.4, 160)); sun.target.position.copy(V(W / 2, D / 2, 0)); scene.add(sun.target);
@@ -777,6 +783,7 @@ function animate() {
 // ======================= clique no mapa =======================
 let downAt = [0, 0];
 function onClick(e) {
+  if (e.button !== 0) return;                                               // só o botão esquerdo seleciona
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return; // foi arrasto de câmera
   const r = renderer.domElement.getBoundingClientRect();
   const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -809,6 +816,53 @@ function tituloLoc(l) {
   if (l[2] === 'FLOW_RACK') return `Flowrack · corredor ${l[3]}`;
   if (l[0].startsWith('B-')) return `Blocado · rua ${l[3]}`;
   return `Rua ${String(l[3]).padStart(2, '0')} · Prédio ${+l[4]}`;
+}
+
+// ======================= menu do botão direito =======================
+const ctxMenu = document.createElement('div'); ctxMenu.className = 'ctxmenu'; ctxMenu.hidden = true; document.body.appendChild(ctxMenu);
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.ctxmenu')) ctxMenu.hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ctxMenu.hidden = true; });
+function onMenu(e) {
+  e.preventDefault();
+  const r = renderer.domElement.getBoundingClientRect();
+  const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(m, camera);
+  const opMeshes = []; for (const op of ops.values()) op.g.traverse((x) => { if (x.isMesh) opMeshes.push(x); });
+  const hit = raycaster.intersectObjects([...opMeshes, pallets, bayPick, ...Object.values(boxMarks)], false)[0];
+  const ground = new THREE.Vector3(); const temChao = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ground);
+  const pt = hit ? { x: hit.point.x, y: -hit.point.z, z: Math.max(0, hit.point.y) } : temChao ? { x: ground.x, y: -ground.z, z: 0 } : null;
+  const itens = [];   // [rótulo, função] ou ['-'] para separador
+  if (hit?.object.userData.opId) {
+    const id = hit.object.userData.opId, o = ops.get(id)?.data;
+    itens.push([`<b>${esc(o?.nome ?? 'Operador')}</b>`]);
+    itens.push(['Ver tarefa', () => openOp(id)], ['Seguir com a câmera', () => { selOp = id; act('seguir'); }]);
+  } else if (hit?.object.userData.box) {
+    const bx = hit.object.userData.box, c = (state?.cargas ?? []).find((x) => boxKey(x.box) === bx && x.status !== 'DISPATCHED');
+    itens.push([`<b>${esc(bx)}</b>`]);
+    if (c) itens.push(['Ver carga', () => openLoad(c.id)], ['Priorizar esta carga', () => act('prio1', c.id)]);
+    else itens.push(['Box livre agora']);
+  } else if (hit?.object === pallets) {
+    const ent = byIdx[hit.instanceId];
+    if (ent) {
+      const [bc, , usage, aisle, bay] = ent.loc;
+      itens.push([`<b>${esc(bc)}</b>`]);
+      itens.push(['Abrir o prédio', () => openBay({ rua: aisle, predio: usage === 'FLOW_RACK' || bc.startsWith('B-') ? null : bay, titulo: tituloLoc(ent.loc) }, ent.g)]);
+      if (usage !== 'TRANSIT') itens.push(['Pedir contagem', () => act('contar', bc)], ['Bloquear o endereço', () => act('bloq', bc)], ['Liberar o endereço', () => act('desbloq', bc)]);
+    }
+  } else if (hit?.object === bayPick) {
+    const c = pickInfo[hit.instanceId];
+    itens.push([`<b>${esc(c.info.titulo)}</b>`], ['Abrir o prédio', () => openBay(c.info, c)]);
+  }
+  if (itens.length) itens.push(['-']);
+  if (pt) itens.push(['Aproximar aqui', () => focusPlan(pt.x, pt.y, pt.z, 18)]);
+  itens.push(['Visão geral', () => setCam('geral')], ['Planta (de cima)', () => setCam('cima')], ['Docas', () => setCam('docas')]);
+  itens.push(['-'], [soVazios ? 'Mostrar o estoque de novo' : 'Mostrar só os espaços vazios', () => { setSoVazios(!soVazios); renderPanel(); }]);
+  itens.push([simVel === 0 ? 'Continuar a operação' : 'Pausar a operação', () => document.querySelector(`#vel [data-vel="${simVel === 0 ? 1 : 0}"]`)?.click()]);
+  ctxMenu.innerHTML = itens.map(([t, f], i) => (t === '-' ? '<hr>' : f ? `<button data-i="${i}">${t}</button>` : `<div class="h">${t}</div>`)).join('');
+  ctxMenu.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { ctxMenu.hidden = true; itens[+b.dataset.i][1](); }));
+  ctxMenu.hidden = false; $('tip').hidden = true;
+  const w = ctxMenu.offsetWidth, h = ctxMenu.offsetHeight;
+  ctxMenu.style.left = `${Math.min(e.clientX, innerWidth - w - 8)}px`; ctxMenu.style.top = `${Math.min(e.clientY, innerHeight - h - 8)}px`;
 }
 
 // ======================= cartões =======================

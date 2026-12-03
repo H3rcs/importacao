@@ -118,3 +118,9 @@ a.sku{color:var(--tx);cursor:pointer;text-decoration:underline dotted #8fb4f4}
 /* marca da empresa (arquivo img/marca.png; se faltar, some) */
 .title .marca{height:30px;width:auto;margin-right:4px}
 .brand .marca{height:44px;width:auto;display:block;margin-bottom:10px}
+
+/* menu do botão direito */
+.ctxmenu{position:fixed;z-index:50;min-width:210px;background:#111c30f2;border:1px solid var(--ln);border-radius:9px;padding:5px;box-shadow:0 10px 30px #0008}
+.ctxmenu button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--tx);padding:7px 10px;border-radius:6px;font:inherit;cursor:pointer}
+.ctxmenu button:hover{background:var(--az2)}
+.ctxmenu .h{padding:6px 10px 4px;color:var(--am);font-size:13px}.ctxmenu hr{border:0;border-top:1px solid var(--ln);margin:4px 2px}

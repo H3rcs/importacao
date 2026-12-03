@@ -26,6 +26,11 @@ export function loadPhotoTextures() {
   swap(TEX.carton, 'img/caixa.jpg');
   swap(TEX.concrete, 'img/piso.jpg');
   swap(TEX.wall, 'img/parede.jpg');
+  swap(TEX.pallet, 'img/palete.jpg');
+  swap(TEX.asphalt, 'img/asfalto.jpg');
+  swap(TEX.door, 'img/porta.jpg');
+  swap(TEX.grille, 'img/grade.jpg');
+  swap(TEX.grass, 'img/grama.jpg');
 }
 export function buildTextures() {
   // piso de concreto polido com juntas de dilatação

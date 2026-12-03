@@ -927,6 +927,12 @@ async function openBay(info, g) {
     for (const p of sorted.slice(0, 160)) {
       const travado = !p.armazena;
       const TIPO_ARM = { INFLAMAVEL_IIIB: 'inflamável III-B', INFLAMAVEL_I_II_IIIA: 'inflamável I/II/III-A', FORRO: 'forro', MANUTENCAO: 'em manutenção' };
+      if (p.usage === 'TRANSIT') {   // tag do chão: ponto de troca entre empilhadeira e jet, não é endereço da planilha
+        const tx = `<span class="lv">Tag do chão</span><br><span class="who">ponto onde a empilhadeira deixa e o jet pega o palete</span>`;
+        if (!p.itens.length) { h += `<tr><td>${tx}</td><td colspan="4" class="who">livre</td></tr>`; continue; }
+        p.itens.forEach((it, k) => { h += `<tr>${k === 0 ? `<td rowspan="${p.itens.length}">${tx}</td>` : ''}<td><b>${esc(it.sku)}</b><br><span class="who">${esc(it.produto)}</span></td><td class="n">${num(it.saldo)}</td><td class="n">${num(it.reservado)}</td><td>${esc(it.palete ?? '')}</td></tr>`; });
+        continue;
+      }
       const tags = `${p.is_pickable ? '<span class="tag y">apanha</span> ' : ''}${p.bloqueado ? '<span class="tag b">em contagem</span> ' : ''}${travado ? '<span class="tag b">bloqueado</span>' : ''}${TIPO_ARM[p.tipo] ? ` <span class="tag y">${TIPO_ARM[p.tipo]}</span>` : ''}`
         + `<br><button class="mini" data-act="contar" data-id="${esc(p.barcode)}">Contar</button><button class="mini" data-act="${travado ? 'desbloq' : 'bloq'}" data-id="${esc(p.barcode)}">${travado ? 'Liberar' : 'Bloquear'}</button>`;
       if (!p.itens.length) { h += `<tr><td><span class="lv">${esc(p.barcode)}</span><br>${tags}</td><td colspan="4" class="who">vazio</td></tr>`; continue; }

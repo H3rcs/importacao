@@ -37,6 +37,7 @@ h1,h2,h3,.title b{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacin
 .lv{font:700 15px "Barlow Condensed";color:var(--am)}
 .tag{display:inline-block;border-radius:5px;padding:0 6px;font-size:11px;font-weight:600;background:#ffffff1a}
 .tag.b{background:#d8432f33;color:#ff9b8a}.tag.g{background:#00964a33;color:#5fd197}.tag.y{background:#fac80026;color:var(--am)}.tag.bl{background:#1c56b833;color:#8fb4f4}
+.main.sem-painel{grid-template-columns:minmax(0,1fr) 0}.main.sem-painel .side{display:none}
 .side{background:var(--pn);border-left:1px solid var(--ln);display:flex;flex-direction:column;min-height:0}
 .tabs{display:flex;border-bottom:1px solid var(--ln)}
 .tabs button{flex:1;background:none;border:0;color:var(--mu);padding:12px 1px;font-weight:600;font-size:13px;border-bottom:3px solid transparent;white-space:nowrap}

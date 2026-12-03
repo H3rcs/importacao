@@ -380,12 +380,12 @@ function buildScene(mapa) {
     for (const A of [A1, A2]) scene.add(slab(A.xc - 0.06, yc - 6, 0.004, A.xc + 0.06, yc, 0.02, MAT.yellow));
     const lab = textSprite('Curva', { size: 1.2, color: '#0e3d8c', bg: '#fac800' }); lab.position.copy(V((A1.xc + A2.xc) / 2, yc, 1.5)); labelScene.add(lab);
   }
-  const upMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ map: TEX.upright, roughness: 0.45, metalness: 0.4 }), ups.length * 2);
+  const upMesh = new THREE.InstancedMesh(upGeo, longe(new THREE.MeshStandardMaterial({ map: TEX.upright, roughness: 0.45, metalness: 0.4 })), ups.length * 2);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   let ui = 0;
   for (const [x, y, h] of ups) for (const dx of [-G.DEPTH / 2 + 0.05, G.DEPTH / 2 - 0.05]) { m4.compose(V(x + dx, y, h / 2), q, sc.set(0.09, h, 0.09)); upMesh.setMatrixAt(ui++, m4); }
   upMesh.castShadow = true; upMesh.receiveShadow = true; scene.add(upMesh);
-  const bmMesh = new THREE.InstancedMesh(upGeo, new THREE.MeshStandardMaterial({ color: '#e46d14', roughness: 0.4, metalness: 0.3 }), beams.length * 2);
+  const bmMesh = new THREE.InstancedMesh(upGeo, longe(new THREE.MeshStandardMaterial({ color: '#e46d14', roughness: 0.4, metalness: 0.3 }), 30, 100, 0.85), beams.length * 2);
   let bi = 0;
   for (const [x, y, z, len] of beams) for (const dx of [-G.DEPTH / 2 + 0.03, G.DEPTH / 2 - 0.03]) { m4.compose(V(x + dx, y, z - 0.07), q, sc.set(0.06, 0.13, len)); bmMesh.setMatrixAt(bi++, m4); }
   bmMesh.castShadow = true; bmMesh.receiveShadow = true; scene.add(bmMesh);
@@ -557,6 +557,17 @@ function setCam(name, instant) {
   if (instant) { camera.position.copy(p); controls.target.copy(t); } else flyTo(p, t);
 }
 function focusPlan(x, y, z = 0, dist = 26) { follow = null; flyTo(V(x + dist * 0.45, y - dist * 0.9, z + dist * 0.75), V(x, y, z)); }
+function painel(mostrar) {
+  document.querySelector('.main').classList.toggle('sem-painel', !mostrar);
+  $('btnPainel').textContent = mostrar ? 'Ocultar painel' : 'Mostrar painel';
+  try { localStorage.setItem('torrePainel', mostrar ? '1' : '0'); } catch { /* ok */ }
+  if (renderer) resize();
+}
+$('btnPainel').addEventListener('click', () => painel(document.querySelector('.main').classList.contains('sem-painel')));
+addEventListener('keydown', (e) => {
+  if ((e.key === 'p' || e.key === 'P') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) $('btnPainel').click();
+});
+try { if (localStorage.getItem('torrePainel') === '0') painel(false); } catch { /* ok */ }
 $('btnQual').addEventListener('click', () => setQuality(quality === 'alta' ? 'leve' : 'alta'));
 document.querySelectorAll('#views button[data-cam]').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.cam === 'seguir') {
@@ -790,6 +801,20 @@ function stepOps(now) {
     const p = ops.get(follow).pos;
     if (p) { const t = V(p.x, p.y, 1); controls.target.lerp(t, 0.08); camera.position.lerp(V(p.x + 5, p.y - 14, 20), 0.05); }
   }
+}
+
+// Peças finas (montantes e longarinas) vistas de longe viram centenas de riscos de 1 pixel que "tremem"
+// na tela (moiré). Com a distância a cor delas se funde à cor das caixas: de perto nada muda; de longe
+// o porta-palete aparece como um bloco limpo.
+function longe(mat, perto = 45, longe = 130, maximo = 0.75, cor = '#9a8a72') {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLongeCor = { value: new THREE.Color(cor) };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uLongeCor;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, uLongeCor, ${maximo.toFixed(2)} * smoothstep(${perto.toFixed(1)}, ${longe.toFixed(1)}, length(vViewPosition)));`);
+  };
+  return mat;
 }
 
 let fpsT0 = 0, fpsN = 0, fpsChecked = false;

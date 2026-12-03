@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { Session, stats, sleep } from './api.js';
 import { buildScenario, useCatalog } from './scenario.js';
-import { SPEED, events, log, world, picker, forklift, packer, auditor, loader, coordinator, jet, repositor } from './agents.js';
+import { SPEED, followSpeed, events, log, world, picker, forklift, packer, auditor, loader, coordinator, jet, repositor } from './agents.js';
 
 /**
  * SIMULADOR DE TURNO — operadores virtuais trabalhando pela API real.
@@ -73,6 +73,7 @@ function render(sit: any, started: number) {
 
 async function main() {
   const coord = await new Session(TEAM.coord[0], TEAM.coord[1]).login();
+  if (process.env.SIM_CONTINUOUS) followSpeed(coord);   // modo torre: a velocidade vem da Torre
   const catalog = await coord.get('/products');
   if (catalog.ok) useCatalog(catalog.body);
   const first = 7000000 + (SEED % 900) * 100;

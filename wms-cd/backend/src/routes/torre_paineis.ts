@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { pool, one, all } from '../lib/db.js';
 import { requireRole, RBAC } from '../lib/auth.js';
+import { bad } from '../lib/errors.js';
 
 /**
  * Painéis de números da Torre e proposta de slotting:
@@ -11,8 +12,23 @@ const M3_POSICAO = 1.2 * 1.0 * 1.4;   // palete PBR 1,20 x 1,00 com até 1,40 m 
 const BAY_M = 1.35;                     // largura de um prédio (layout)
 const PARADO_DIAS = 180;
 
+const VELOCIDADES = [0, 1, 2, 4, 10];
+
 export default async function torrePaineisRoutes(app: FastifyInstance) {
   const view = { preHandler: requireRole(RBAC.view) };
+
+  /** Velocidade da operação simulada: 0 = pausada, 1 = ritmo real, 2/4/10 = acelerada. O simulador lê a cada 2 s. */
+  app.get('/torre/simulacao', view, async () => {
+    const r = await one(pool, `SELECT value FROM sim_settings WHERE key = 'velocidade'`).catch(() => null);
+    return { velocidade: Number(r?.value ?? 1) };
+  });
+  app.post('/torre/simulacao', { preHandler: requireRole(RBAC.approve) }, async (req) => {
+    const v = Number((req.body as { velocidade?: number })?.velocidade);
+    if (!VELOCIDADES.includes(v)) throw bad('VELOCIDADE', `Velocidade: ${VELOCIDADES.join(', ')}.`);
+    await pool.query(`INSERT INTO sim_settings (key, value, updated_at) VALUES ('velocidade', $1, NOW())
+                      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, [JSON.stringify(v)]);
+    return { velocidade: v, severity: 'INFO', message: v === 0 ? 'Operação pausada' : `Velocidade ${v}×` };
+  });
 
   app.get('/torre/paineis', view, async () => {
     // ---------------- ocupação ----------------

@@ -546,7 +546,9 @@ document.querySelectorAll('#views button[data-cam]').forEach((b) => b.addEventLi
 const ops = new Map(); // id -> { g, kind, path, ... }
 let selOp = null;
 
-const OP_SCALE = 1.45;
+const OP_SCALE = 1.45;            // pessoas um pouco maiores para enxergar de longe
+const SCALE = { empilhadeira: 1.0, jet: 1.05 };   // máquinas no tamanho real: cabem no corredor sem bater na estante
+let simVel = 1;                    // velocidade da operação (0 = pausada); as animações acompanham
 function makeOp(o) {
   let g, kind = 'pessoa', forks = null, load = null, cart = null, jack = null, legs = [];
   if (o.papel === 'FORKLIFT') {
@@ -575,13 +577,14 @@ function makeOp(o) {
       load = makePalletLoad(); load.scale.set(0.9, 0.55, 0.85); load.position.set(0, 0.16, -1.0); load.visible = false; g.add(load);
     }
   }
-  g.scale.setScalar(OP_SCALE);
+  const sc = SCALE[kind] ?? OP_SCALE;
+  g.scale.setScalar(sc);
   const tag = textSprite(o.nome, { size: 0.32, color: '#ffffff', bg: '#0b1322cc', bold: false });
   tag.position.y = o.papel === 'FORKLIFT' ? 3.3 : o.papel === 'JET' ? 2.4 : 2.25; g.add(tag); tag.material.depthTest = false; tag.renderOrder = 10;
   g.userData.opId = o.id;
   g.traverse((m) => { m.userData.opId = o.id; });
   scene.add(g);
-  return { g, kind, forks, load, cart, jack, legs, pos: null, path: null, fork: 0, forkFrom: 0, forkTo: 0, forkT0: 0, forkMs: 1, phase: null, key: null, data: o };
+  return { g, kind, sc, forks, load, cart, jack, legs, pos: null, path: null, fork: 0, forkFrom: 0, forkTo: 0, forkT0: 0, forkMs: 1, phase: null, key: null, data: o };
 }
 
 function planOf(barcode) { const r = byBarcode.get(barcode); if (r) return r.g; const l = locByBarcode.get(barcode); return l ? G.where(l) : null; }
@@ -620,9 +623,16 @@ function along(p, f) {
 function go(op, target, ms) {
   const from = op.pos ?? target;
   const p = route(from, target);
-  op.path = { p, t0: performance.now(), ms: ms ?? Math.min(6000, Math.max(1500, p.len * 45)) };
+  const v = Math.max(simVel, 1);
+  op.path = { p, t0: performance.now(), ms: (ms ?? Math.min(40000, Math.max(1500, p.len * 770))) / v };
 }
-function lift(op, toZ, ms = 1800) { op.forkFrom = op.fork; op.forkTo = toZ; op.forkT0 = performance.now(); op.forkMs = ms; }
+function lift(op, toZ, ms = 1800) { op.forkFrom = op.fork; op.forkTo = toZ; op.forkT0 = performance.now(); op.forkMs = (ms * 2.5) / Math.max(simVel, 1); }
+/** Vira a máquina de frente para o endereço (garfo apontando para a estante ou para a tag). */
+function face(op, alvo) {
+  if (!op.pos || !alvo) return;
+  const dx = alvo.x - op.pos.x, dy = alvo.y - op.pos.y;
+  if (Math.hypot(dx, dy) > 0.2) op.g.rotation.y = Math.atan2(dx, dy) + Math.PI;
+}
 
 let dockPark = 0;
 function updateOps(equipe) {
@@ -655,7 +665,9 @@ function updateOps(equipe) {
       }
     } else if (o.contando) { const c = planOf(o.contando); if (c) tgt = c.front; key = `conta-${o.contando}`; }
     if ((op.kind === 'jet' || op.kind === 'repositor') && !o.tarefa_id && op.phase && op.phase !== 'fim') {
-      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, 1500); if (op.load) setTimeout(() => { op.load.visible = false; }, 1500);
+      const ms = 2500;
+      if (op.load && op.phase === 'ir') op.load.visible = true;    // já pegou o palete no chão
+      op.phase = 'fim'; if (op.dst) go(op, op.dst.front, ms); if (op.load) setTimeout(() => { op.load.visible = false; }, ms / Math.max(simVel, 1));
       op.key = 'idle'; continue;
     }
     if (op.kind === 'empilhadeira' && !o.tarefa_id && op.phase && op.phase !== 'fim') {
@@ -696,14 +708,14 @@ function stepOps(now) {
         op.phase = 'levar'; if (op.load) op.load.visible = true; if (op.dst) go(op, op.dst.front, 4000);
       } else if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'levar') { op.phase = 'entregue'; if (op.load) op.load.visible = false; }
       if (f >= 1 && op.kind === 'empilhadeira' && op.phase) {
-        if (op.phase === 'ir') { op.phase = 'subir'; lift(op, Math.max(0, op.src.z), 1800); op.path = null; }
-        else if (op.phase === 'levar') { op.phase = 'baixar'; lift(op, Math.max(0, (op.dst?.z ?? 0)), 1200); op.path = null; }
+        if (op.phase === 'ir') { op.phase = 'subir'; face(op, op.src); lift(op, Math.max(0, op.src.z), 1800); op.path = null; }
+        else if (op.phase === 'levar') { op.phase = 'baixar'; face(op, op.dst); lift(op, Math.max(0, (op.dst?.z ?? 0)), 1200); op.path = null; }
       }
     }
     if (op.forks) {
       const f = Math.min(1, (now - op.forkT0) / op.forkMs);
       op.fork = op.forkFrom + (op.forkTo - op.forkFrom) * f;
-      op.forks.position.y = op.fork / OP_SCALE;
+      op.forks.position.y = op.fork / op.sc;
       if (f >= 1 && op.phase === 'subir') { op.phase = 'descer'; op.load.visible = true; lift(op, 0, 1600); }
       else if (f >= 1 && op.phase === 'descer') { op.phase = 'levar'; if (op.dst) go(op, op.dst.front, 2500); }
     }
@@ -1044,6 +1056,14 @@ function renderPanel() {
   P.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); cargaFiltro = b.dataset.filtro; renderPanel(); }));
 }
 
+document.querySelectorAll('#vel button').forEach((b) => b.addEventListener('click', async () => {
+  try {
+    const r = await api('POST', '/torre/simulacao', { velocidade: Number(b.dataset.vel) });
+    simVel = r.velocidade; toast(r.message);
+    document.querySelectorAll('#vel button').forEach((x) => x.classList.toggle('on', Number(x.dataset.vel) === simVel));
+  } catch (err) { toast(err.message, true); }
+}));
+
 // cliques dos painéis novos por delegação (o painel é redesenhado a cada atualização)
 $('panel').addEventListener('click', (e) => {
   const a = e.target.closest('[data-alerta]'); if (a) { alertaSel = alertaSel === a.dataset.alerta ? null : a.dataset.alerta; showBlink(); renderPanel(); return; }
@@ -1097,6 +1117,8 @@ async function poll() {
     state = await api('GET', '/torre/estado');
     if (tab === 'mov') movFila = await api('GET', '/torre/fila');
     if ((tab === 'estoque' || tab === 'cargas' || !paineis) && Date.now() - paineisT > 15000) await loadPaineis();
+    if (state.velocidade != null && state.velocidade !== simVel) { simVel = state.velocidade; }
+    document.querySelectorAll('#vel button').forEach((b) => b.classList.toggle('on', Number(b.dataset.vel) === simVel));
     renderTop(); renderPanel(); paintBoxes(); updateOps(state.equipe); updateCaixas(state.caixas ?? []);
     if (cursor) {
       const oc = await api('GET', `/torre/ocupacao?desde=${encodeURIComponent(cursor)}`);

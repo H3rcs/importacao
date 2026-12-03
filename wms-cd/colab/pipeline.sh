@@ -103,7 +103,7 @@ step_torre() {
   say "Ligando a operação simulada (modo torre)"
   pkill -f "src/index.ts" 2>/dev/null || true
   # setsid + stdin/stdout desligados (como a API): a equipe roda solta e a célula do Colab termina
-  setsid nohup bash -c "cd '$ROOT/simulator' && SIM_CONTINUOUS=1 SIM_COORD=manual SIM_QUIET=1 SIM_SPEED='${SIM_SPEED:-1}' SIM_LOADS='${SIM_LOADS:-24}' SIM_SHIFT_MIN='${SIM_SHIFT_MIN:-120}' exec npx tsx src/index.ts" \
+  setsid nohup bash -c "cd '$ROOT/simulator' && SIM_CONTINUOUS=1 SIM_COORD=manual SIM_QUIET=1 SIM_SPEED='${SIM_SPEED:-1}' SIM_RITMO='${SIM_RITMO:-3}' SIM_LOADS='${SIM_LOADS:-24}' SIM_SHIFT_MIN='${SIM_SHIFT_MIN:-120}' exec npx tsx src/index.ts" \
     > "$WORK/torre_sim.log" 2>&1 < /dev/null &
   disown || true
   sleep 8

@@ -39,8 +39,8 @@ export default async function torreRoutes(app: FastifyInstance) {
     const { desde } = req.query as { desde?: string };
     if (!desde) throw bad('CURSOR', 'Informe desde.');
     const rows = await all(pool,
-      `WITH m AS (SELECT source_location_id AS id, executed_at FROM stock_moves WHERE executed_at > $1
-                  UNION SELECT dest_location_id, executed_at FROM stock_moves WHERE executed_at > $1)
+      `WITH m AS (SELECT source_location_id AS id, executed_at FROM stock_moves WHERE executed_at > $1::timestamptz - INTERVAL '30 seconds'
+                  UNION SELECT dest_location_id, executed_at FROM stock_moves WHERE executed_at > $1::timestamptz - INTERVAL '30 seconds')
        SELECT l.barcode, ${OCCUPIED} AS occ, MAX(m.executed_at) AS t
          FROM m JOIN locations l ON l.id = m.id WHERE NOT l.is_virtual GROUP BY l.id, l.barcode`, [desde]);
     const t = rows.reduce((a, r) => (r.t > a ? r.t : a), new Date(desde));
@@ -134,7 +134,8 @@ export default async function torreRoutes(app: FastifyInstance) {
        HAVING COUNT(*) FILTER (WHERE t.status IN ('PENDING','ASSIGNED','IN_PROGRESS')) > 0
            OR MAX(t.completed_at) > NOW() - INTERVAL '40 seconds'
         ORDER BY t.mapa LIMIT 40`);
-    return { agora: new Date().toISOString(), kpis, equipe, cargas, decisoes: { pendentes, recentes }, alertas, autonomia, caixas };
+    const vel = await one(pool, `SELECT value FROM sim_settings WHERE key = 'velocidade'`).catch(() => null);
+    return { agora: new Date().toISOString(), kpis, equipe, cargas, decisoes: { pendentes, recentes }, alertas, autonomia, caixas, velocidade: Number(vel?.value ?? 1) };
   });
 
   /** Um prédio (ou canal do flowrack / rua do blocado): posições, produtos, saldos, bloqueios e tarefas abertas. */

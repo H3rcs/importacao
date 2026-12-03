@@ -108,3 +108,9 @@ a.sku{color:var(--tx);cursor:pointer;text-decoration:underline dotted #8fb4f4}
 .etapa h3{cursor:pointer}.troca{font-size:12px;border-top:1px solid var(--ln);padding:6px 0;cursor:pointer}.troca:hover{background:#ffffff08}
 .abc{display:inline-block;min-width:16px;text-align:center;border-radius:3px;font-weight:700;font-size:11px;color:#111;padding:0 3px}
 .abc.A{background:#d8432f;color:#fff}.abc.B{background:#fac800}.abc.C{background:#3ea0ff}
+
+/* velocidade da simulação */
+.vel{display:flex;gap:0;align-self:center}
+.vel button{background:#0b1322cc;color:var(--tx);border:1px solid var(--ln);padding:7px 9px;min-height:36px;border-radius:0;font-weight:700;font-size:12px;cursor:pointer}
+.vel button:first-child{border-radius:7px 0 0 7px}.vel button:last-child{border-radius:0 7px 7px 0}
+.vel button.on{background:var(--am);color:#111;border-color:var(--am)}

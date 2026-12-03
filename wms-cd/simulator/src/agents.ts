@@ -2,7 +2,26 @@ import { Session, sleep } from './api.js';
 
 /** Velocidade do relógio: 2 = tudo acontece no dobro da velocidade. */
 export const SPEED = Number(process.env.SIM_SPEED ?? 1);
-export const wait = (minMs: number, maxMs: number) => sleep((minMs + Math.random() * (maxMs - minMs)) / SPEED);
+/** Ritmo: multiplica as durações (3 = ritmo real do CD na Torre). */
+const RITMO = Number(process.env.SIM_RITMO ?? 1);
+/** Velocidade controlada pela Torre (0 = pausa). Começa com SIM_SPEED e é atualizada por followSpeed(). */
+export const clock = { speed: SPEED };
+export async function wait(minMs: number, maxMs: number) {
+  let left = (minMs + Math.random() * (maxMs - minMs)) * RITMO;   // em "ms de operação"
+  while (left > 0) {
+    if (clock.speed <= 0) { await sleep(400); continue; }
+    const step = Math.min(left / clock.speed, 400);
+    await sleep(step); left -= step * clock.speed;
+  }
+}
+/** Lê na Torre a velocidade escolhida pelo coordenador (pausar, 1x, 2x, 4x, 10x). */
+export function followSpeed(s: Session) {
+  const tick = async () => {
+    try { const r = await s.rf('GET', '/torre/simulacao'); if (r.ok) clock.speed = Number(r.body.velocidade); } catch { /* segue */ }
+    setTimeout(tick, 2000);
+  };
+  tick();
+}
 
 export type Event = { at: Date; kind: 'info' | 'warn' | 'bad'; text: string };
 export const events: Event[] = [];

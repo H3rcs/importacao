@@ -79,6 +79,10 @@ function buildGeo(L, locais) {
     const first = rb.bay_first_number ?? rk.bay_first_number, count = rb.bays_per_aisle ?? rk.bays_per_aisle;
     for (const a of aisleList(rb.aisles)) G.bays[a] = { first, count, zone: rb.zone, encurtar: !!rb.encurtar };
   }
+  // lado de cada prédio: ímpar à esquerda, par à direita; nas ruas de "lado_invertido" é o contrário
+  const INV = new Set((L.lado_invertido ?? []).map(Number));
+  G.side = (a, bay) => (Number(bay) % 2 ? -1 : 1) * (INV.has(Number(a)) ? -1 : 1);
+  G.paridade = (a, side) => ((side < 0) !== INV.has(Number(a)) ? 'impar' : 'par');
   const circ = [...plan.circulation].sort((a, b) => a.y - b.y);
   G.road = circ[0]; G.roadY = circ[0].y + circ[0].d / 2;
   const dk = L.docks, n = dk.shipping;
@@ -101,14 +105,14 @@ function buildGeo(L, locais) {
   G.trans = (L.transversais ?? []).map((t) => ({ ...t, al: aisleList(t.ruas), lo: t.predios[0], hi: t.predios[1] }));
   // Blocado: lados sem porta-paletes (palete no chão)
   const BC = L.blocado_chao ?? {};
-  G.noChao = (a, side) => (BC[String(a)] ?? []).includes(side < 0 ? 'impar' : 'par');
+  G.noChao = (a, side) => (BC[String(a)] ?? []).includes(G.paridade(a, side));
   G.gapFrom = (a, bay) => (G.trans.find((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a))?.pulmao_a_partir_do_nivel ?? 3);
   G.isGap = (a, bay) => G.trans.some((t) => bay >= t.lo && bay <= t.hi && t.al.includes(a)) && !tem.has(`${a}|${bay}`);
   // até onde vai cada lado da rua e quantos níveis tem, pelo que existe na planilha (apanha + pulmão)
   G.lado = {};
   for (const l of locais) {
     if (!['PICKING', 'BULK_STORAGE'].includes(l[2]) || !/^\d+$/.test(String(l[3])) || !/^\d+$/.test(String(l[4]))) continue;
-    const a = +l[3], bay = +l[4], k = `${a}|${bay % 2 ? -1 : 1}`, lv = +l[5] || 1;
+    const a = +l[3], bay = +l[4], k = `${a}|${G.side(a, bay)}`, lv = +l[5] || 1;
     const e = G.lado[k] ?? (G.lado[k] = { lo: bay, hi: bay, nl: 1 });
     e.lo = Math.min(e.lo, bay); e.hi = Math.max(e.hi, bay); e.nl = Math.max(e.nl, lv);
   }
@@ -153,8 +157,8 @@ function buildGeo(L, locais) {
     if (usage === 'TRANSIT' && +level === 0) {                // tag no chão, no pé do prédio
       if (!G.aisleBlock[a] || !bay) return null;
       const { xc, off } = G.aisle(a), { y } = G.bayY(a, Number(bay));
-      const x = xc + (Number(bay) % 2 ? -1 : 1) * off * 0.35;
-      return { x, y, z: 0, w: 1.0, d: 1.1, h: 1.3, front: { x: xc + (Number(bay) % 2 ? 1 : -1) * off * 0.2, y }, kind: 'tag' };
+      const x = xc + G.side(a, bay) * off * 0.35;
+      return { x, y, z: 0, w: 1.0, d: 1.1, h: 1.3, front: { x: xc - G.side(a, bay) * off * 0.2, y }, kind: 'tag' };
     }
     if (bc.startsWith('B-')) {
       const ab = G.aisleBlock[a]; if (!ab) return null;
@@ -164,7 +168,7 @@ function buildGeo(L, locais) {
     if (!G.aisleBlock[a] || !bay || !level) return null;
     const { xc, off } = G.aisle(a), { y, BL } = G.bayY(a, Number(bay));
     const nCell = G.cell[`${a}|${+bay}|${+level}`] ?? 1, slot = (BL - 0.2) / nCell, kpos = Math.max(0, Number(position || 1) - 1);
-    const x = Number(bay) % 2 ? xc - off : xc + off;
+    const x = xc + G.side(a, bay) * off;
     return { x, y: y - BL / 2 + 0.1 + (kpos + 0.5) * slot, z: (Number(level) - 1) * G.LH + 0.04, w: 0.95, d: Math.min(1.2, slot - 0.12), h: G.LH * (Number(level) > 1 ? 0.62 : 0.7),
              front: { x: xc, y: y - BL / 2 + 0.1 + (kpos + 0.5) * slot }, kind: 'rack', bayY: y, BL };
   };
@@ -325,7 +329,7 @@ function buildScene(mapa) {
         continue;
       }
       // prédio do par k neste lado (ímpar = esquerda); vão = transversal
-      const bayOf = (k) => { const b = first + 2 * k; return (side < 0) === (b % 2 === 1) ? b : b + 1; };
+      const bayOf = (k) => { const b = first + 2 * k; return G.side(a, b) === side ? b : b + 1; };
       // o lado só existe do primeiro ao último prédio que a planilha tem nele, e só com os níveis que ele tem
       const ext = G.lado[`${a}|${side}`]; if (!ext) continue;
       const kLo = Math.max(0, Math.floor((ext.lo - first) / 2)), kHi = Math.min(pairs - 1, Math.floor((ext.hi - first) / 2));
@@ -416,7 +420,7 @@ function buildScene(mapa) {
     const { xc, off } = G.aisle(a), { first, count } = G.bays[a] ?? { first: 10, count: 120 };
     const aisleStr = mapa.locais.find((l) => +l[3] === a && l[4])?.[3] ?? String(a);
     for (let bay = first; bay < first + count; bay++) {
-      const { y, BL } = G.bayY(a, bay), x = bay % 2 ? xc - off : xc + off;
+      const { y, BL } = G.bayY(a, bay), x = xc + G.side(a, bay) * off;
       cols.push({ x, y, w: G.DEPTH, d: BL, h: NL * LH, info: { rua: aisleStr, predio: String(bay), titulo: `Rua ${String(a).padStart(2, '0')} · Prédio ${bay}` } });
     }
   }
@@ -565,8 +569,9 @@ function makeOp(o) {
     const p = makePerson(vest); g.add(p); legs = p.userData.legs;
     if (o.papel === 'REPLENISHER') { kind = 'repositor'; cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart); }
     if (o.papel === 'PICKER') {
-      cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart);
-      jack = makeJack(); jack.position.set(0, 0, -1.0); jack.visible = false; g.add(jack);
+      const pal = o.equipamento === 'PALETEIRA';
+      cart = makeCart(); cart.position.set(0, 0, -0.95); cart.visible = !pal; g.add(cart);
+      jack = makeJack(); jack.position.set(0, 0, -1.0); jack.visible = pal; g.add(jack);
       load = makePalletLoad(); load.scale.set(0.9, 0.55, 0.85); load.position.set(0, 0.16, -1.0); load.visible = false; g.add(load);
     }
   }
@@ -665,7 +670,7 @@ function updateOps(equipe) {
     }
     if (op.cart && o.tarefa_id && o.tipo === 'PICK') {
       const z = locByBarcode.get(o.origem)?.[1];
-      const useCart = z === 'MIUDEZA' || z === 'NOBRE' || /^F-/.test(o.origem ?? '');
+      const useCart = o.equipamento === 'PALETEIRA' ? false : z === 'MIUDEZA' || z === 'NOBRE' || /^F-/.test(o.origem ?? '');
       op.cart.visible = useCart; op.jack.visible = !useCart;
     }
     if (tgt && op.key !== key) {

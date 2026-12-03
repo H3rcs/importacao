@@ -148,7 +148,7 @@ async function confirmChain(db: Db, key: string, t: any, userId: string) {
  * no caminho de separação); no flowrack fica fixo nas letras dele e pega o item da caixa que está passando.
  */
 async function claimPick(db: Db, userId: string, wh: string) {
-  const u = await one(db, 'SELECT letras FROM users WHERE id = $1', [userId]);
+  const u = await one(db, 'SELECT letras, equipment FROM users WHERE id = $1', [userId]);
   if (u?.letras) {
     const letras = String(u.letras).split(',').map((x) => x.trim()).filter(Boolean);
     const r = await one(db,
@@ -163,7 +163,10 @@ async function claimPick(db: Db, userId: string, wh: string) {
     `SELECT t.mapa FROM warehouse_tasks t JOIN locations s ON s.id = t.source_location_id
       WHERE t.warehouse_id = $1 AND t.task_type = 'PICK' AND t.status = 'PENDING' AND t.mapa IS NOT NULL AND s.usage <> 'FLOW_RACK'
         AND pg_try_advisory_xact_lock(hashtext(t.mapa))
-      ORDER BY t.priority, t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, [wh]);
+      ORDER BY (s.zone = ANY($2)) DESC, t.priority, t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,
+    // paleteira: primeiro os mapas de palete (Grandeza, Blocado, Pesáveis, Nobre Grandeza); carrinho: primeiro a Miudeza.
+    // Sem mapa do seu tipo, pega o que tiver (ninguém fica parado com fila andando).
+    [wh, u?.equipment === 'PALETEIRA' ? ['GRANDEZA', 'BLOCADO', 'PESAVEIS', 'NOBRE_GRANDEZA'] : u?.equipment === 'CARRINHO' ? ['MIUDEZA'] : []]);
   if (!m) return null;
   await db.query(`UPDATE warehouse_tasks SET status = 'ASSIGNED', assigned_operator_id = $2, started_at = NOW()
                    WHERE mapa = $1 AND task_type = 'PICK' AND status = 'PENDING'`, [m.mapa, userId]);

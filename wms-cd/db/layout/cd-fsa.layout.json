@@ -521,7 +521,7 @@
   ],
   "reposicao": "vertical_horizontal",
   "blocado_chao": {
-    "$comment": "Lados de rua do Blocado sem porta-paletes: o palete fica direto no chão (sem pulmão). Ímpar = lado esquerdo.",
+    "$comment": "Lados de rua do Blocado sem porta-paletes (palete no chão, sem pulmão).",
     "33": [
       "impar"
     ],
@@ -529,8 +529,17 @@
       "impar",
       "par"
     ],
+    "35": [
+      "impar",
+      "par"
+    ],
     "37": [
       "par"
     ]
-  }
+  },
+  "lado_invertido": [
+    33,
+    37
+  ],
+  "$lado_invertido": "Ruas em que o lado par fica à esquerda: na 33 a estante (par, com pulmão) encosta na estante da 32; na 37 a estante (ímpar) fica do lado da parede."
 }

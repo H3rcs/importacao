@@ -171,6 +171,13 @@ USERS = [
     ("CRACHA-0509", "Separadora Ursula",   "PICKER",      "1234"),
     ("CRACHA-0510", "Separador Vitor",     "PICKER",      "1234"),
     ("CRACHA-0511", "Separadora Wanda",    "PICKER",      "1234"),
+    # separadores da Grandeza, de paleteira (nomes fictícios)
+    ("CRACHA-0512", "Separador Breno",     "PICKER",      "1234"),
+    ("CRACHA-0513", "Separadora Cintia",   "PICKER",      "1234"),
+    ("CRACHA-0514", "Separador Davi",      "PICKER",      "1234"),
+    ("CRACHA-0515", "Separadora Edna",     "PICKER",      "1234"),
+    ("CRACHA-0516", "Separador Fabricio",  "PICKER",      "1234"),
+    ("CRACHA-0517", "Separadora Gilda",    "PICKER",      "1234"),
     ("CRACHA-0603", "Conferente Xavier",   "PACKER",      "1234"),
     ("CRACHA-0700", "Carregador Yago",     "PACKER",      "1234"),
     ("CRACHA-0701", "Carregador Zeca",     "PACKER",      "1234"),
@@ -186,7 +193,10 @@ USERS = [
 LETRAS = {"CRACHA-0503": "A,B,C", "CRACHA-0504": "D,E,F", "CRACHA-0505": "G,H"}
 # equipamento de cada operador (as 3 empilhadeiras e os 3 jets são laranja; o jetão leva 2 paletes)
 EQUIPMENT = {"CRACHA-0400": "EMPILHADEIRA", "CRACHA-0401": "EMPILHADEIRA", "CRACHA-0402": "EMPILHADEIRA",
-             "CRACHA-0800": "JET", "CRACHA-0801": "JET", "CRACHA-0802": "JETAO"}
+             "CRACHA-0800": "JET", "CRACHA-0801": "JET", "CRACHA-0802": "JETAO",
+             # separador de paleteira pega primeiro os mapas da Grandeza/Blocado; o de carrinho, os da Miudeza
+             **{f"CRACHA-{n:04d}": "PALETEIRA" for n in range(512, 518)},
+             **{f"CRACHA-0{n}": "CARRINHO" for n in (500, 501, 502, 506, 507, 508, 509, 510, 511)}}
 
 CUSTOMERS = [
     ("CLI-10001", "MERCADINHO BOA ESPERANCA"),
@@ -561,7 +571,16 @@ def main(path):
     if unknown:
         raise SystemExit(f"Layout com depósito desconhecido: {sorted(unknown)}. Use: {sorted(DEPOSITOS)}")
     occ = lambda l: (0 if REAL_SIT.get(l[0]) == "OCUPADO" else 1) if REAL_SIT else 0
-    faces = {z: sorted([l for l in locs if l[1] == "PICKING" and l[8] and l[2] == z], key=lambda l: (occ(l), l[7])) for z in [chem_zone] + gen_zones if z}
+    def rodizio(ls):
+        # ocupados primeiro; dentro deles, um endereço de cada rua por vez (nenhuma rua fica sem produto
+        # quando o catálogo não cobre todos os ocupados do depósito)
+        ls = sorted(ls, key=lambda l: (occ(l), l[7]))
+        vez, ordem = {}, {}
+        for l in ls:
+            k = (occ(l), l[0].split(".")[1] if l[0].count(".") >= 4 else "")
+            ordem[l[0]] = vez.get(k, 0); vez[k] = vez.get(k, 0) + 1
+        return sorted(ls, key=lambda l: (occ(l), ordem[l[0]], l[7]))
+    faces = {z: rodizio([l for l in locs if l[1] == "PICKING" and l[8] and l[2] == z]) for z in [chem_zone] + gen_zones if z}
     flow_zone = layout["flow_rack"]["zone"]
     faces[flow_zone] = sorted([l for l in locs if l[1] == "FLOW_RACK" and l[8]], key=lambda l: l[7])
     def zone_of(p):

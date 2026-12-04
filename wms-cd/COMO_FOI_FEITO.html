@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WMS Bartofil CD Feira de Santana · Como foi feito</title>
+<style>
+:root{--az:#111785;--az2:#1e27a8;--vd:#1e9e57;--am:#fbb917;--tx:#1b1b33;--mu:#4a4f66;--ln:#e3e6f0;--fd:#f4f5fb}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.65 Inter,-apple-system,'Segoe UI',Arial,sans-serif;color:var(--tx);background:var(--fd)}
+header{background:linear-gradient(150deg,#070b4a 0%,#0d126b 35%,#111785 65%,#1a23a0 100%);color:#fff;padding:34px 20px 26px}
+header h1{margin:0 auto;max-width:980px;font:800 30px/1.2 Poppins,'Segoe UI',Arial,sans-serif}
+header p{margin:8px auto 0;max-width:980px;color:rgba(255,255,255,.8)}
+.listras{max-width:980px;margin:14px auto 0;display:flex;gap:6px}.listras i{width:64px;height:5px;border-radius:3px;background:var(--vd)}.listras i+i{background:var(--am)}
+nav{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--ln);overflow-x:auto;white-space:nowrap;padding:8px 12px}
+nav a{display:inline-block;margin:2px 4px;padding:6px 11px;border-radius:20px;background:#eceefb;color:var(--az);font-weight:600;font-size:13.5px;text-decoration:none}
+nav a:hover{background:var(--az);color:#fff}
+main{max-width:980px;margin:0 auto;padding:10px 18px 60px}
+section{background:#fff;border:1px solid var(--ln);border-radius:14px;padding:22px 22px 14px;margin:18px 0;scroll-margin-top:70px}
+h2{margin:0 0 6px;font:700 22px/1.3 Poppins,'Segoe UI',Arial,sans-serif;color:var(--az)}
+h3{margin:18px 0 4px;font:700 17px/1.3 Poppins,'Segoe UI',Arial,sans-serif;color:var(--az2)}
+code,kbd{font:13.5px Consolas,'Courier New',monospace;background:#eceefb;border-radius:5px;padding:1px 5px}
+pre{background:#0d126b;color:#e8ecff;border-radius:10px;padding:14px;overflow-x:auto;font:13px/1.5 Consolas,'Courier New',monospace}
+table{border-collapse:collapse;width:100%;margin:8px 0 14px;font-size:14.5px}
+th,td{border-bottom:1px solid var(--ln);padding:8px 8px;text-align:left;vertical-align:top}
+th{background:#f6f7fc;color:var(--mu);font-size:13px}
+.box{border-left:4px solid var(--am);background:#fff8e6;padding:10px 14px;border-radius:8px;margin:12px 0}
+.ok{border-left-color:var(--vd);background:#e9f7ef}
+.diag{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0}
+.diag div{border:2px solid var(--az2);border-radius:12px;padding:10px 12px;background:#f6f7fc}
+.diag b{display:block;color:var(--az)}
+.voltar{display:block;text-align:right;font-size:13px;margin-top:6px}
+details{border:1px solid var(--ln);border-radius:10px;padding:8px 12px;margin:8px 0;background:#fcfcff}
+summary{cursor:pointer;font-weight:600;color:var(--az)}
+</style>
+</head>
+<body>
+<header id="topo">
+  <h1>WMS BARTOFIL CD FEIRA DE SANTANA<br>Como o sistema foi construído</h1>
+  <p>Guia técnico da Torre de Controle: arquitetura, banco de dados, mapa 3D, simulação da operação e bibliotecas usadas. Leia na ordem que quiser: o menu abaixo leva direto a cada parte.</p>
+  <div class="listras"><i></i><i></i></div>
+</header>
+<nav>
+  <a href="#resumo">Resumo de 1 minuto</a><a href="#arquitetura">Arquitetura</a><a href="#tecnologias">Tecnologias</a>
+  <a href="#banco">Banco de dados</a><a href="#planilhas">Das planilhas ao mapa</a><a href="#modelagem">Modelagem 3D</a>
+  <a href="#texturas">Texturas e marca</a><a href="#tela">Interação na tela</a><a href="#operacao">Regras da operação</a>
+  <a href="#simulador">Simulador</a><a href="#paineis">Painéis e slotting</a><a href="#qualidade">Testes e auditoria</a>
+  <a href="#colab">Como roda (Colab)</a><a href="#pastas">Pastas e arquivos</a><a href="#perguntas">Perguntas prováveis</a><a href="#glossario">Glossário</a>
+</nav>
+<main>
+
+<section id="resumo">
+<h2>Resumo de 1 minuto</h2>
+<p>O sistema tem três peças que conversam entre si:</p>
+<div class="diag">
+  <div><b>1. Banco de dados (PostgreSQL)</b>Guarda endereços, produtos, paletes, estoque, cargas, tarefas e o Kardex. As regras que não podem falhar (saldo, reserva, histórico) estão dentro do próprio banco.</div>
+  <div><b>2. API (Node.js + TypeScript + Fastify)</b>É o "cérebro" que recebe os bipes dos coletores, distribui tarefas, cria reposições, libera lotes e entrega os dados para a Torre.</div>
+  <div><b>3. Torre de Controle (navegador, Three.js)</b>Página web que desenha o CD em 3D a partir das planilhas reais de endereços e mostra tudo ao vivo: operadores, paletes, cargas e alertas.</div>
+</div>
+<p>Para testar sem o CD real, existe um <b>simulador</b>: um programa que "vira" a equipe (separadores, empilhadeiras, jets, conferentes, equipe de carregamento) e faz o trabalho chamando a mesma API que os coletores vão usar. Tudo roda no Google Colab com um notebook.</p>
+<div class="box ok"><b>Frase para explicar:</b> "É um WMS próprio, com banco PostgreSQL, uma API em Node.js/TypeScript e uma torre de controle 3D em WebGL com Three.js. O mapa é gerado a partir das planilhas de endereços e de pulmões do ERP, e a operação é testada com um simulador de turno que usa a mesma API dos coletores."</div>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="arquitetura">
+<h2>Arquitetura</h2>
+<pre>
+ Coletores (bipe)  ──┐
+                     │  HTTP/JSON (com chave de idempotência)
+ Simulador de turno ─┼──────────────►  API Fastify (Node.js / TypeScript)
+                     │                   ├─ rotas: coletor, lotes, carga, contagem, torre
+ Torre (navegador) ──┘                   ├─ planejador (reposição, cortes, lotes)
+       ▲                                 └─ fila de saída para o ERP (outbox)
+       │  a cada 2 s: estado, ocupação,            │
+       │  painéis, slotting                         ▼
+       └──────────────────────────────── PostgreSQL 16
+                                          ├─ tabelas + views
+                                          ├─ funções (movimento de estoque)
+                                          └─ travas (Kardex só aceita inserção)
+</pre>
+<h3>Por que assim</h3>
+<ul>
+<li><b>Uma API só para todo mundo:</b> o coletor, o simulador e a Torre falam com a mesma API. O que funciona no simulador funciona no chão do CD.</li>
+<li><b>Regra crítica no banco:</b> toda mudança de estoque passa por uma única função do PostgreSQL (<code>fn_execute_stock_move</code>). Não existe outro caminho para mexer em saldo, então o saldo nunca diverge do histórico.</li>
+<li><b>Torre só lê e pede ações:</b> o mapa não altera estoque direto; ele chama ações da API (contar, bloquear, repor, aprovar lote), que ficam registradas na auditoria.</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="tecnologias">
+<h2>Tecnologias e bibliotecas</h2>
+<table>
+<tr><th>Camada</th><th>Tecnologia</th><th>Para que serve aqui</th></tr>
+<tr><td>Banco</td><td><b>PostgreSQL 16</b> + extensão <code>pgcrypto</code></td><td>Dados, regras de estoque, travas de auditoria. O <code>pgcrypto</code> guarda o PIN dos crachás criptografado (bcrypt).</td></tr>
+<tr><td>Servidor</td><td><b>Node.js</b> com <b>TypeScript</b></td><td>Linguagem da API e do simulador. TypeScript é JavaScript com tipos: pega erro antes de rodar.</td></tr>
+<tr><td>Servidor</td><td><b>Fastify 5</b></td><td>Framework web da API (rotas HTTP, JSON, validação de acesso por perfil). Escolhido por ser leve e rápido.</td></tr>
+<tr><td>Servidor</td><td><b>pg</b> (node-postgres)</td><td>Driver que liga a API ao PostgreSQL, com pool de conexões.</td></tr>
+<tr><td>Servidor</td><td><b>tsx</b></td><td>Roda TypeScript direto, sem etapa de compilação.</td></tr>
+<tr><td>Testes</td><td><b>Vitest</b></td><td>24 testes automáticos da API (separação, reposição, mapa, painéis, segurança).</td></tr>
+<tr><td>Organização</td><td><b>pnpm</b> (workspace)</td><td>Gerencia as dependências do backend, do simulador e dos pacotes internos num só projeto.</td></tr>
+<tr><td>Carga de dados</td><td><b>Python 3</b> + <b>openpyxl</b></td><td>Scripts que leem a planilha de endereços (CSV) e a de pulmões (xlsx) e geram o mapa e o banco de demonstração.</td></tr>
+<tr><td>3D</td><td><b>Three.js</b> (r160, WebGL)</td><td>Biblioteca que desenha o 3D no navegador usando a placa de vídeo.</td></tr>
+<tr><td>3D</td><td>Complementos do Three.js: <code>OrbitControls</code>, <code>RoundedBoxGeometry</code>, <code>EffectComposer</code>, <code>RenderPass</code>, <code>GTAOPass</code>, <code>OutputPass</code>, <code>RoomEnvironment</code>, <code>SimplexNoise</code></td><td>Câmera com mouse, caixas de cantos arredondados, pós-processamento com oclusão de ambiente (sombra de contato), luz ambiente realista e ruído para texturas.</td></tr>
+<tr><td>Tela</td><td>HTML + CSS + JavaScript puro (módulos ES)</td><td>A Torre não usa framework (React, Angular): é uma página leve que abre em qualquer Chrome.</td></tr>
+<tr><td>Fontes</td><td>Barlow, Poppins e Inter (Google Fonts)</td><td>Tipografia da Torre e da tela de entrada.</td></tr>
+<tr><td>Execução</td><td><b>Google Colab</b></td><td>Máquina na nuvem que instala o PostgreSQL e o Node, monta o CD e publica a Torre num link, sem instalar nada no computador.</td></tr>
+</table>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="banco">
+<h2>Banco de dados</h2>
+<p>O banco é montado por <b>18 migrações</b> numeradas (<code>db/migrations/0001…0018</code>). Cada uma é um arquivo SQL que acrescenta uma parte; o script <code>migrate.sh</code> aplica na ordem.</p>
+<h3>Tabelas principais</h3>
+<table>
+<tr><th>Tabela</th><th>O que guarda</th></tr>
+<tr><td><code>locations</code></td><td>Todos os endereços (apanha, pulmão, flowrack, docas, pontos internos). No CD de Feira são cerca de 69 mil.</td></tr>
+<tr><td><code>products</code>, <code>lots</code>, <code>product_packaging</code></td><td>Produtos, lotes com validade e embalagens (caixa, fardo).</td></tr>
+<tr><td><code>lpns</code></td><td>Paletes (cada palete tem um código e um endereço atual).</td></tr>
+<tr><td><code>stock_quants</code></td><td>Saldo atual por endereço, produto, lote, palete e situação (disponível, vencido, quarentena, avariado).</td></tr>
+<tr><td><code>stock_moves</code></td><td><b>Kardex</b>: cada movimento de estoque, com origem, destino, quantidade, operador e hora.</td></tr>
+<tr><td><code>sku_location_rules</code></td><td>Apanha de cada produto com mínimo e máximo (gatilho da reposição).</td></tr>
+<tr><td><code>shipment_loads</code>, <code>outbound_orders</code>, <code>outbound_order_lines</code>, <code>outbound_packages</code></td><td>Cargas, pedidos, itens e volumes.</td></tr>
+<tr><td><code>warehouse_tasks</code></td><td>Tarefas: separar, conferir, descer palete, levar à apanha, subir sobra, abastecer flowrack.</td></tr>
+<tr><td><code>cycle_count_tasks</code></td><td>Contagens (com segunda contagem e alçada de aprovação).</td></tr>
+<tr><td><code>control_decisions</code>, <code>autonomy_rules</code></td><td>Decisões da Torre (o que o sistema faz sozinho e o que espera aprovação).</td></tr>
+<tr><td><code>integration_outbox</code></td><td>Fila de mensagens para o ERP, com reenvio e fila de erro.</td></tr>
+<tr><td><code>audit_logs</code></td><td>Auditoria de ações (quem fez, quando, com que motivo).</td></tr>
+</table>
+<h3>Kardex de partidas dobradas</h3>
+<p>Todo movimento tira de um lugar e põe em outro (como débito e crédito na contabilidade). A função <code>fn_execute_stock_move</code> grava o movimento no Kardex e atualiza os dois saldos <b>na mesma transação</b>. A consulta de auditoria soma o Kardex inteiro e compara com os saldos: a diferença tem de ser zero.</p>
+<h3>Travas de segurança</h3>
+<ul>
+<li><b>Kardex e auditoria só aceitam inserção:</b> gatilhos do banco recusam alterar ou apagar linhas. Nem um erro de programa consegue reescrever o histórico.</li>
+<li><b>Idempotência:</b> cada bipe do coletor leva uma chave única. Se o Wi-Fi cair e o coletor reenviar, o sistema reconhece a mesma chave e não duplica o movimento.</li>
+<li><b>Tarefa sem disputa:</b> quando dois operadores pedem tarefa ao mesmo tempo, o banco entrega uma diferente para cada um (<code>FOR UPDATE SKIP LOCKED</code>).</li>
+<li><b>Acesso por perfil:</b> cada rota só aceita os perfis certos (separador não aprova lote, coordenador aprova).</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="planilhas">
+<h2>Das planilhas ao mapa</h2>
+<p>O mapa não foi desenhado à mão: ele sai das planilhas do ERP.</p>
+<ol>
+<li><b>Planilha de endereços (CSV)</b> → <code>db/scripts/import_enderecos.py</code> lê cada endereço no formato <code>DEP.RUA.PRÉDIO.NÍVEL.APTO</code> (ex.: <code>01.024.84.1.1</code>), com depósito, uso (apanha) e situação (ocupado, disponível, bloqueado, inativo), e grava o arquivo <code>db/layout/cd-fsa.enderecos.json</code>.</li>
+<li><b>Planilha de pulmões (xlsx)</b> → <code>db/scripts/import_pulmoes.py</code> lê os pulmões ocupados e o tipo de armazenagem (normal, aerossol/III-B, inflamável, forro, manutenção) e acrescenta no mesmo JSON. Os nomes dos produtos não são copiados: só endereço, ocupação e tipo.</li>
+<li><b>Planta do galpão</b> → <code>db/layout/cd-fsa.layout.json</code> descreve os blocos de ruas (posição e tamanho em metros), as ruas transversais, os 38 boxes, o flowrack (letras A a H, 4 andares), a curva das ruas 01 e 02, os lados de rua do blocado que são chão e as medidas de estante (prédio 1,35 m, nível 1,55 m, profundidade 1,10 m, corredor 3,40 m).</li>
+<li><b>Gerador do banco</b> → <code>db/scripts/gen_seed.py</code> junta tudo e escreve o SQL: cria todos os endereços, produtos fictícios, paletes nos pulmões ocupados, apanhas com mínimo e máximo, usuários, cargas de exemplo, lotes vencidos e a vencer, quarentena e data de entrada dos paletes.</li>
+</ol>
+<div class="box">Dados reais de produto <b>não</b> entram no sistema de demonstração: os produtos e o estoque são fictícios, só a estrutura do CD é real.</div>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="modelagem">
+<h2>Modelagem 3D</h2>
+<p>Não existe arquivo de modelo 3D pronto (nada de SketchUp, Blender ou arquivos .obj). <b>Tudo é modelagem procedural</b>: o código monta cada objeto com formas básicas (caixas, cilindros, caixas arredondadas) e calcula onde cada coisa fica a partir da planta e das planilhas. Isso deixa o pacote pequeno (cerca de 1 MB) e faz o mapa mudar sozinho quando muda a planilha.</p>
+<h3>Geometria do CD (arquivo <code>web-control-tower/app.js</code>, função <code>buildGeo</code>)</h3>
+<ul>
+<li>Cada rua tem um centro (X) calculado pelo bloco da planta; cada prédio tem uma posição (Y) pelo número dele; cada nível sobe 1,55 m.</li>
+<li>Ímpar fica à esquerda e par à direita (com exceção das ruas marcadas como invertidas, como a 33 e a 37).</li>
+<li>Cada lado de rua só tem estante do primeiro ao último prédio que existe na planilha, e só até o nível mais alto daquela rua.</li>
+<li>Nas transversais, a passagem embaixo fica livre e o pulmão continua por cima a partir do nível 4.</li>
+<li>No blocado, os lados marcados como chão não têm estante: o palete fica no piso, com faixa amarela.</li>
+</ul>
+<h3>Objetos</h3>
+<table>
+<tr><th>Objeto</th><th>Como é feito</th></tr>
+<tr><td>Porta-paletes</td><td>Montantes azuis (caixas finas com textura de furação) e longarinas laranja por trecho, desenhados em lote.</td></tr>
+<tr><td>Paletes</td><td><code>InstancedMesh</code>: uma única malha desenhada dezenas de milhares de vezes, cada cópia com sua posição e cor. É o que deixa o CD inteiro rodar no navegador.</td></tr>
+<tr><td>Empilhadeira, jet, jetão, paleteira, carrinho</td><td>Montados por peças em <code>web-control-tower/visual.js</code> (corpo, rodas, mastro, garfo que sobe e desce, operador).</td></tr>
+<tr><td>Pessoas</td><td>Corpo, cabeça, capacete e colete por cor de função; pernas animadas ao andar.</td></tr>
+<tr><td>Carretas e trucks</td><td>Cabine, grade, baú com lateral fotográfica, chassi, rodas e lanternas.</td></tr>
+<tr><td>Esteira de roletes</td><td>Trilhos e roletes (cilindros) em lote, colocada do box até dentro do baú quando a carga está sendo carregada.</td></tr>
+<tr><td>Flowrack</td><td>Canais inclinados por letra e andar, caixas na esteira viajando com o mapa de separação.</td></tr>
+</table>
+<h3>Luz e acabamento</h3>
+<ul>
+<li>Luz direcional (sol) com sombras, luz ambiente gerada por <code>RoomEnvironment</code> e céu em degradê.</li>
+<li>Qualidade alta: pós-processamento com <code>GTAOPass</code> (oclusão de ambiente, aquela sombra suave nos cantos). Qualidade leve: desliga isso para computador mais fraco; o sistema troca sozinho se o computador não der conta.</li>
+<li>Rótulos (números das ruas, nomes) são textos desenhados em canvas e colocados como placas que somem quando a câmera se afasta.</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="texturas">
+<h2>Texturas e marca</h2>
+<p>Há dois tipos de textura:</p>
+<ul>
+<li><b>Desenhadas por código</b> (canvas 2D): furação dos montantes, juntas do piso, ruído de concreto. Funcionam mesmo sem arquivo de imagem.</li>
+<li><b>Fotográficas</b>, em <code>web-control-tower/img/</code>: lateral do baú, face da caixa de papelão, piso de concreto, telha da parede, palete de madeira, asfalto do pátio, porta seccional da doca, grade do caminhão e grama. Foram criadas em ferramenta de geração de imagem, recortadas, redimensionadas e emendadas para repetir sem costura. O código carrega cada foto (<code>loadPhotoTextures</code>) por cima da textura desenhada; se o arquivo faltar, fica a desenhada.</li>
+</ul>
+<p>A marca (logos em <code>img/marca*.png</code>) e as cores seguem a identidade usada no GSL: azul <code>#111785</code>, tarja verde <code>#1e9e57</code> e amarela <code>#fbb917</code>. A tela de entrada é a mesma do GSL.</p>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="tela">
+<h2>Interação na tela</h2>
+<ul>
+<li><b>Câmera:</b> <code>PerspectiveCamera</code> com <code>OrbitControls</code> configurado como no AutoCAD: botão esquerdo arrasta, rodinha dá zoom no ponto do cursor, rodinha apertada gira.</li>
+<li><b>Clique e dica:</b> <code>Raycaster</code> (um "raio" do mouse para dentro da cena) descobre em que palete, prédio, box ou operador o mouse está.</li>
+<li><b>Botão direito:</b> menu de ações do objeto embaixo do cursor (abrir prédio, contar, bloquear, seguir operador, ver carga, pausar).</li>
+<li><b>Atualização ao vivo:</b> a cada 2 segundos a Torre pede à API o estado (<code>/torre/estado</code>) e só as posições que mudaram (<code>/torre/ocupacao</code>). Os operadores andam pelos corredores por rotas calculadas (sai da rua, usa a rua de circulação ou a transversal, entra na rua de destino).</li>
+<li><b>Camadas de cor:</b> curva ABC, validade, bloqueios, nível da apanha, tipo de armazenagem; alertas de estoque piscam no 3D.</li>
+<li><b>Velocidade:</b> pausa, 1× (ritmo real), 2×, 4× e 10×, gravada no banco e lida pelo simulador.</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="operacao">
+<h2>Regras da operação implementadas</h2>
+<details open><summary>Reposição (vertical e horizontal)</summary>
+<p>Quando a apanha fica abaixo do mínimo, o planejador cria a cadeia: <b>empilhadeira</b> desce o palete do pulmão até o chão do prédio; o <b>jet</b> leva até a apanha e repõe; se sobrar, o jet devolve ao chão e a empilhadeira sobe a sobra <b>para o mesmo endereço</b>. No flowrack, o palete vai até o ponto de entrada do andar e o <b>repositor</b> abastece o canal. O jetão leva dois paletes. A escolha do palete segue FEFO (vence primeiro, sai primeiro); vencido e quarentena não descem.</p></details>
+<details><summary>Separação por mapa</summary>
+<p>A carga é dividida em mapas (carga · depósito · palete). O separador pega o mapa inteiro. No flowrack, cada separador fica fixo em cerca de 3 letras e a caixa viaja pela esteira com o mapa. Separadores de paleteira pegam primeiro a Grandeza e o Blocado; os de carrinho, a Miudeza.</p></details>
+<details><summary>Conferência e carregamento</summary>
+<p>O conferente confere e fecha os volumes. A equipe de carregamento (cantador na porta do caminhão, 3 auxiliares, 2 arrumadores) carrega com a esteira de roletes; o cantador bipa cada volume. Volume de outra carga é barrado; despacho com volume faltando só sai com liberação do coordenador, registrada na auditoria.</p></details>
+<details><summary>Lotes, cortes e autonomia</summary>
+<p>O ERP manda as cargas; a Torre propõe liberar o lote respeitando o limite de cargas no chão. Cada tipo de decisão pode ficar em automático ou com aprovação (aba Autonomia). Sem saldo nem na apanha nem no pulmão, o item é cortado e o ERP é avisado.</p></details>
+<details><summary>Contagem</summary>
+<p>Contagem cega pelo conferente de contagem, com recontagem e alçada de aprovação quando a diferença passa do limite.</p></details>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="simulador">
+<h2>Simulador de turno</h2>
+<p>Pasta <code>simulator/</code>. Cada pessoa da equipe é um "agente" (uma rotina) que faz login com crachá e PIN e trabalha pela API, exatamente como o coletor:</p>
+<ul>
+<li>18 separadores (3 fixos no flowrack, 6 de paleteira), 3 empilhadeiras, 3 jets (um jetão), 2 repositores do flowrack, 4 conferentes, 1 conferente de contagem e a equipe de carregamento.</li>
+<li>O "ERP" do simulador manda cargas e, quando o turno esvazia, manda mais.</li>
+<li>Para testar a robustez, ele simula quedas de Wi-Fi (o coletor reenvia o mesmo bipe), bipe de volume errado na doca e motorista atrasado.</li>
+<li>O tempo de cada tarefa segue o ritmo real (1×) e pode ser acelerado ou pausado pela Torre.</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="paineis">
+<h2>Painéis e slotting</h2>
+<ul>
+<li><b>Estoque:</b> ocupação do pulmão, espaço livre (posições e m³), apanhas com produto, boxes em uso e alertas de vencidos, a vencer em 7 dias, quarentena, avaria e parados há mais de 180 dias (pela data do último movimento no Kardex).</li>
+<li><b>Cargas:</b> movimentações, reposições, separados e conferidos do dia, e cada carga com três barras: Separação → Conferência → Carregamento.</li>
+<li><b>Slotting ABC:</b> em cada depósito, as apanhas mais perto dos boxes ficam com a curva A, depois a B, e o resto com a C. O cálculo só troca produto que está na faixa errada e monta um plano em etapas de 25 trocas, primeiro as que mais encurtam o percurso. Mostra antes e depois no 3D.</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="qualidade">
+<h2>Testes e auditoria</h2>
+<ul>
+<li><b>24 testes automáticos</b> (Vitest) passam a cada mudança: separação, FEFO, reposição em cadeia, mapa de separação, busca, painéis, slotting, permissões.</li>
+<li><b>Auditoria de turno</b> (<code>pipeline.sh audit</code>): depois de rodar a operação, confere que a diferença entre Kardex e saldos é zero, que não há saldo negativo nem reserva perdida e quantas mensagens foram ao ERP.</li>
+</ul>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="colab">
+<h2>Como roda (Google Colab)</h2>
+<p>O notebook <code>Torre_de_Controle.ipynb</code> chama o <code>colab/pipeline.sh</code> em etapas:</p>
+<table>
+<tr><th>Etapa</th><th>O que faz</th></tr>
+<tr><td><code>setup</code></td><td>Instala PostgreSQL 16, Node.js e pnpm na máquina do Colab.</td></tr>
+<tr><td><code>db</code></td><td>Liga o banco.</td></tr>
+<tr><td><code>deps</code></td><td>Instala as bibliotecas do projeto.</td></tr>
+<tr><td><code>reset</code></td><td>Aplica as migrações e carrega o CD (endereços reais, estoque fictício).</td></tr>
+<tr><td><code>api</code></td><td>Liga a API na porta 3000 (a Torre é servida em <code>/torre/</code>).</td></tr>
+<tr><td><code>torre</code></td><td>Liga a equipe simulada.</td></tr>
+<tr><td><code>audit</code></td><td>Auditoria do turno.</td></tr>
+</table>
+<p>O link da Torre sai pelo próprio Colab (porta 3000 publicada para o navegador).</p>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="pastas">
+<h2>Pastas e arquivos</h2>
+<table>
+<tr><th>Caminho</th><th>Conteúdo</th></tr>
+<tr><td><code>backend/src/routes/</code></td><td>Rotas da API: <code>tasks</code> (tarefas do coletor), <code>waves</code> (lotes), <code>loading</code> (carregamento), <code>counts</code> (contagem), <code>inventory</code>, <code>imports</code> (cargas do ERP), <code>situacao</code>, <code>torre</code>, <code>torre_mapa</code>, <code>torre_paineis</code>.</td></tr>
+<tr><td><code>backend/src/workers/</code></td><td>Planejador (reposição, cortes), decisões da Torre e envio ao ERP.</td></tr>
+<tr><td><code>backend/src/lib/</code></td><td>Login por crachá, permissões, idempotência, erros, conexão com o banco.</td></tr>
+<tr><td><code>simulator/src/</code></td><td>Agentes da equipe e cenário de cargas.</td></tr>
+<tr><td><code>db/migrations/</code></td><td>Estrutura do banco (18 arquivos SQL).</td></tr>
+<tr><td><code>db/scripts/</code></td><td>Importação das planilhas e gerador do banco de demonstração.</td></tr>
+<tr><td><code>db/layout/</code></td><td>Planta do galpão e endereços em JSON.</td></tr>
+<tr><td><code>web-control-tower/</code></td><td>A Torre: <code>index.html</code>, <code>style.css</code>, <code>app.js</code> (geometria, cena, operadores, painéis), <code>visual.js</code> (texturas e modelos), <code>three.module.js</code> e complementos, <code>img/</code>.</td></tr>
+<tr><td><code>packages/</code></td><td>Pacotes internos: contratos de dados, leitura de códigos de barras e etiquetas ZPL.</td></tr>
+<tr><td><code>colab/pipeline.sh</code></td><td>Instalação e execução de tudo.</td></tr>
+</table>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="perguntas">
+<h2>Perguntas prováveis</h2>
+<details><summary>Por que PostgreSQL e não planilha ou Access?</summary><p>Porque estoque precisa de transação: ou o movimento inteiro acontece, ou nada acontece. Com vários coletores bipando ao mesmo tempo, só um banco transacional garante que dois operadores não peguem o mesmo palete e que o saldo bata com o histórico.</p></details>
+<details><summary>Como o 3D aguenta o CD inteiro?</summary><p>Os paletes, montantes e longarinas são desenhados em lote (<code>InstancedMesh</code>): dezenas de milhares de objetos viram poucas chamadas à placa de vídeo. E só as posições que mudaram são atualizadas a cada 2 segundos.</p></details>
+<details><summary>Os modelos 3D foram feitos em que programa?</summary><p>Em nenhum programa de modelagem: foram feitos em código, com formas básicas do Three.js montadas peça por peça (ver Modelagem 3D). As fotos de acabamento são texturas aplicadas por cima.</p></details>
+<details><summary>Se o Wi-Fi do coletor cair no meio do bipe?</summary><p>O coletor reenvia com a mesma chave de idempotência; o servidor devolve a resposta já gravada e não duplica o movimento.</p></details>
+<details><summary>Dá para alterar o histórico?</summary><p>Não. O banco recusa alterar ou apagar o Kardex e a auditoria (gatilhos). Correção é sempre um novo movimento, registrado.</p></details>
+<details><summary>Como integra com o ERP?</summary><p>Cargas entram por uma rota de importação; os eventos de saída (separado, cortado, despachado) vão para uma fila (<code>integration_outbox</code>) com reenvio automático e fila de erro.</p></details>
+<details><summary>O mapa muda se mudar o CD?</summary><p>Sim: muda a planilha de endereços ou de pulmões, roda a importação e o mapa sai novo. A planta (blocos, transversais, boxes) fica num arquivo JSON simples.</p></details>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+
+<section id="glossario">
+<h2>Glossário</h2>
+<table>
+<tr><td><b>WebGL</b></td><td>Recurso do navegador que usa a placa de vídeo para desenhar 3D.</td></tr>
+<tr><td><b>Three.js</b></td><td>Biblioteca de código aberto que facilita usar o WebGL (cena, câmera, luzes, objetos).</td></tr>
+<tr><td><b>Procedural</b></td><td>Objeto gerado por código a partir de regras e medidas, em vez de desenhado à mão.</td></tr>
+<tr><td><b>InstancedMesh</b></td><td>Uma malha desenhada muitas vezes de uma vez, cada cópia com posição própria.</td></tr>
+<tr><td><b>API</b></td><td>Conjunto de endereços (rotas) que os programas chamam para ler e gravar dados.</td></tr>
+<tr><td><b>Kardex</b></td><td>Histórico de movimentos de estoque.</td></tr>
+<tr><td><b>Idempotência</b></td><td>Repetir o mesmo pedido não muda o resultado (evita bipe em dobro).</td></tr>
+<tr><td><b>Migração</b></td><td>Arquivo que cria ou altera a estrutura do banco, aplicado em ordem.</td></tr>
+<tr><td><b>FEFO</b></td><td>"Primeiro que vence, primeiro que sai."</td></tr>
+<tr><td><b>Slotting</b></td><td>Definir em que apanha fica cada produto.</td></tr>
+</table>
+<a class="voltar" href="#topo">voltar ao topo ↑</a>
+</section>
+</main>
+</body>
+</html>

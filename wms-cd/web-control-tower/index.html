@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torre de Controle · WMS do CD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": {
+    "three": "./three.module.js",
+    "three/addons/": "./addons/"
+} }
+</script>
+</head>
+<body>
+<div id="login" class="login">
+  <!-- mesma entrada do GSL: faixa da marca ao lado do cartão (no celular, acima) -->
+  <div class="espera-marca" aria-hidden="true">
+    <div class="espera-marca-linha"><img class="logo-icone" src="img/marca-icone.png" alt="" onerror="this.remove()"><span class="espera-sigla">WMS</span></div>
+    <div class="espera-titulo">BARTOFIL CD FEIRA DE SANTANA</div>
+    <div class="espera-sub">Torre de Controle · Centro de Distribuição</div>
+    <div class="espera-listras"><i></i><i></i></div>
+  </div>
+  <form id="loginForm" class="espera-cartao">
+    <img class="logo-completa" src="img/marca-completa.png" alt="" onerror="this.remove()">
+    <h1>Entrar no WMS</h1>
+    <p>Digite o seu crachá e o seu PIN.</p>
+    <div class="login-caixa">
+      <label class="entrar-rotulo" for="badge">Crachá</label>
+      <input id="badge" value="CRACHA-0100" autocomplete="username">
+      <label class="entrar-rotulo" for="pin">PIN</label>
+      <input id="pin" type="password" inputmode="numeric" value="9999" autocomplete="current-password">
+      <p id="loginErr" class="login-erro"></p>
+      <button type="submit" class="botao">Entrar</button>
+      <p class="dica">Ambiente de demonstração com dados fictícios. Coordenação: crachá CRACHA-0100, PIN 9999.</p>
+    </div>
+  </form>
+</div>
+
+<header class="top">
+  <div class="title"><img class="marca" src="img/marca.png" alt="" onerror="this.remove()"><span class="dot"></span><b>Torre de Controle</b><span class="sub">CD Feira de Santana</span></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="clock" id="clock">--:--</div>
+</header>
+
+<div class="main">
+  <div class="stage" id="stage">
+    <div class="views" id="views">
+      <button data-cam="geral" class="on">Visão geral</button>
+      <button data-cam="docas">Docas</button>
+      <button data-cam="cima">Planta</button>
+      <button data-cam="flow" title="Esteira do flowrack com as caixas viajando">Flowrack</button>
+      <button data-cam="seguir" id="btnSeguir" title="A câmera acompanha o operador selecionado">Seguir</button>
+      <button id="btnPainel" title="Esconde a barra lateral para o 3D ocupar a tela toda (tecla P)">Ocultar painel</button>
+      <button id="btnQual" title="Alta: sombras e oclusão de ambiente. Leve: para computador mais fraco.">Qualidade: alta</button>
+      <div class="vel" id="vel" title="Velocidade da operação simulada">
+        <button data-vel="0" title="Pausar">❚❚</button><button data-vel="1" title="Ritmo real do CD">1×</button><button data-vel="2">2×</button><button data-vel="4">4×</button><button data-vel="10">10×</button>
+      </div>
+      <select id="camada" title="O que as cores do mapa mostram">
+        <option value="deposito">Cores: depósito</option>
+        <option value="abc">Cores: curva ABC</option>
+        <option value="validade">Cores: validade</option>
+        <option value="bloqueio">Cores: bloqueios e contagens</option>
+        <option value="apanha">Cores: nível da apanha</option>
+        <option value="armazenagem">Cores: tipo de armazenagem</option>
+      </select>
+    </div>
+    <div class="search">
+      <input id="q" type="search" placeholder="Buscar produto, endereço, carga ou operador  ( / )" autocomplete="off" spellcheck="false">
+      <div class="qres" id="qres" hidden></div>
+    </div>
+    <div class="lleg" id="lleg" hidden></div>
+    <div class="tip" id="tip" hidden></div>
+    <div class="legend" id="legend"></div>
+    <div class="card" id="card" hidden><button class="x" id="cardClose" aria-label="Fechar">×</button><div id="cardBody"></div></div>
+    <div class="toast" id="toast" hidden></div>
+    <div class="loading" id="loading">Carregando o CD...</div>
+  </div>
+  <aside class="side">
+    <nav class="tabs" id="tabs">
+      <button data-tab="decisoes" class="on">Decisões <i id="nDec"></i></button>
+      <button data-tab="alertas">Alertas <i id="nAl"></i></button>
+      <button data-tab="cargas">Cargas</button>
+      <button data-tab="mov" title="Movimentação vertical (empilhadeira) e horizontal (jet)">Movim.</button>
+      <button data-tab="estoque" title="Ocupação do armazém e alertas de validade, quarentena e paletes parados">Estoque <i id="nEst"></i></button>
+      <button data-tab="slot" title="Proposta de trazer o que mais sai para perto da expedição">Slotting</button>
+      <button data-tab="equipe">Equipe</button>
+      <button data-tab="autonomia">Autonomia</button>
+    </nav>
+    <div class="panel" id="panel"></div>
+  </aside>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -17,7 +17,7 @@
  * A PONTE DE ENTRADA. Depois do PIN, a tela pede tokenFirebase: o servidor assina um TOKEN PERSONALIZADO
  * (JWT RS256 com a chave da conta de servico, Utilities.computeRsaSha256Signature) com:
  *   uid    'g' + 31 letras do SHA-256 do e-mail (estavel, sem o e-mail no id)
- *   claims gsl: 1, email, pf (nivel), adm (administrador), nv: { FILIAL: { carga: 0|1|2 } }
+ *   claims gsl: 1, em (o e-mail: "email" o Firebase reserva e descarta), pf (nivel), adm (administrador), nv: { FILIAL: { carga: 0|1|2 } }
  *          (0 = Oculto, 1 = Ver, 2 = Ver e editar — a mesma conta do nivelNaTela, filial por filial)
  * A tela entra com signInWithCustomToken (persistencia so em memoria: computador dividido nao guarda a
  * conta) e pede um token novo antes de 1 h. Sair do GSL sai do Firebase. As regras (firebase/firestore.rules)
@@ -168,7 +168,7 @@ function fbClaims_(usuario) {
       if (algum) nv[fbCodigo_(f.codigo)] = telas;
     });
   } finally { definirFilial(antes); }
-  return { gsl: 1, email: String(usuario.email || '').toLowerCase(), pf: String(usuario.perfil || ''), adm: !!ehAdministrador(usuario), nv: nv };
+  return { gsl: 1, em: String(usuario.email || '').toLowerCase(), pf: String(usuario.perfil || ''), adm: !!ehAdministrador(usuario), nv: nv };
 }
 
 /* O token personalizado (vale 1 h para a troca; a tela pede outro antes disso). */

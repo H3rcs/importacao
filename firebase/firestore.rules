@@ -3,7 +3,7 @@ rules_version = '2';
 // GSL Bartofil — regras do Cloud Firestore (fase 1: Situacao de Carga, 09/12).
 //
 // Quem entra: so quem o GSL deixou entrar. Depois do PIN, o Apps Script assina um token personalizado com
-// as claims gsl = 1, email e nv = { FILIAL: { carga: 0 | 1 | 2 } } (0 = Oculto, 1 = Ver, 2 = Ver e editar,
+// as claims gsl = 1, em (o e-mail; a claim "email" o Firebase descarta) e nv = { FILIAL: { carga: 0 | 1 | 2 } } (0 = Oculto, 1 = Ver, 2 = Ver e editar,
 // a mesma conta da matriz de acesso do GSL, filial por filial). Nada aqui confia no que a tela diz sobre
 // a pessoa: o nivel vem do token, que so o servidor assina.
 //
@@ -23,7 +23,7 @@ service cloud.firestore {
     function nivel(f) { return logado() ? request.auth.token.nv.get(f, {}).get('carga', 0) : 0; }
     function podeVer(f) { return nivel(f) >= 1; }
     function podeEditar(f) { return nivel(f) >= 2; }
-    function quem() { return request.auth.token.email; }
+    function quem() { return request.auth.token.em; }
 
     function tabelaDaCarga(t) {
       return t in ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA',

@@ -238,7 +238,7 @@ async function rodar() {
     afirmar(j.corpo.aud === 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit' && j.corpo.iss === j.corpo.sub && /gserviceaccount/.test(j.corpo.iss), 'aud/iss');
     afirmar(j.corpo.exp - j.corpo.iat === 3600, 'validade');
     afirmar(a.uid === b.uid && a.uid === j.corpo.uid && !/@/.test(a.uid) && a.uid.length === 32, 'uid ' + a.uid);
-    afirmar(j.corpo.claims.gsl === 1 && j.corpo.claims.email === COORD && j.corpo.claims.nv[F].carga === 2, 'claims ' + JSON.stringify(j.corpo.claims));
+    afirmar(j.corpo.claims.gsl === 1 && j.corpo.claims.em === COORD && j.corpo.claims.nv[F].carga === 2, 'claims ' + JSON.stringify(j.corpo.claims));
     afirmar(lerJwt(v.token).corpo.claims.nv[F].carga === 1, 'consulta ' + JSON.stringify(lerJwt(v.token).corpo.claims));
     afirmar(JSON.stringify(j.corpo).length < 1000, 'claims grandes');
     afirmar(a.emulador && a.emulador.firestore === HOST && a.config.projectId === 'demo-gsl' && !a.config.private_key, 'config');

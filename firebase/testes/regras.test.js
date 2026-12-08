@@ -53,10 +53,10 @@ async function principal() {
   });
 
   const EDITOR = 'maria.souza@bartofil.com.br', LEITOR = 'carla.dias@bartofil.com.br';
-  const editor = env.authenticatedContext('gEDITOR', { gsl: 1, email: EDITOR, pf: 'COORDENADOR', nv: { SSA: { carga: 2 }, FSA: { carga: 1 } } }).firestore();
-  const leitor = env.authenticatedContext('gLEITOR', { gsl: 1, email: LEITOR, pf: 'CONSULTA', nv: { SSA: { carga: 1 } } }).firestore();
-  const oculto = env.authenticatedContext('gOCULTO', { gsl: 1, email: 'x@bartofil.com.br', nv: { SSA: { carga: 0 } } }).firestore();
-  const semGsl = env.authenticatedContext('gOUTRO', { email: EDITOR, nv: { SSA: { carga: 2 } } }).firestore();
+  const editor = env.authenticatedContext('gEDITOR', { gsl: 1, em: EDITOR, pf: 'COORDENADOR', nv: { SSA: { carga: 2 }, FSA: { carga: 1 } } }).firestore();
+  const leitor = env.authenticatedContext('gLEITOR', { gsl: 1, em: LEITOR, pf: 'CONSULTA', nv: { SSA: { carga: 1 } } }).firestore();
+  const oculto = env.authenticatedContext('gOCULTO', { gsl: 1, em: 'x@bartofil.com.br', nv: { SSA: { carga: 0 } } }).firestore();
+  const semGsl = env.authenticatedContext('gOUTRO', { em: EDITOR, nv: { SSA: { carga: 2 } } }).firestore();
   const anonimo = env.unauthenticatedContext().firestore();
   const linhas = (db, f, t) => collection(db, 'filiais', f, 'carga', t, 'linhas');
   const ref = (db, f, t, id) => (id === undefined ? doc(db, 'filiais', f, 'carga', t) : doc(db, 'filiais', f, 'carga', t, 'linhas', id));

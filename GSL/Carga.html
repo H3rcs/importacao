@@ -4386,7 +4386,7 @@ async function cgFbEntrar() {
   const F = window.GSLFirebase;
   const tk = await cgFbToken();
   if (!CG_FB.app) {
-    CG_FB.app = F.initializeApp(tk.config, 'gsl-carga');
+    CG_FB.app = F.initializeApp(tk.config, 'gsl-carga-' + Date.now().toString(36));   /* nome novo: o app de antes do Sair ainda pode estar fechando */
     CG_FB.auth = F.initializeAuth(CG_FB.app, { persistence: F.inMemoryPersistence });
     if (tk.emulador && tk.emulador.auth) F.connectAuthEmulator(CG_FB.auth, 'http:\/\/' + tk.emulador.auth, { disableWarnings: true });
     CG_FB.db = cgFbBanco(F, tk);
@@ -4406,7 +4406,9 @@ function cgFbFalhou(e) {
 }
 /* Liga (ou religa na filial nova). Idempotente: pintarCarga chama a cada pintura. */
 function cgFbIniciar() {
-  if (!cgFbLigado() || MODO_LOCAL) return;
+  if (!cgFbLigado()) return;
+  /* a GSL-Local (pagina no computador, sem a moldura do Google) grava pelo servidor, que grava no Firestore */
+  if (MODO_LOCAL) { CG_FB.estado = 'fora'; CG_FB.erro = 'a versão local (GSL-Local) usa o servidor do GSL'; return; }
   const filial = CG.dados.firebase.filial;
   if (CG_FB.conectando) return;
   if (cgFbPronto() && CG_FB.filial === filial) return;

@@ -168,3 +168,10 @@ a.sku{color:var(--tx);cursor:pointer;text-decoration:underline dotted #8fb4f4}
 .troca .acts button[data-acao=aprovar]{background:#01973a;border-color:#01973a;color:#fff}
 .troca .st{display:inline-block;margin-top:6px;font-size:12px;padding:3px 8px;border-radius:6px;background:rgba(255,255,255,.08)}.troca .st.APROVADA{background:#01973a;color:#fff}.troca .st.BLOQUEADA{background:#7a1020;color:#fff}
 .prm{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:8px;align-items:center;margin:6px 0;font-size:13px}.prm input{font-size:14px;padding:6px;border-radius:6px;border:1px solid #2a3160;background:transparent;color:inherit;width:100%}.prm em{font-style:normal;opacity:.7;font-size:12px}
+
+/* tabela de penalidades do slotting */
+table.fx { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+table.fx th { font-weight: 600; color: #9fb0c8; text-align: center; padding: 2px; }
+table.fx td { padding: 2px; color: #dfe7f2; }
+table.fx td.fxh { padding-top: 8px; font-weight: 700; color: #fac800; }
+table.fx input { width: 100%; box-sizing: border-box; padding: 3px 4px; border-radius: 6px; border: 1px solid #2a3a55; background: #0f1a2c; color: #fff; text-align: right; font: inherit; }

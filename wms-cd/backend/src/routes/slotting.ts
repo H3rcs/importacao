@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { pool, one, all } from '../lib/db.js';
 import { requireRole, RBAC } from '../lib/auth.js';
 import { bad, notFound } from '../lib/errors.js';
-import { fazDistancia, otimizar, type Apanha, type Produto, type Params } from '../lib/slotting.js';
+import { fazDistancia, otimizar, faixas, type Apanha, type Produto, type Params, type Faixa } from '../lib/slotting.js';
 
 /**
  * Slotting autônomo (engine em lib/slotting.ts).
@@ -13,6 +13,8 @@ import { fazDistancia, otimizar, type Apanha, type Produto, type Params } from '
  *  POST /torre/slotting/propostas/:id/:acao   -> aprovar | adiar | bloquear (bloquear tira o produto das próximas rodadas)
  *  GET  /torre/slotting/parametros            -> parâmetros da engine
  *  POST /torre/slotting/parametros            -> { chave: valor, ... }
+ *  GET  /torre/slotting/penalidades           -> faixas de penalidade (endereço e rua)
+ *  POST /torre/slotting/penalidades           -> [{ escopo, criterio, chave, x, y, p_ate, p_entre, p_acima }, ...]
  *
  * Fonte da demanda, em ordem: ERP (slot_demanda) > linhas de pedido do WMS > estimativa pela curva ABC cadastrada.
  */
@@ -35,6 +37,13 @@ function layout() {
 async function params(): Promise<Params> {
   const rows = await all(pool, 'SELECT chave, valor FROM slot_param');
   return Object.fromEntries(rows.map((r: any) => [r.chave, Number(r.valor)]));
+}
+
+async function lerFaixas(): Promise<Faixa[]> {
+  return (await all(pool, `SELECT escopo, criterio, chave, x::float AS x, y::float AS y, p_ate::float AS p_ate, p_entre::float AS p_entre,
+                                  p_acima::float AS p_acima, rotulo FROM slot_faixa
+                            ORDER BY escopo, array_position(ARRAY['VISITAS','PESO','REPOSICAO']::varchar[], criterio),
+                                     array_position(ARRAY['A','B','C','BAIXO','MEIO','ALTO','*']::varchar[], chave)`)) as Faixa[];
 }
 
 async function carregar(P: Params) {
@@ -130,7 +139,8 @@ async function rodar() {
   const P = await params();
   const t0 = Date.now();
   const { aps, prods, fonte, periodo } = await carregar(P);
-  const res = otimizar(prods, aps, P);
+  const F = await lerFaixas();
+  const res = otimizar(prods, aps, P, faixas(F));
   const curva = curvas(prods);
   const conta = (t: string) => res.propostas.filter((x) => x.tipo === t).length;
   const resumo = {
@@ -139,6 +149,8 @@ async function rodar() {
     caixa_fechada: conta('CAIXA_FECHADA'), rotativo: conta('ROTATIVO'),
     horas_dia_antes: +(res.antes_s_dia / 3600).toFixed(1), horas_dia_depois: +(res.depois_s_dia / 3600).toFixed(1),
     reducao_pct: res.antes_s_dia ? Math.round((1000 * (res.antes_s_dia - res.depois_s_dia)) / res.antes_s_dia) / 10 : 0,
+    penalidade_antes: Math.round(res.pen_antes), penalidade_depois: Math.round(res.pen_depois),
+    penalidade_reducao_pct: res.pen_antes ? Math.round((1000 * (res.pen_antes - res.pen_depois)) / res.pen_antes) / 10 : 0,
     curva: Object.fromEntries(['A', 'B', 'C'].map((k) => [k, [...curva.values()].filter((v) => v === k).length])),
     ms: Date.now() - t0,
   };
@@ -150,7 +162,7 @@ async function rodar() {
   try {
     await c.query('BEGIN');
     const r = (await c.query(`INSERT INTO slot_rodada (fonte, parametros, resumo) VALUES ($1, $2, $3) RETURNING id`,
-      [fonte, JSON.stringify(P), JSON.stringify(resumo)])).rows[0];
+      [fonte, JSON.stringify({ ...P, faixas: F }), JSON.stringify(resumo)])).rows[0];
     const ps = gravar;
     if (ps.length) await c.query(
       `INSERT INTO slot_proposta (rodada_id, ordem, tipo, product_id, de_location_id, para_location_id, par_product_id, ganho_s_dia, custo_s, payback_dias, motivo)
@@ -195,7 +207,7 @@ async function resposta(id: string) {
     for (let i = 0; i < ts.length; i += ETAPA) etapas.push({ deposito: dep, trocas: ts.slice(i, i + ETAPA), ganho_s: ts.slice(i, i + ETAPA).reduce((s, t) => s + t.ganho, 0) });
   }
   etapas.sort((a, b) => b.ganho_s - a.ganho_s).forEach((e, i) => (e.n = i + 1));
-  return { rodada: { id: r.id, criada_em: r.criada_em, fonte: r.fonte }, resumo: r.resumo,
+  return { rodada: { id: r.id, criada_em: r.criada_em, fonte: r.fonte }, resumo: r.resumo, lote: P.trocas_por_lote ?? 20, horizonte: P.horizonte_dias,
            propostas: props.filter((x) => x.tipo !== 'TROCA'), etapas, antes, depois: [...depoisM.entries()] };
 }
 
@@ -237,9 +249,18 @@ export default async function slottingRoutes(app: FastifyInstance) {
   app.post('/torre/slotting/executar', coord, async (req) => {
     const r = await one(pool, 'SELECT id FROM slot_rodada ORDER BY criada_em DESC LIMIT 1');
     if (!r) throw notFound('Rodada');
-    const ts: any[] = await all(pool,
-      `SELECT id, product_id, par_product_id, de_location_id, para_location_id FROM slot_proposta
-        WHERE rodada_id = $1 AND tipo = 'TROCA' AND status = 'APROVADA' ORDER BY ordem`, [r.id]);
+    // lote cadenciado: as de maior ganho primeiro, até trocas_por_lote; dentro do lote, na ordem dos endereços
+    // (rua, prédio, nível), para a equipe andar o mínimo de uma troca para a outra
+    const P = await params();
+    const lote = Math.max(1, Math.round(P.trocas_por_lote || 20));
+    const aprovadas: any[] = await all(pool,
+      `SELECT sp.id, sp.product_id, sp.par_product_id, sp.de_location_id, sp.para_location_id, ld.aisle, ld.bay, ld.level
+         FROM slot_proposta sp JOIN locations ld ON ld.id = sp.de_location_id
+        WHERE sp.rodada_id = $1 AND sp.tipo = 'TROCA' AND sp.status = 'APROVADA' ORDER BY sp.ganho_s_dia DESC, sp.ordem`, [r.id]);
+    const ts = aprovadas.slice(0, lote).sort((a, b) =>
+      String(a.aisle).localeCompare(String(b.aisle), 'pt-BR', { numeric: true }) || String(a.bay).localeCompare(String(b.bay), 'pt-BR', { numeric: true })
+      || String(a.level).localeCompare(String(b.level), 'pt-BR', { numeric: true }));
+    const restam = aprovadas.length - ts.length;
     let feitas = 0; const puladas: string[] = [];
     for (const t of ts) {
       const c = await pool.connect();
@@ -266,9 +287,30 @@ export default async function slottingRoutes(app: FastifyInstance) {
       } catch (e) { await c.query('ROLLBACK'); puladas.push(t.id); req.log.warn({ err: e, troca: t.id }, 'troca de slotting não executada'); }
       finally { c.release(); }
     }
-    await registrar(r.id, 'SLOTTING_EXECUTE', req.user!.id, { feitas, puladas: puladas.length });
-    return { feitas, puladas: puladas.length, severity: puladas.length ? 'WARN' : 'INFO',
-             message: `${feitas} trocas feitas` + (puladas.length ? `; ${puladas.length} ficaram para depois (tarefa aberta ou saldo reservado)` : '') };
+    await registrar(r.id, 'SLOTTING_EXECUTE', req.user!.id, { feitas, puladas: puladas.length, restam });
+    return { feitas, puladas: puladas.length, restam, severity: puladas.length ? 'WARN' : 'INFO',
+             message: `${feitas} trocas feitas` + (puladas.length ? `; ${puladas.length} ficaram para depois (tarefa aberta ou saldo reservado)` : '')
+               + (restam ? `; ${restam} aprovadas esperam o próximo lote` : '') };
+  });
+
+  app.get('/torre/slotting/penalidades', view, async () => lerFaixas());
+
+  app.post('/torre/slotting/penalidades', coord, async (req) => {
+    const lista = (Array.isArray(req.body) ? req.body : []) as Partial<Faixa>[];
+    const atuais = new Set((await lerFaixas()).map((f) => `${f.escopo}|${f.criterio}|${f.chave}`));
+    let n = 0;
+    for (const f of lista) {
+      const k = `${f.escopo}|${f.criterio}|${f.chave}`;
+      if (!atuais.has(k)) throw bad('FAIXA', `Faixa desconhecida: ${k}`);
+      const v = [f.x, f.y, f.p_ate, f.p_entre, f.p_acima].map(Number);
+      if (v.some((x) => !Number.isFinite(x) || x < 0)) throw bad('FAIXA', `Valor inválido em ${k}`);
+      if (v[0] > v[1]) throw bad('FAIXA', `Em ${k}, o "até" tem de ser menor que o "mais de"`);
+      await pool.query(`UPDATE slot_faixa SET x = $4, y = $5, p_ate = $6, p_entre = $7, p_acima = $8
+                         WHERE escopo = $1 AND criterio = $2 AND chave = $3`, [f.escopo, f.criterio, f.chave, ...v]);
+      n++;
+    }
+    await registrar(null, 'SLOTTING_PENALIDADES', req.user!.id, { faixas: lista });
+    return { atualizados: n, severity: 'INFO', message: 'Penalidades salvas. Rode o slotting de novo para valer.' };
   });
 
   app.get('/torre/slotting/parametros', view, async () =>

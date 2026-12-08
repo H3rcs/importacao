@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { otimizar, elegivel, custoDia, fazDistancia, type Apanha, type Produto } from '../src/lib/slotting.js';
+import { otimizar, elegivel, custoDia, fazDistancia, pontos, penalidade, faixas, type Apanha, type Produto, type Faixa } from '../src/lib/slotting.js';
 
 const P = { vel_caminhada: 1, t_visita_fixo: 12, t_reposicao: 240, t_troca: 600, horizonte_dias: 30, fator_troca_recente: 0.5,
   max_trocas: 100, cobertura_min: 1.5, cobertura_max: 10, cx_fechada_share: 0.6, cx_fechada_visitas: 20, rotativo_pico: 3,
@@ -65,5 +65,44 @@ describe('engine de slotting', () => {
       plan: { blocks: [{ id: 'R', x: 0, y: 10, w: 10, d: 100, aisles: [1, 2] }], boxes_band: { x: 0, y: 0, w: 10, d: 5 } } });
     expect(d('G', 1, 20)).toBeGreaterThan(d('G', 1, 10));
     expect(d('G', 1, 10)).toBeCloseTo(0 + 2.5 + 5, 5);   // fundo 0 + lateral até o centro dos boxes + frente da rua até os boxes
+  });
+
+  // ---------------------------------------------------------- penalidade (conceito da equipe do CD)
+  const F: Faixa[] = [
+    { escopo: 'APANHA', criterio: 'VISITAS', chave: 'A', x: 5, y: 15, p_ate: 100, p_entre: 50, p_acima: 0 },
+    { escopo: 'APANHA', criterio: 'VISITAS', chave: 'C', x: 5, y: 15, p_ate: 0, p_entre: 50, p_acima: 100 },
+    { escopo: 'APANHA', criterio: 'PESO', chave: 'ALTO', x: 10, y: 20, p_ate: 0, p_entre: 50, p_acima: 100 },
+    { escopo: 'APANHA', criterio: 'PESO', chave: 'BAIXO', x: 10, y: 20, p_ate: 0, p_entre: 0, p_acima: 0 },
+    { escopo: 'RUA', criterio: 'VISITAS', chave: '*', x: 30, y: 60, p_ate: 0, p_entre: 25, p_acima: 50 },
+  ];
+  const PP = { ...P, seg_por_ponto: 3, curva_a_pct: 50, curva_b_pct: 50, nivel_baixo_ate: 1, nivel_meio_ate: 3 };
+
+  it('faixa: até x, entre x e y, mais de y', () => {
+    const f = F[0];
+    expect(pontos(f, 3)).toBe(100);
+    expect(pontos(f, 10)).toBe(50);
+    expect(pontos(f, 40)).toBe(0);
+  });
+
+  it('curva A no nível alto: produto que sai pouco e é pesado leva penalidade alta', () => {
+    const a: Apanha = { ...ap('a', 5), nivel: 5, curva: 'A' };
+    expect(penalidade(pr('x', null, 2, { caixa_kg: 25 }), a, faixas(F), PP, 500000)).toBe(200);
+    expect(penalidade(pr('x', null, 30, { caixa_kg: 4 }), a, faixas(F), PP, 500000)).toBe(0);
+  });
+
+  it('produto pesado desce do nível alto mesmo ficando um pouco mais longe', () => {
+    const alto: Apanha = { ...ap('alto', 10), nivel: 5 }, baixo: Apanha = { ...ap('baixo', 12), nivel: 1 };
+    const r = otimizar([pr('pesado', 'alto', 8, { caixa_kg: 25 })], [alto, baixo], PP, faixas(F));
+    const t = r.propostas.find((x) => x.tipo === 'TROCA');
+    expect(t?.para?.id).toBe('baixo');
+    expect(r.pen_depois).toBeLessThan(r.pen_antes);
+  });
+
+  it('não entope a rua: a penalidade de rua congestionada segura a troca', () => {
+    const r1 = { ...ap('r1', 40), rua: 1 }, r2 = { ...ap('r2', 38), rua: 2 }, cheia = { ...ap('cheia', 30), rua: 2 };
+    const sem = otimizar([pr('x', 'r1', 25), pr('y', 'cheia', 50)], [r1, r2, cheia], { ...PP, horizonte_dias: 1, t_troca: 1 }, faixas([]));
+    const com = otimizar([pr('x', 'r1', 25), pr('y', 'cheia', 50)], [r1, r2, cheia], { ...PP, horizonte_dias: 1, t_troca: 1, seg_por_ponto: 100 }, faixas(F.slice(4)));
+    expect(sem.propostas.some((t) => t.tipo === 'TROCA' && t.produto.id === 'x')).toBe(true);
+    expect(com.propostas.some((t) => t.tipo === 'TROCA' && t.produto.id === 'x')).toBe(false);
   });
 });

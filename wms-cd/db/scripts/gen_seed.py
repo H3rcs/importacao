@@ -16,6 +16,8 @@ import random
 import sys
 from datetime import date, timedelta
 
+LPN_USADO: set = set()   # etiquetas de palete vindas da planilha (não podem repetir)
+
 RNG = random.Random(20261130)  # determinístico: mesmo seed sempre gera o mesmo CD
 
 
@@ -469,6 +471,22 @@ def _arquivo(*padroes):
     return None
 
 
+def _data(v):
+    """Validade da planilha: data do Excel, dd/mm/aaaa ou aaaa-mm-dd. Devolve 'aaaa-mm-dd' ou None."""
+    import datetime as _dt
+    if v in (None, "", "-"):
+        return None
+    if isinstance(v, (_dt.date, _dt.datetime)):
+        return v.strftime("%Y-%m-%d")
+    t = str(v).strip()
+    for f in ("%d/%m/%Y", "%Y-%m-%d", "%d/%m/%y", "%d-%m-%Y"):
+        try:
+            return _dt.datetime.strptime(t[:10], f).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return None
+
+
 def _num(txt):
     m = re.search(r"\d+", txt or "")
     return int(m.group()) if m else 1
@@ -511,7 +529,7 @@ def carregar_catalogo_real(locs):
         face[sku] = code
         emb = (r.get("EMB_COMPRA") or "").split()
         info[sku] = ((r.get("DESCCOMPLETA") or sku).strip()[:120], emb[0] if emb else "CX", _num(r.get("EMB_COMPRA")), zona_loc[code])
-    pulmao, novos = {}, []
+    pulmao, novos, pulmao_info = {}, [], {}
     xlsx = _arquivo("*.xlsx")
     if xlsx:
         import openpyxl
@@ -521,6 +539,10 @@ def carregar_catalogo_real(locs):
         i_sku = next(i for i, h in enumerate(head) if "seqproduto" in h.lower().replace(" ", ""))
         i_desc = next(i for i, h in enumerate(head) if "descri" in h.lower())
         i_end = next(i for i, h in enumerate(head) if "ndereço" in h or "ENDERECO" in h.upper())
+        # colunas opcionais: com elas o pulmão fica igual ao físico (quantidade, lote, validade, etiqueta do palete)
+        def col(*chaves):
+            return next((i for i, h in enumerate(head) if any(k in h.lower() for k in chaves)), None)
+        i_qtd, i_lote, i_val, i_lpn = col("quant", "qtd", "saldo"), col("lote"), col("valid", "vencim"), col("lpn", "etiqueta", "palete")
         bulk = {l[0]: l[2] for l in locs if l[1] == "BULK_STORAGE"}
         existe = {l[0] for l in locs}
         rua_txt = {}                      # (depósito, rua) -> como a rua aparece no mapa
@@ -543,6 +565,12 @@ def carregar_catalogo_real(locs):
                 bulk[end] = zona
                 existe.add(end)
             pulmao[end] = sku
+            extra = [_num(str(r[i_qtd])) if i_qtd is not None and r[i_qtd] not in (None, "", "-") else None,
+                     str(r[i_lote]).strip() if i_lote is not None and r[i_lote] not in (None, "", "-") else None,
+                     _data(r[i_val]) if i_val is not None else None,
+                     str(r[i_lpn]).strip() if i_lpn is not None and r[i_lpn] not in (None, "", "-") else None]
+            if any(extra):
+                pulmao_info[end] = extra
             d = str(r[i_desc] or "").strip()
             if d and d != "-" and (sku not in info or info[sku][0] == f"PRODUTO {sku}"):
                 info[sku] = (d[:120], "CX", 1, bulk[end])
@@ -561,7 +589,10 @@ def carregar_catalogo_real(locs):
         zona[sku] = dep
     print(f"-- Catálogo real: {len(face)} apanhas com produto, {len(pulmao)} pulmões com produto, "
           f"{len(products)} produtos, {len(novos)} pulmões novos no mapa (fora: {dict(fora)})", file=sys.stderr)
-    return {"products": products, "face": face, "pulmao": pulmao, "zona": zona, "novos": novos, "tamanho": tamanho}
+    if pulmao_info:
+        print(f"-- Pulmões com saldo/lote/validade da planilha: {len(pulmao_info)}", file=sys.stderr)
+    return {"products": products, "face": face, "pulmao": pulmao, "zona": zona, "novos": novos, "tamanho": tamanho,
+            "pulmao_info": pulmao_info}
 
 
 def main(path):
@@ -828,6 +859,22 @@ def main(path):
             cases = max(ti, ti * hi - RNG.choice([0, 0, 0, ti, ti * 2]))
             lot = RNG.choice(lots[sku]) if sku in lots else None
             sorte, situ = RNG.random(), None
+            real = REAL.get("pulmao_info", {}).get(code) if REAL else None
+            qtd = cases * upc
+            lpn_code = None
+            if real:   # a planilha trouxe o físico: quantidade, lote, validade e etiqueta mandam
+                if real[0]:
+                    qtd = max(1, int(round(real[0])))
+                if real[1]:
+                    lot = real[1][:64]
+                    w(f"  INSERT INTO lots (product_id, lot_number, expiration_date) VALUES ((SELECT id FROM products WHERE sku={q(sku)}), {q(lot)}, "
+                      f"{q(real[2]) + '::date' if real[2] else 'NULL'}) ON CONFLICT (product_id, lot_number) DO NOTHING;")
+                if real[2] and real[2] < date.today().isoformat():
+                    situ = "EXPIRED"
+                if real[3] and real[3] not in LPN_USADO:
+                    lpn_code = real[3][:64]
+                    LPN_USADO.add(lpn_code)
+                sorte = 1.0
             if sku in lots and sorte < 0.02:
                 lot, situ = lot_venc[sku], "EXPIRED"       # palete vencido no pulmão (fica fora da reposição)
             elif sku in lots and sorte < 0.045:
@@ -836,12 +883,12 @@ def main(path):
                 situ = "QC_HOLD"                             # quarentena: bloqueado para separação
             plt += 1
             w(f"  INSERT INTO lpns (warehouse_id, lpn_code, current_location_id, lpn_type, status) VALUES "
-              f"(v_wh, {q(f'PLT-{plt:06d}')}, (SELECT id FROM locations WHERE barcode={q(code)}), 'PALLET', 'SEALED') RETURNING id INTO v_lpn;")
+              f"(v_wh, {q(lpn_code or f'PLT-{plt:06d}')}, (SELECT id FROM locations WHERE barcode={q(code)}), 'PALLET', 'SEALED') RETURNING id INTO v_lpn;")
             w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'RECEIPT', (SELECT id FROM products WHERE sku={q(sku)}), {lot_expr_for(sku, lot)}, v_lpn, "
-              f"v_sup, (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', 'AVAILABLE', {cases * upc}, 'SEED-NFE-0001', 'CARGA_INICIAL', v_op);")
+              f"v_sup, (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', 'AVAILABLE', {qtd}, 'SEED-NFE-0001', 'CARGA_INICIAL', v_op);")
             if situ:
                 w(f"  PERFORM fn_execute_stock_move(gen_random_uuid(), 'STATUS_CHANGE', (SELECT id FROM products WHERE sku={q(sku)}), {lot_expr_for(sku, lot)}, v_lpn, "
-                  f"(SELECT id FROM locations WHERE barcode={q(code)}), (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', {q(situ)}, {cases * upc}, "
+                  f"(SELECT id FROM locations WHERE barcode={q(code)}), (SELECT id FROM locations WHERE barcode={q(code)}), 'AVAILABLE', {q(situ)}, {qtd}, "
                   f"'SEED-STATUS', {q('VENCIDO' if situ == 'EXPIRED' else 'QUARENTENA')}, v_op);")
     for p in PRODUCTS:
         sku, upc = p[0], p[3]

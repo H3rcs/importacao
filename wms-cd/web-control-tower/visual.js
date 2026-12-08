@@ -1,7 +1,10 @@
 // Acabamento visual da torre: texturas geradas no navegador e modelos 3D detalhados
-// (carretas, trucks, empilhadeira, paleteira, carrinho e pessoas). Nada de arquivo externo.
+// (carretas, trucks). Operador, empilhadeira, jet, paleteira e carrinho vêm dos modelos 3D em models/*.glb
+// (feitos no Blender por modelagem/modelos.py); se algum arquivo faltar, cai na versão simples desenhada aqui.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // ======================= texturas =======================
 function canvasTex(w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
@@ -241,7 +244,7 @@ export function makeVehicle(type = 'TRUCK') {
 }
 
 /** Pessoa com colete, capacete e braços (frente para -Z). Devolve também as pernas para animar o passo. */
-export function makePerson(vestColor = '#fac800') {
+function personSimples(vestColor = '#fac800') {
   const g = new THREE.Group();
   const vest = std({ map: TEX.vest(vestColor), roughness: 0.7 });
   const legs = [];
@@ -261,7 +264,7 @@ export function makePerson(vestColor = '#fac800') {
 }
 
 /** Carrinho de separação (gaiola com rodízios), à frente da pessoa. */
-export function makeCart() {
+function cartSimples() {
   const g = new THREE.Group();
   g.add(at(bx(0.7, 0.04, 1.0, MAT.cartGray), 0, 0.25, 0));
   for (const [x, z] of [[-0.32, -0.46], [0.32, -0.46], [-0.32, 0.46], [0.32, 0.46]]) {
@@ -274,7 +277,7 @@ export function makeCart() {
 }
 
 /** Paleteira manual com o palete. */
-export function makeJack() {
+function jackSimples() {
   const g = new THREE.Group();
   for (const s of [-1, 1]) g.add(at(bx(0.16, 0.08, 1.15, MAT.steel), s * 0.27, 0.08, 0));
   g.add(at(bx(0.7, 0.25, 0.2, MAT.forklift), 0, 0.2, 0.6));
@@ -285,7 +288,7 @@ export function makeJack() {
 
 /** Jet (transpaleteira elétrica com plataforma): corpo laranja, timão, operador em pé atrás.
  *  O jetão tem garfo comprido e leva 2 paletes. Frente -Z (garfos). */
-export function makeJet(jetao = false) {
+function jetSimples(jetao = false) {
   const g = new THREE.Group();
   const L = jetao ? 2.4 : 1.2;
   for (const s of [-1, 1]) g.add(at(bx(0.18, 0.08, L, MAT.steel), s * 0.28, 0.08, -L / 2 - 0.1));      // garfos
@@ -302,7 +305,7 @@ export function makeJet(jetao = false) {
 }
 
 /** Empilhadeira contrabalançada: contrapeso, proteção, mastro com corrente, garfos e operador. Frente -Z. */
-export function makeForklift() {
+function forkliftSimples() {
   const g = new THREE.Group();
   g.add(at(rbox(1.15, 0.9, 2.1, 0.12, MAT.forklift), 0, 0.75, 0.25));
   g.add(at(rbox(1.15, 0.7, 0.55, 0.15, MAT.black), 0, 1.0, 1.2));                              // contrapeso
@@ -321,7 +324,7 @@ export function makeForklift() {
   for (const s of [-1, 1]) forks.add(at(bx(0.12, 0.05, 1.15, MAT.steel), s * 0.28, 0.08, -1.75));
   for (const s of [-1, 1]) forks.add(at(cyl(0.012, 0.012, 3.6, MAT.chrome, 4), s * 0.2, 2.1, -1.12));  // correntes
   g.add(forks);
-  const drv = makePerson('#f2b705'); drv.scale.setScalar(0.92); drv.position.set(0, 0.55, 0.45);
+  const drv = personSimples('#f2b705'); drv.scale.setScalar(0.92); drv.position.set(0, 0.55, 0.45);
   drv.userData.legs.forEach((l) => { l.rotation.x = -1.3; });
   g.add(drv);
   g.userData.forks = forks;
@@ -368,4 +371,79 @@ export function palletGeometries() {
   for (const x of [-0.43, 0, 0.43]) for (const y of [-0.43, 0, 0.43]) base.push([0.14, 0.14, 0.58, x, y, 0.0]);
   for (const x of [-0.43, 0, 0.43]) base.push([0.14, 1, 0.2, x, 0, -0.4]);
   return { carga: juntar(carga), base: juntar(base) };
+}
+
+/* ------------------------------------------------------------------ modelos 3D (models/*.glb)
+ * Cada arquivo é carregado uma vez e clonado por operador. O operador tem esqueleto e animações
+ * (Andar, Parado, Empurrar, Carregar, Sentado, Plataforma); a cor do colete muda conforme a função.
+ */
+const GLB = {};
+export const mixers = new Set();
+export async function loadModels() {
+  const loader = new GLTFLoader();
+  await Promise.all(['operador', 'empilhadeira', 'jet', 'jetao', 'paleteira', 'carrinho'].map((n) =>
+    loader.loadAsync(`models/${n}.glb`).then((g) => {
+      g.scene.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+      GLB[n] = g;
+    }).catch((e) => console.warn(`modelo ${n} não carregou, uso o simples`, e))));
+}
+export const hasModels = () => !!GLB.operador;
+
+const coletes = new Map();
+function geoColete(geo, cor) {
+  if (!coletes.has(cor)) {
+    const g = geo.clone(), c = g.attributes.color, marca = g.attributes._colete, alvo = new THREE.Color(cor);
+    if (c && marca) {
+      for (let i = 0; i < c.count; i++) if (marca.getX(i) > 0.5) c.setXYZ(i, alvo.r, alvo.g, alvo.b);
+      c.needsUpdate = true;
+    }
+    coletes.set(cor, g);
+  }
+  return coletes.get(cor);
+}
+/** Troca a animação do operador (com transição curta) e ajusta a velocidade do passo. */
+export function animar(p, nome, vel = 1) {
+  const u = p?.userData;
+  if (!u?.acoes?.[nome]) return;
+  if (u.anim !== nome) {
+    const nova = u.acoes[nome], velha = u.acoes[u.anim];
+    nova.reset().play();
+    if (velha) nova.crossFadeFrom(velha, 0.25, false);
+    u.anim = nome;
+  }
+  u.acoes[nome].timeScale = vel;
+}
+export function makePerson(vestColor = '#fac800', anim = 'Parado') {
+  if (!GLB.operador) return personSimples(vestColor);
+  const g = SkeletonUtils.clone(GLB.operador.scene);
+  g.traverse((m) => { if (m.isSkinnedMesh) { m.geometry = geoColete(m.geometry, vestColor); m.frustumCulled = false; } });
+  const mixer = new THREE.AnimationMixer(g);
+  g.userData.acoes = Object.fromEntries(GLB.operador.animations.map((c) => [c.name, mixer.clipAction(c)]));
+  g.userData.mixer = mixer; g.userData.legs = [];
+  mixers.add(mixer);   // quem tira o operador da cena chama soltar()
+  animar(g, anim, 0.8 + Math.random() * 0.4);
+  mixer.setTime(Math.random() * 3);
+  return g;
+}
+/** Tira as animações de um grupo que saiu da cena. */
+export function soltar(g) { g.traverse((m) => { if (m.userData.mixer) mixers.delete(m.userData.mixer); }); }
+function clonar(n) { const g = GLB[n].scene.clone(true); return g; }
+export function makeCart() { return GLB.carrinho ? clonar('carrinho') : cartSimples(); }
+export function makeJack() { return GLB.paleteira ? clonar('paleteira') : jackSimples(); }
+export function makeJet(jetao = false) {
+  const n = jetao ? 'jetao' : 'jet';
+  if (!GLB[n] || !GLB.operador) { const g = jetSimples(jetao); g.add(at(personSimples('#f08c1e'), 0, 0.15, 0.85)); return g; }
+  const g = clonar(n);
+  const p = makePerson('#f08c1e', 'Plataforma'); p.position.set(0, 0.155, 0.88); g.add(p);
+  g.userData.L = jetao ? 2.4 : 1.2; g.userData.pessoa = p;
+  return g;
+}
+export function makeForklift() {
+  if (!GLB.empilhadeira || !GLB.operador) return forkliftSimples();
+  const g = clonar('empilhadeira');
+  const drv = makePerson('#f2b705', 'Sentado'); drv.position.set(0, 0.40, 0.58); g.add(drv);
+  g.userData.forks = g.getObjectByName('Garfos');
+  g.userData.mastro = g.getObjectByName('MastroInterno');
+  g.userData.pessoa = drv;
+  return g;
 }

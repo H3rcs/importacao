@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildTextures, loadPhotoTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makeJet, makePalletLoad, palletGeometries } from './visual.js';
+import { buildTextures, loadPhotoTextures, buildMaterials, skyTexture, TEX, MAT, makeVehicle, makePerson, makeCart, makeJack, makeForklift, makeJet, makePalletLoad, palletGeometries, loadModels, hasModels, mixers, animar, soltar } from './visual.js';
 
 const API = '/api/v1';
 const $ = (id) => document.getElementById(id);
@@ -254,6 +254,62 @@ function detalhe(on) {
   for (const m of extrasAlta) m.visible = on;
 }
 
+/**
+ * Piso com acabamento de CD de verdade, sem custo por quadro:
+ *  - sombra de contato "assada" numa textura (escurece o chão sob e ao lado das estantes e junto às paredes),
+ *    feita uma vez no carregamento; vale nas duas qualidades;
+ *  - faixa amarela de segurança na frente de cada estante, linha de parada branca e faixa de pedestre
+ *    na saída de cada rua para a via principal.
+ */
+function pisoAssado(pegadas, plan) {
+  const { W, D, DEPTH } = G, px = 4;   // 4 pixels por metro: a sombra é suave, não precisa de mais
+  const c = document.createElement('canvas'); c.width = Math.ceil(W * px); c.height = Math.ceil(D * px);
+  const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+  const ret = (x0, y0, x1, y1, a, blur) => {   // retângulo no plano (metros) -> canvas (y para cima)
+    x.filter = `blur(${blur}px)`; x.fillStyle = `rgba(255,255,255,${a})`;
+    x.fillRect(Math.min(x0, x1) * px, (D - Math.max(y0, y1)) * px, Math.abs(x1 - x0) * px, Math.abs(y1 - y0) * px);
+  };
+  for (const p of pegadas) {
+    const a = Math.min(0.72, 0.38 + p.h / 30);
+    ret(p.x - DEPTH / 2 - 0.8, p.ya - 0.6, p.x + DEPTH / 2 + 0.8, p.yb + 0.6, a * 0.6, 12);   // penumbra larga
+    ret(p.x - DEPTH / 2 - 0.15, p.ya - 0.1, p.x + DEPTH / 2 + 0.15, p.yb + 0.1, a, 3);           // contato
+  }
+  for (const f of Object.values(G.flow)) for (const s of [-1, 1]) ret(f.xc + s * f.off - 0.7, f.y0 - 0.3, f.xc + s * f.off + 0.7, f.y1 + 0.3, 0.4, 5);
+  for (const [x0, y0, x1, y1] of [[0, 0, 2.5, D], [W - 2.5, 0, W, D], [0, D - 2.5, W, D]]) ret(x0, y0, x1, y1, 0.3, 12);
+  for (const cc of plan.supervision_centers ?? []) ret(cc.x - 0.4, cc.y - 0.4, cc.x + cc.w + 0.4, cc.y + cc.d + 0.4, 0.35, 6);
+  x.filter = 'none';
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;
+  const sombra = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshBasicMaterial({ color: '#000000', alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true }));
+  sombra.rotation.x = -Math.PI / 2; sombra.position.copy(V(W / 2, D / 2, 0.004)); sombra.renderOrder = 1;
+  scene.add(sombra);
+
+  // faixas pintadas: uma InstancedMesh por cor (milhares de traços, duas chamadas de desenho)
+  const am = [], br = [];
+  for (const p of pegadas) {
+    const xl = p.x - p.side * (DEPTH / 2 + 0.22);   // do lado do corredor
+    am.push([xl, (p.ya + p.yb) / 2, 0.1, p.yb - p.ya]);
+  }
+  const ruas = new Map();
+  for (const p of pegadas) { const r = ruas.get(p.xc) ?? { y0: Infinity, larg: 0 }; r.y0 = Math.min(r.y0, p.ya); r.larg = Math.max(r.larg, Math.abs(p.x - p.xc) * 2 - DEPTH - 0.6); ruas.set(p.xc, r); }
+  for (const [xc, r] of ruas) {
+    if (r.larg < 1.5) continue;
+    br.push([xc, r.y0 - 0.35, r.larg, 0.3]);                                       // linha de parada
+    for (let k = 0, n = Math.max(2, Math.floor(r.larg / 0.8)); k < n; k++) {      // faixa de pedestre
+      const xx = xc - r.larg / 2 + (k + 0.5) * (r.larg / n);
+      br.push([xx, r.y0 - 1.9, Math.min(0.4, r.larg / n * 0.55), 2.2]);
+    }
+  }
+  const geo = new THREE.BoxGeometry(1, 1, 1), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  for (const [lista, cor] of [[am, '#f5c400'], [br, '#f2f2ee']]) {
+    if (!lista.length) continue;
+    const mat = new THREE.MeshStandardMaterial({ color: cor, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -4 });
+    const im = new THREE.InstancedMesh(geo, mat, lista.length);
+    lista.forEach(([cx, cy, w, d], i) => { m4.compose(V(cx, cy, 0.006), q, sc.set(w, 0.012, d)); im.setMatrixAt(i, m4); });
+    im.receiveShadow = true; scene.add(im);
+  }
+}
+
 function buildScene(mapa) {
   G = buildGeo(mapa.layout, mapa.locais);
   const { W, D, LH, NL } = G;
@@ -352,7 +408,7 @@ function buildScene(mapa) {
 
   // porta-paletes: montantes com furação e longarinas laranja
   const upGeo = new THREE.BoxGeometry(1, 1, 1);
-  const ups = [], beams = [];
+  const ups = [], beams = [], pegadas = [];   // pegadas: chão ocupado por estante (sombra assada e faixas do corredor)
   for (const a of Object.keys(G.aisleBlock).map(Number)) {
     const ab = G.aisleBlock[a]; if (ab.b.kind !== 'rack') continue;
     const { xc, y0, y1, off } = G.aisle(a), { count } = G.bays[a] ?? { count: 120 };
@@ -373,6 +429,7 @@ function buildScene(mapa) {
       const kLo = Math.max(0, Math.floor((ext.lo - first) / 2)), kHi = Math.min(pairs - 1, Math.floor((ext.hi - first) / 2));
       if (kHi < kLo) continue;
       const nl = ext.nl, topo = nl * LH + 0.2;
+      pegadas.push({ x, side, xc, ya: y0 + kLo * BL, yb: y0 + (kHi + 1) * BL, h: topo });
       // montantes: dentro da transversal não tem (a passagem fica livre); só nas bordas dela
       for (let k = kLo; k <= kHi + 1; k++) {
         const vaoAntes = k > kLo && G.isGap(a, bayOf(k - 1)), vaoDepois = k <= kHi && G.isGap(a, bayOf(k));
@@ -442,6 +499,8 @@ function buildScene(mapa) {
     const x = ab.b.x + (ab.i + 0.5) * ab.b.w / ab.n;
     const lab = textSprite(a, { size: 2.2, color: '#ffffff', bg: '#1f7a55' }); lab.position.copy(V(x, ab.b.y - 1.6, 4.5)); labelScene.add(lab);
   }
+
+  pisoAssado(pegadas, mapa.layout.plan);
 
   // ruas transversais: faixa amarela no piso cruzando as ruas cortadas + nome
   G.crossY = [];
@@ -621,50 +680,50 @@ document.querySelectorAll('#views button[data-cam]').forEach((b) => b.addEventLi
 const ops = new Map(); // id -> { g, kind, path, ... }
 let selOp = null;
 
-const OP_SCALE = 1.45;            // pessoas um pouco maiores para enxergar de longe
+let OP_SCALE = 1.45;            // pessoas um pouco maiores para enxergar de longe (no modelo 3D novo, 1,2)
 const SCALE = { empilhadeira: 1.0, jet: 1.05 };   // máquinas no tamanho real: cabem no corredor sem bater na estante
 let simVel = 1;                    // velocidade da operação (0 = pausada); as animações acompanham
 function makeOp(o) {
-  let g, kind = 'pessoa', forks = null, load = null, cart = null, jack = null, legs = [];
+  let g, kind = 'pessoa', forks = null, mastro = null, load = null, cart = null, jack = null, legs = [], pessoa = null;
+  const glb = hasModels(), recuo = glb ? 1.45 : 1.0;   // a paleteira de verdade tem o timão comprido: fica mais à frente
   if (o.papel === 'FORKLIFT') {
     kind = 'empilhadeira';
-    g = makeForklift(); forks = g.userData.forks;
-    load = makePalletLoad(); load.position.set(0, 0.12, -1.75); load.visible = false; forks.add(load);
+    g = makeForklift(); forks = g.userData.forks; mastro = g.userData.mastro ?? null; pessoa = g.userData.pessoa ?? null;
+    load = makePalletLoad(); load.position.set(0, glb ? 0.07 : 0.12, -1.75); load.visible = false; forks.add(load);
   } else if (o.papel === 'JET') {
     // jet laranja com o operador em pé na plataforma; o jetão leva dois paletes
     kind = 'jet';
     const jetao = o.equipamento === 'JETAO';
-    g = makeJet(jetao);
-    const p = makePerson('#f08c1e'); p.position.set(0, 0.15, 0.85); g.add(p);
+    g = makeJet(jetao); pessoa = g.userData.pessoa ?? null;
     load = new THREE.Group();
-    for (let k = 0; k < (jetao ? 2 : 1); k++) { const pl = makePalletLoad(); pl.position.set(0, 0.12, -0.75 - k * 1.2); load.add(pl); }
+    for (let k = 0; k < (jetao ? 2 : 1); k++) { const pl = makePalletLoad(); pl.position.set(0, glb ? 0.1 : 0.12, -0.72 - k * 1.2); load.add(pl); }
     load.visible = false; g.add(load);
   } else {
     g = new THREE.Group();
     const loader = /^CRACHA-07/.test(o.cracha ?? '');
     const vest = o.papel === 'PICKER' ? '#fac800' : o.papel === 'AUDITOR' ? '#8f5bd6' : o.papel === 'REPLENISHER' ? '#3ea0ff' : loader ? '#f08c1e' : '#00964a';
-    const p = makePerson(vest); g.add(p); legs = p.userData.legs;
+    const p = makePerson(vest); g.add(p); legs = p.userData.legs; pessoa = p;
     if (o.papel === 'REPLENISHER') { kind = 'repositor'; cart = makeCart(); cart.position.set(0, 0, -0.95); g.add(cart); }
     if (CREW[o.equipamento]) {
       kind = 'carga';
       load = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.34), new THREE.MeshStandardMaterial({ map: TEX.carton, roughness: 0.8 }));
-      load.position.set(0, 1.05, -0.32); load.visible = false; g.add(load);
+      load.position.set(0, glb ? 1.12 : 1.05, glb ? -0.36 : -0.32); load.visible = false; g.add(load);
     }
     if (o.papel === 'PICKER') {
       const pal = o.equipamento === 'PALETEIRA';
       cart = makeCart(); cart.position.set(0, 0, -0.95); cart.visible = !pal; g.add(cart);
-      jack = makeJack(); jack.position.set(0, 0, -1.0); jack.visible = pal; g.add(jack);
-      load = makePalletLoad(); load.scale.set(0.9, 0.55, 0.85); load.position.set(0, 0.16, -1.0); load.visible = false; g.add(load);
+      jack = makeJack(); jack.position.set(0, 0, -recuo); jack.visible = pal; g.add(jack);
+      load = makePalletLoad(); load.scale.set(0.9, 0.55, 0.85); load.position.set(0, glb ? 0.09 : 0.16, -recuo); load.visible = false; g.add(load);
     }
   }
-  const sc = SCALE[kind] ?? OP_SCALE;
+  const sc = SCALE[kind] ?? (glb ? 1.2 : OP_SCALE);
   g.scale.setScalar(sc);
   const tag = textSprite(o.nome, { size: 0.32, color: '#ffffff', bg: '#0b1322cc', bold: false });
-  tag.position.y = o.papel === 'FORKLIFT' ? 3.3 : o.papel === 'JET' ? 2.4 : 2.25; g.add(tag); tag.material.depthTest = false; tag.renderOrder = 10;
+  tag.position.y = o.papel === 'FORKLIFT' ? 3.3 : o.papel === 'JET' ? 2.4 : (glb ? 2.1 : 2.25); g.add(tag); tag.material.depthTest = false; tag.renderOrder = 10;
   g.userData.opId = o.id;
   g.traverse((m) => { m.userData.opId = o.id; });
   scene.add(g);
-  return { g, kind, sc, forks, load, cart, jack, legs, pos: null, path: null, fork: 0, forkFrom: 0, forkTo: 0, forkT0: 0, forkMs: 1, phase: null, key: null, data: o };
+  return { g, kind, sc, forks, mastro, load, cart, jack, legs, pessoa, pos: null, path: null, fork: 0, forkFrom: 0, forkTo: 0, forkT0: 0, forkMs: 1, phase: null, key: null, data: o };
 }
 
 function planOf(barcode) { const r = byBarcode.get(barcode); if (r) return r.g; const l = locByBarcode.get(barcode); return l ? G.where(l) : null; }
@@ -800,7 +859,7 @@ function updateOps(equipe) {
     }
     if (o.tipo === 'PICK' && op.load && op.path && performance.now() - op.path.t0 > op.path.ms) op.load.visible = true;
   }
-  for (const [id, op] of ops) if (!seen.has(id)) { scene.remove(op.g); ops.delete(id); }
+  for (const [id, op] of ops) if (!seen.has(id)) { scene.remove(op.g); soltar(op.g); ops.delete(id); }
 }
 
 function stepOps(now) {
@@ -813,6 +872,12 @@ function stepOps(now) {
       if (f < 1) op.g.rotation.y = p.dir + Math.PI;
       const walking = f < 1;
       op.legs.forEach((l, k) => { l.rotation.x = walking ? Math.sin(now * 0.012 + k * Math.PI) * 0.45 : 0; });
+      if (op.pessoa && !op.forks && op.kind !== 'jet') {
+        // passo do modelo 3D: o ciclo de "Andar" cobre 1,4 m (na escala 1); a cadência acompanha a velocidade real
+        const mps = op.path.p.len / Math.max(0.2, op.path.ms / 1000);
+        const nome = !walking ? 'Parado' : (op.cart?.visible || op.jack?.visible) ? 'Empurrar' : (op.kind === 'carga' && op.load?.visible) ? 'Carregar' : 'Andar';
+        animar(op.pessoa, nome, walking ? Math.min(4, Math.max(0.4, mps / (1.4 * op.sc))) : 1);
+      }
       if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'ir') {
         op.phase = 'levar'; if (op.load) op.load.visible = true; if (op.dst) go(op, op.dst.front, 4000);
       } else if (f >= 1 && (op.kind === 'jet' || op.kind === 'repositor') && op.phase === 'levar') { op.phase = 'entregue'; if (op.load) op.load.visible = false; }
@@ -833,6 +898,7 @@ function stepOps(now) {
       const f = Math.min(1, (now - op.forkT0) / op.forkMs);
       op.fork = op.forkFrom + (op.forkTo - op.forkFrom) * f;
       op.forks.position.y = op.fork / op.sc;
+      if (op.mastro) op.mastro.position.y = op.forks.position.y * 0.5;   // o mastro interno sobe a metade
       if (f >= 1 && op.phase === 'subir') { op.phase = 'descer'; op.load.visible = true; lift(op, 0, 1600); }
       else if (f >= 1 && op.phase === 'descer') { op.phase = 'levar'; if (op.dst) go(op, op.dst.front, 2500); }
     }
@@ -858,9 +924,12 @@ function longe(mat, perto = 45, longe = 130, maximo = 0.75, cor = '#9a8a72') {
 }
 
 let fpsT0 = 0, fpsN = 0, fpsChecked = false;
+let tAnt = 0;
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
+  const dt = tAnt ? Math.min(0.1, (now - tAnt) / 1000) : 0; tAnt = now;
+  if (simVel > 0) for (const m of mixers) m.update(dt);
   if (camAnim) {
     const f = Math.min(1, (now - camAnim.s) / camAnim.ms), e = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
     camera.position.lerpVectors(camAnim.p0, camAnim.p1, e); controls.target.lerpVectors(camAnim.t0, camAnim.t1, e);
@@ -1221,6 +1290,21 @@ function renderPanel() {
     if (!slot) h += '<p class="empty">Calculando a proposta...</p>';
     else if (slotParams) {
       h += `<div class="sec">Parâmetros da engine</div><p class="who" style="margin:0 0 8px">Valores de partida, ainda sem calibração. Salve e rode de novo para valer.</p>`;
+      if (slotFaixas?.length) {
+        // tabela de penalidades do conceito da equipe: até x / entre x e y / mais de y, com os pontos de cada faixa
+        const NOME = { A: 'endereço curva A', B: 'endereço curva B', C: 'endereço curva C', BAIXO: 'nível baixo', MEIO: 'nível do meio', ALTO: 'nível alto', '*': 'rua inteira' };
+        const CRIT = { VISITAS: 'Visitas por dia', PESO: 'Peso da caixa (kg)', REPOSICAO: 'Reposições por dia' };
+        h += `<div class="depbar">Penalidades (conceito da equipe)</div><p class="who" style="margin:0 0 6px">Pontos que o produto ganha em cada endereço. O CD ideal é o de menor penalidade.</p>
+          <table class="fx"><tr><th></th><th>até</th><th>mais de</th><th>pts até</th><th>pts entre</th><th>pts acima</th></tr>`;
+        let crit = '';
+        for (const f of slotFaixas) {
+          const ch = `${f.escopo}|${f.criterio}|${f.chave}`;
+          if (`${f.escopo}${f.criterio}` !== crit) { crit = `${f.escopo}${f.criterio}`; h += `<tr><td colspan="6" class="fxh">${esc(CRIT[f.criterio])}${f.escopo === 'RUA' ? ' na rua (congestionamento)' : ''}</td></tr>`; }
+          h += `<tr><td>${esc(NOME[f.chave] ?? f.chave)}</td>` + ['x', 'y', 'p_ate', 'p_entre', 'p_acima'].map((c) =>
+            `<td><input type="number" step="any" min="0" data-fx="${esc(ch)}" data-campo="${c}" value="${f[c]}"></td>`).join('') + '</tr>';
+        }
+        h += '</table>';
+      }
       let g = '';
       for (const r of slotParams) {
         if (r.grupo !== g) { g = r.grupo; h += `<div class="depbar">${esc(SLOT_GRUPO[g] ?? g)}</div>`; }
@@ -1233,12 +1317,16 @@ function renderPanel() {
       h += `<div class="sec">Slotting autônomo</div>
         <p class="who" style="margin:0 0 6px">Demanda: <b>${esc(FONTE[R.fonte] ?? R.fonte)}</b>. Cada troca só entra se o ganho em ${slotHorizonte} dias paga o tempo de fazê-la. Flowrack (Nobre) fica para a próxima versão.</p>
         <div class="big">−${String(R.reducao_pct).replace('.', ',')}%</div><p class="who" style="margin-top:0">no trabalho de separação e reposição das apanhas${R.fonte === 'ESTIMATIVA' ? ' (com a demanda estimada)' : ''}</p>
+        ${R.penalidade_antes != null ? `<p class="who" style="margin:0 0 6px">Penalidade do CD: <b>${num(R.penalidade_antes)}</b> → <b>${num(R.penalidade_depois)}</b> pontos (−${String(R.penalidade_reducao_pct).replace('.', ',')}%)</p>` : ''}
         <div class="grid2"><div class="kc"><b>${num(R.trocas)}</b><span>trocas propostas</span></div><div class="kc"><b>${num(R.aumentar)}</b><span>apanhas pequenas demais</span></div>
         <div class="kc"><b>${num(R.diminuir)}</b><span>apanhas grandes demais</span></div><div class="kc"><b>${num(R.caixa_fechada + R.rotativo)}</b><span>caixa fechada e rotativo</span></div></div>
         <div class="seg"><button data-slotv="antes" class="${slotVista === 'antes' ? 'on' : ''}">Curva hoje</button><button data-slotv="depois" class="${slotVista === 'depois' ? 'on' : ''}">Com as trocas</button></div>
         <div class="seg"><button data-slotact="rodar">Rodar de novo</button><button data-slotact="params">Parâmetros</button></div>`;
       const aprov = slot.etapas.reduce((n, e) => n + e.trocas.filter((t) => t.status === 'APROVADA').length, 0);
-      if (aprov) h += `<div class="seg"><button data-slotact="executar" class="on">Executar ${aprov} troca${aprov > 1 ? 's' : ''} aprovada${aprov > 1 ? 's' : ''}</button></div>`;
+      if (aprov) {
+        const n = Math.min(aprov, slot.lote ?? slotLote);
+        h += `<div class="seg"><button data-slotact="executar" class="on">Executar ${n === aprov ? '' : 'lote de '}${n} troca${n > 1 ? 's' : ''}${n === aprov ? ` aprovada${n > 1 ? 's' : ''}` : ` (de ${aprov} aprovadas)`}</button></div>`;
+      }
       h += `<div class="sec">Trocas por etapa</div><p class="who" style="margin:0 0 6px">Do maior ganho para o menor. Aprovar deixa a troca pronta para virar tarefa; bloquear tira o produto das próximas rodadas.</p>`;
       const botoes = (t) => t.status === 'PROPOSTA'
         ? `<span class="acts"><button data-prop="${t.id}" data-acao="aprovar">Aprovar</button><button data-prop="${t.id}" data-acao="adiar">Adiar</button><button data-prop="${t.id}" data-acao="bloquear">Bloquear</button></span>`
@@ -1389,7 +1477,7 @@ let started = false;
 async function start() {
   if (started) return; started = true;
   try {
-    const mapa = await api('GET', '/torre/mapa');
+    const [mapa] = await Promise.all([api('GET', '/torre/mapa'), loadModels()]);
     locByBarcode = new Map(mapa.locais.map((l) => [l[0], l]));
     buildScene(mapa);
     cursor = mapa.cursor;
@@ -1399,6 +1487,8 @@ async function start() {
   } catch (err) { started = false; $('loading').textContent = `Não consegui carregar o CD: ${err.message}`; }
 }
 if (TOKEN) { $('login').hidden = true; start(); }
+// ?ver=1 na URL: atalhos para conferir o 3D de perto (câmera e operadores) pelo console
+if (new URLSearchParams(location.search).get('ver')) window.torreVer = { ops, focusPlan, G: () => G, V: (x, y, z) => V(x, y, z), cam: () => camera, alvo: () => controls.target, segue: (id) => { follow = id; } };
 
 
 // ======================= interação com o mapa =======================
@@ -1611,8 +1701,8 @@ function setSoVazios(on) {
 }
 
 // slotting: antes e depois em 3D, pela curva ABC de quem fica em cada apanha
-let slot = null, slotVista = 'antes', slotAberta = 1, slotTipo = '', slotParams = null, slotHorizonte = 30;
-const SLOT_GRUPO = { tempo: 'Tempos', decisao: 'Quando trocar', apanha: 'Tamanho da apanha, caixa fechada e rotativo', ergonomia: 'Ergonomia', montagem: 'Sequência de montagem', demanda: 'Demanda' };
+let slot = null, slotVista = 'antes', slotAberta = 1, slotTipo = '', slotParams = null, slotFaixas = null, slotHorizonte = 30, slotLote = 20;
+const SLOT_GRUPO = { tempo: 'Tempos', decisao: 'Quando trocar', apanha: 'Tamanho da apanha, caixa fechada e rotativo', ergonomia: 'Ergonomia', montagem: 'Sequência de montagem', demanda: 'Demanda', penalidade: 'Curva e altura dos endereços' };
 const SLOT_ST = { APROVADA: 'Aprovada', ADIADA: 'Adiada', BLOQUEADA: 'Produto bloqueado', FEITA: 'Feita' };
 const SLOT_LAYER = { cor: LAYERS.abc.cor, leg: [['#d8432f', 'Curva A'], ['#fac800', 'Curva B'], ['#3ea0ff', 'Curva C']], placas: true };
 function showSlot() {
@@ -1638,12 +1728,18 @@ async function slotAcao(a) {
       const r = await api('POST', '/torre/slotting/executar', {}); toast(r.message, r.severity === 'WARN');
       slot = await api('GET', '/torre/slotting'); showSlot();
     }
-    else if (a === 'params') slotParams = await api('GET', '/torre/slotting/parametros');
+    else if (a === 'params') [slotParams, slotFaixas] = await Promise.all([api('GET', '/torre/slotting/parametros'), api('GET', '/torre/slotting/penalidades')]);
     else if (a === 'fechar') slotParams = null;
     else if (a === 'salvar') {
       const body = {}; document.querySelectorAll('[data-prm]').forEach((i) => { body[i.dataset.prm] = Number(i.value); });
+      const fx = new Map();
+      document.querySelectorAll('[data-fx]').forEach((i) => {
+        const [escopo, criterio, chave] = i.dataset.fx.split('|');
+        const f = fx.get(i.dataset.fx) ?? { escopo, criterio, chave }; f[i.dataset.campo] = Number(i.value); fx.set(i.dataset.fx, f);
+      });
+      if (fx.size) await api('POST', '/torre/slotting/penalidades', [...fx.values()]);
       const r = await api('POST', '/torre/slotting/parametros', body); toast(r.message);
-      slotHorizonte = body.horizonte_dias ?? slotHorizonte; slotParams = null;
+      slotHorizonte = body.horizonte_dias ?? slotHorizonte; slotLote = body.trocas_por_lote ?? slotLote; slotParams = null;
     }
     renderPanel();
   } catch (err) { toast(err.message, true); }

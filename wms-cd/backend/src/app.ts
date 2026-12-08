@@ -47,10 +47,10 @@ export function buildApp(opts: { logger?: boolean } = {}) {
 
   // Torre de controle (painel 3D no navegador): arquivos estáticos de web-control-tower/
   const WEB = fileURLToPath(new URL('../../web-control-tower/', import.meta.url));
-  const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg+xml' };
+  const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg+xml', glb: 'model/gltf-binary' };
   const serve = (name: string, reply: any) => {
     if (!/^[\w.-]+(\/[\w.-]+)*$/.test(name) || name.includes('..') || !existsSync(WEB + name)) return reply.code(404).send('não encontrado');
-    return reply.type(TYPES[name.split('.').pop() ?? ''] ?? 'application/octet-stream').header('cache-control', 'no-store').send(readFileSync(WEB + name));
+    return reply.type(TYPES[name.split('.').pop() ?? ''] ?? 'application/octet-stream').header('cache-control', name.endsWith('.glb') ? 'max-age=3600' : 'no-store').send(readFileSync(WEB + name));
   };
   app.get('/', async (_req, reply) => reply.redirect('/torre/'));
   app.get('/torre', async (_req, reply) => reply.redirect('/torre/'));

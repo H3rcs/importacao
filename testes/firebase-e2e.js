@@ -206,9 +206,9 @@ async function rodar() {
         });
         direto = 'gravou';
       } catch (e) { direto = String(e.code || e.message); }
-      return { pode: cgFbPodeGravar(), editar: CG.dados.podeEditar, direto, n: Object.keys(__cgFb.docs.CARGA_EQUIPE || {}).length };
+      return { pode: cgFbPodeGravar(), editar: CG.dados.podeEditar, direto, n: Object.keys(__cgFb.docs.CARGA_SNAPSHOTS || {}).length, cargas: CG.dados.snapshot && CG.dados.snapshot.cargas.length };
     });
-    afirmar(!x.pode && !x.editar && /permission-denied/.test(x.direto) && x.n >= 1, JSON.stringify(x));
+    afirmar(!x.pode && !x.editar && /permission-denied/.test(x.direto) && x.n === 1 && x.cargas === 47, JSON.stringify(x));
   });
 
   await cenario('outra filial: o token só tem as filiais da pessoa — ler XYZ é recusado', async () => {

@@ -4440,14 +4440,14 @@ function cgFbOuvir() {
   CG_FB.ouvindo = filial;
 }
 /*
- * O que cada escuta traz (o Firestore cobra por documento lido): as tabelas que so crescem (envios, faltas,
+ * O que cada escuta traz (o Firestore cobra por documento lido): as tabelas que so crescem (envios pela hora do envio, faltas,
  * alocacoes automaticas, passagens) so dos ultimos 3 dias; as outras, so as linhas vivas (a linha que sai —
  * EXCLUIDO = SIM — chega como "removida"). O servidor continua lendo tudo para as contas.
  */
 function cgFbConsulta(F, t, col) {
   const d = new Date(Date.now() - 3 * 86400000);
   const dia = d.getFullYear() + '-' + cgFbDoisDig(d.getMonth() + 1) + '-' + cgFbDoisDig(d.getDate());
-  if (t === 'CARGA_SNAPSHOTS') return F.query(col, F.where('EMITIDO_EM', '>=', dia + 'T00:00:00'));
+  if (t === 'CARGA_SNAPSHOTS') return F.query(col, F.where('ENVIADO_EM', '>=', dia + 'T00:00:00'));
   if (t === 'CARGA_PRESENCA' || t === 'CARGA_ALOCACOES' || t === 'CARGA_PASSAGEM') return F.query(col, F.where('DATA', '>=', dia));
   return F.query(col, F.where('EXCLUIDO', '==', 'NAO'));
 }

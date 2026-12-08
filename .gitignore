@@ -1,2 +1,7 @@
 # Pasta da versao local: gerada por node ferramentas/montar-local.js (nao vai para o git)
 GSL-Local/
+
+# Firebase (09/12): dependencias e logs do emulador (npm install na pasta firebase)
+firebase/node_modules/
+firebase/*.log
+firebase/.firebase/

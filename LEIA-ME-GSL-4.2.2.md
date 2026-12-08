@@ -36,6 +36,51 @@ Havia ainda outras quatro coisas que prendiam a pessoa na entrada, principalment
   - **Exportar PDF** abre o relatório pronto (A4 deitado) e a janela de impressão. Escolha "Salvar como PDF". O relatório exporta o que está filtrado na tela. Se nada abrir, libere pop-ups para o site.
 - **Trocar PIN:** botão **Trocar PIN**, abaixo do seu nome no menu lateral. Pede o PIN atual e o novo duas vezes. Quem esqueceu o PIN pede ao administrador: **Pessoas e acessos › Zerar PIN**.
 
+## Entrega de 08/12 (correção do envio da situação de carga)
+
+Esta entrega vai **por cima da de 28/11** e corrige o "envio o PDF (ou o texto colado) e nada acontece": a tela continuava em **"Nenhuma situação de carga enviada ainda"** em todas as abas. O banco não muda de versão (continua na 8.16) e nenhum dado é apagado.
+
+### O que acontecia
+O envio **era gravado** na aba `CARGA_SNAPSHOTS` (por isso o selo do Agente Sincronizador mudava), mas a tela não o enxergava. No Google de verdade, uma célula que não está com o formato **Texto sem formatação** converte o que recebe: a data de emissão `2026-11-25T08:48:58` vira **data** do Sheets, número vira número e texto que começa com `=`, `+` ou `-` vira fórmula. A tela procurava a emissão como texto, não achava e descartava o envio em silêncio — e, como ela não via o envio, o mesmo PDF podia ser enviado de novo sem a recusa de "já foi enviada". No emulador dos nossos testes a aba sempre estava como texto, por isso lá funcionava. Esse caso agora está reproduzido nos testes (a aba sem o formato texto) e corrigido.
+
+### O que mudou
+- **As abas da Situação de Carga (`CARGA_*`) só guardam texto.** Cada gravação marca o trecho que vai escrever como texto **antes** de escrever (inclusive linha nova além do fim da grade e a descida do Agente Sincronizador). O que a planilha já tinha convertido em data (os envios "sumidos") volta a ser lido como o texto do GSL: **os envios que você já mandou aparecem** depois de publicar esta versão.
+- **O texto das cargas** (colunas `CARGAS`, `CARGAS_2`, `CARGAS_3`, até 45 mil caracteres cada) é cortado num ponto seguro: nenhum pedaço começa com aspa simples, `=`, `+`, `-`, `@` ou espaço, e nenhum emoji é partido ao meio.
+- **Se o Google recusar a gravação das propriedades do script** (loja cheia), o envio continua aparecendo: as cópias velhas do cache saem na hora, em vez de valerem por até 30 minutos.
+- **Depois de "Salvar situação", a tela diz o que o servidor gravou**: uma faixa verde no topo com o número de cargas, a emissão, a hora da gravação e o número do envio, **conferidos pelo servidor** (ele relê a planilha e a leitura da tela depois de gravar). Se o servidor gravou e a tela não estiver lendo, aparece uma **janela vermelha** com o motivo. Se a recusa vier do servidor (PDF mais velho, repetido, sem cargas), ela continua aparecendo dentro da janela do envio.
+- **Envio gravado que a tela não consegue ler** (por exemplo, uma linha digitada à mão na planilha) agora aparece como um **aviso vermelho** no topo, em vez de a tela ficar como se nada tivesse sido enviado.
+
+### Diagnóstico da Situação de Carga (só o administrador)
+Na Situação de Carga, botão **Diagnóstico** no cabeçalho (ao lado de "Modo TV"). Funciona também no computador em que o Google barra a conversa (vai pela página). Ele mostra:
+- **Veredito** no topo (verde: a tela lê os envios; vermelho: o que está errado).
+- **Banco e filial**: a filial e a planilha que a tela lê, se é o banco mestre e as versões.
+- **Fusos**: o do projeto do Apps Script, o usado pelo GSL e o da planilha.
+- **Aba CARGA_SNAPSHOTS**: linhas (com as excluídas), colunas que faltam e o **formato** da coluna `EMITIDO_EM` (o certo é `@`).
+- **As 3 últimas linhas**: o valor bruto de `EMITIDO_EM` e `ENVIADO_EM` **com o tipo** (`String` é o certo; `Date` é a conversão do Sheets), o que a tela entende dele, o tamanho das células `CARGAS` e quantas cargas foram lidas.
+- **O que a tela lê**, **cópias e gerações** (inclui o tamanho das propriedades do script, de 500 KB), a fila do sincronizador e os **últimos erros do servidor** (envios recusados, gerações não publicadas e as falhas de Situação de Carga e PDF do medidor de Desempenho).
+- **Testar leitor de PDF**: baixa o leitor do projeto, descomprime e lê um PDF de teste neste computador; mostra de onde o leitor veio e quanto tempo levou.
+- **Copiar**: copia tudo em texto. Se algo ficar vermelho, mande a cópia para o suporte do GSL.
+
+Se o mesmo PDF foi enviado várias vezes enquanto a tela não mostrava nada, esses envios aparecem agora no **Histórico**. Para tirar o mais recente, use **Desfazer este envio** no Histórico, como antes (um por vez, do mais novo para o mais velho).
+
+### Arquivos para colar no Apps Script
+**Substituir** (abra cada um no Apps Script, apague o conteúdo e cole o novo da pasta `GSL/`):
+- `Banco.gs`
+- `BufferCarga.gs`
+- `Carga.gs`
+- `Codigo.gs`
+- `App.html`
+- `Carga.html`
+- `CargaEstilo.html`
+
+**Criar:** nenhum arquivo novo.
+
+Depois: **Implantar › Gerenciar implantações › editar (lápis) › Versão: Nova versão › Implantar**, mantendo **"Executar como: Eu"** e **"Quem pode acessar: Qualquer pessoa em Bartofil"**. O endereço `/exec` continua o mesmo.
+
+Se aparecer a faixa **"Atualização incompleta do GSL"**, ela diz qual arquivo ficou para trás (os 7 desta entrega têm o carimbo `2026.12.08`; `Instalacao.gs` e `CargaVeiculos.html` continuam com `2026.11.28`; `Emails.gs`, `Desempenho.gs`, `Estilo.html`, `Index.html` e os leitores de PDF com `2026.11.27`; os outros com `2026.11.26`).
+
+**Para conferir em produção:** publique, abra a Situação de Carga com o usuário administrador e clique em **Diagnóstico**. Os envios antigos devem aparecer (o veredito fica verde) e, nas últimas linhas, `EMITIDO_EM` pode ainda aparecer como `Date` (é a linha antiga; a leitura já entende). Envie um PDF novo: a faixa verde "Envio salvo e conferido pelo servidor" tem de aparecer, e no Diagnóstico a última linha passa a ter `EMITIDO_EM` como `String` e formato `@`.
+
 ## Entrega de 28/11 (Agente Sincronizador, tela de BOX nova, Miudeza, abas e FlowRack)
 
 Esta entrega vai **por cima da de 27/11** e traz **todos os arquivos** do GSL (cole tudo por cima; veja a lista de arquivos novos no fim desta seção). O banco não muda de versão (continua na 8.16) e nenhum dado é apagado.

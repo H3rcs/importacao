@@ -221,8 +221,10 @@ function acaoTokenFirebase(usuario) {
   exigirPorta_();
   if (!fbAtivoCarga_()) return { ok: false, erro: 'O Firebase não está ligado nesta instalação do GSL.' };
   const claims = fbClaims_(usuario);
+  // FIREBASE_CACHE = MEMORIA: a tela nao guarda o Firestore no navegador (computadores muito compartilhados)
+  const cache = String(prop('FIREBASE_CACHE', 'PERSISTENTE')).toUpperCase().indexOf('MEM') === 0 ? 'memoria' : 'persistente';
   return { ok: true, token: fbTokenPersonalizado_(usuario, claims), uid: fbUid_(usuario.email), validoAte: Date.now() + 3600 * 1000,
-    filial: fbFilial_(), config: fbConfigWeb_(), emulador: fbEmulador_(), nv: claims.nv };
+    filial: fbFilial_(), config: fbConfigWeb_(), emulador: fbEmulador_(), nv: claims.nv, cache: cache };
 }
 
 /* O SDK que mora no projeto (FirebaseSdk.html, gerado por ferramentas/embutir-firebase.js). */

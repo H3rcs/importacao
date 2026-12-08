@@ -4371,7 +4371,7 @@ async function cgFbToken() {
 }
 function cgFbBanco(F, tk) {
   let db = null;
-  if (!tk.emulador) {
+  if (!tk.emulador && tk.cache !== 'memoria') {
     try { db = F.initializeFirestore(CG_FB.app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); CG_FB.cache = 'persistente'; }
     catch (e) { db = null; }
   }

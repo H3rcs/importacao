@@ -68,6 +68,8 @@ Firestore (servidor).
    - `FIREBASE_SA_JSON` = o conteúdo inteiro do arquivo `.json` (abra no Bloco de Notas, copie tudo e cole).
    - `FIREBASE_CONFIG` = o JSON do passo 3.
    - (opcional) `FIREBASE_EXPORTAR_MIN` = de quantos em quantos minutos a cópia vai para a planilha (padrão 15).
+   - (opcional) `FIREBASE_CACHE` = `MEMORIA` para a tela não guardar a Situação de Carga no navegador (o padrão
+     guarda, e abre mais rápido; o **Sair** do GSL apaga, mas quem fecha o navegador sem sair deixa a cópia ali).
    - **Não** crie `FIREBASE_CARGA_ATIVO` ainda.
 4. Apague o arquivo `.json` do computador depois de colar.
 

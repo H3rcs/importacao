@@ -630,6 +630,11 @@ function servicos(m, execucao) {
       return bytesAssinados(crypto.createHash(a).update(paraBuffer(valor)).digest());
     },
     computeHmacSha256Signature(v, k) { return bytesAssinados(crypto.createHmac('sha256', paraBuffer(k)).update(paraBuffer(v)).digest()); },
+    // 09/12: o token personalizado do Firebase (Firebase.gs) e assinado assim (RS256 com a chave PEM da conta de servico)
+    computeRsaSha256Signature(v, chave) {
+      try { return bytesAssinados(crypto.sign('RSA-SHA256', paraBuffer(v), String(chave))); }
+      catch (e) { throw erroGAS('Invalid argument: key'); }
+    },
     base64Encode: (v) => paraBuffer(v).toString('base64'),
     base64EncodeWebSafe: (v) => paraBuffer(v).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
     base64Decode: (s) => bytesAssinados(Buffer.from(String(s), 'base64')),

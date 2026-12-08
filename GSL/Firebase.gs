@@ -770,10 +770,36 @@ function fbExportarTabela_(t) {
   const cab = valores[0].map(function (c) { return String(c).trim().toUpperCase(); });
   const colId = cab.indexOf('ID');
   if (colId === -1) throw new Error('A aba ' + t + ' não tem a coluna ID.');
-  const linhaDe = {};
-  for (let i = 1; i < valores.length; i++) { const k = String(valores[i][colId] || ''); if (k && linhaDe[k] === undefined) linhaDe[k] = i; }
   const texto = linhasEmTexto_(cab, valores.slice(1));
+  /*
+   * A linha de cada documento: pelo ID; nas tabelas com chave (EQUIPE: PESSOA; PRESENCA: DATA_PESSOA) pela
+   * chave — a planilha guardava um ID gerado e o Firestore usa a chave. A linha viva da chave recebe o ID novo;
+   * as outras vivas da mesma chave (repetidas de versoes antigas) saem (EXCLUIDO = SIM), como no Firestore.
+   */
+  const chave = FB_CHAVE[t];
+  const colExc = cab.indexOf('EXCLUIDO');
+  const viva = function (i) { return colExc === -1 || !marcado(texto[i - 1][colExc]); };
+  const chaveDaLinha = function (i) {
+    if (!chave) return String(valores[i][colId] || '');
+    const o = {};
+    chave.forEach(function (c) { o[c] = texto[i - 1][cab.indexOf(c)]; });
+    return fbIdDoRegistro_(t, o);
+  };
+  const linhaDe = {}, repetidas = {};
+  for (let i = 1; i < valores.length; i++) {
+    const k = chaveDaLinha(i);
+    if (!k) continue;
+    if (linhaDe[k] === undefined || (viva(i) && !viva(linhaDe[k]))) { if (linhaDe[k] !== undefined && chave && viva(linhaDe[k])) (repetidas[k] = repetidas[k] || []).push(linhaDe[k]); linhaDe[k] = i; }
+    else if (chave && viva(i)) (repetidas[k] = repetidas[k] || []).push(i);
+  }
   const mudadas = [], novas = [];
+  if (colExc !== -1) Object.keys(repetidas).forEach(function (k) {
+    repetidas[k].forEach(function (i) {
+      const l = texto[i - 1].map(function (v) { return v == null ? '' : String(v); });
+      l[colExc] = 'SIM';
+      mudadas.push({ i: i, linha: l });
+    });
+  });
   docs.forEach(function (r) {
     const i = linhaDe[String(r.ID)];
     const atual = i === undefined ? null : texto[i - 1];

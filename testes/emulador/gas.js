@@ -7,8 +7,11 @@
  * Drive, e-mails enviados e gatilhos.
  *
  * O que ele imita de proposito, porque ja derrubou o GSL de verdade:
- *   - a planilha CONVERTE texto: "00123" vira 123, "2025-07-01" e
- *     "01/07/2025" viram Date — a nao ser que a celula esteja como texto (@);
+ *   - a planilha CONVERTE texto: "00123" vira 123, "2025-07-01",
+ *     "2026-11-30T14:00:00" e "01/07/2025" viram Date, "=..." vira
+ *     formula (#ERROR!) — a nao ser que a celula esteja como texto (@);
+ *     linha nova alem da grade herda o formato da coluna inteira so se
+ *     ele foi posto ate o fim da grade;
  *   - celula com mais de 50.000 caracteres da erro;
  *   - CacheService recusa valor acima de 100 KB;
  *   - google.script.run devolve null quando a resposta tem Date;
@@ -122,6 +125,9 @@ function converterComoPlanilha(v, formato) {
   const t = v.trim();
   if (t === '') return v === '' ? '' : v;
   if (/^[+-]?\d+(\.\d+)?$/.test(t)) return Number(t);
+  // 08/12: texto que comeca com = (ou + e - seguidos de letra, aspas ou parenteses) vira FORMULA; a que nao
+  // compila fica #ERROR! (o pedaco CARGAS_2 do JSON que comecasse assim se perdia).
+  if (t.length > 1 && (t.charAt(0) === '=' || /^[+-][A-Za-z"'(\[{]/.test(t))) return '#ERROR!';
   let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return dataLocal(+m[1], +m[2], +m[3]);
   m = t.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);

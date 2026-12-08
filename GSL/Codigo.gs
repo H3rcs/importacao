@@ -24,7 +24,7 @@ const APP = {
    * arquivosForaDaVersao_ (cada arquivo com o carimbo da entrega em que
    * mudou por ultimo).
    */
-  build: '2026.11.28'
+  build: '2026.12.08'
 };
 
 /*
@@ -47,14 +47,15 @@ const APP = {
  *                 memoria do servidor e descem para a planilha a cada 5 min
  */
 function arquivosForaDaVersao_(comHtml) {
-  // Cada .gs com o carimbo da entrega em que mudou por ultimo (28/11: o buffer da carga; 27/11: desempenho; os outros sao de 26/11).
-  const ANTES = '2026.11.26', D27 = '2026.11.27', ENTREGA = APP.build;
+  // Cada .gs com o carimbo da entrega em que mudou por ultimo (08/12: o envio da situacao de carga; 28/11: o buffer
+  // da carga; 27/11: desempenho; os outros sao de 26/11).
+  const ANTES = '2026.11.26', D27 = '2026.11.27', D28 = '2026.11.28', ENTREGA = APP.build;
   const carimbos = {
     'Acoes.gs':     [ANTES, typeof BUILD_ACOES === 'undefined' ? '' : BUILD_ACOES],
     'Estoque.gs':   [ANTES, typeof BUILD_ESTOQUE === 'undefined' ? '' : BUILD_ESTOQUE],
     'Limpeza.gs':   [ANTES, typeof BUILD_LIMPEZA === 'undefined' ? '' : BUILD_LIMPEZA],
     'Emails.gs':    [D27, typeof BUILD_EMAILS === 'undefined' ? '' : BUILD_EMAILS],
-    'Instalacao.gs':[ENTREGA, typeof BUILD_INSTALACAO === 'undefined' ? '' : BUILD_INSTALACAO],
+    'Instalacao.gs':[D28, typeof BUILD_INSTALACAO === 'undefined' ? '' : BUILD_INSTALACAO],
     'Filiais.gs':   [ANTES, typeof BUILD_FILIAIS === 'undefined' ? '' : BUILD_FILIAIS],
     'Aprendiz.gs':  [ANTES, typeof BUILD_APRENDIZ === 'undefined' ? '' : BUILD_APRENDIZ],
     'Permissoes.gs':[ANTES, typeof BUILD_PERMISSOES === 'undefined' ? '' : BUILD_PERMISSOES],
@@ -363,6 +364,12 @@ function acaoPelaPagina_(p) {
       const r = JSON.parse(executarAcao({ t: p.t, f: p.filial }, String(p.acao), params)) || {};
       resultado = { acao: String(p.acao || '').slice(0, 40), ok: r.ok !== false, erro: r.ok === false ? String(r.erro || '') : '',
         recado: String(r.recado || ''), avisoEmail: String(r.avisoEmail || ''), aviso: String(r.aviso || '') };
+      // 08/12: o que o envio da situacao de carga conferiu e o Diagnostico voltam junto (a pagina mostra).
+      ['envio', 'diag', 'semAcesso'].forEach(function (k) {
+        if (r[k] === undefined) return;
+        const t = JSON.stringify(r[k]);
+        if (t && t.length < 60000) resultado[k] = JSON.parse(t);
+      });
     } catch (erro) {
       resultado = { acao: String(p.acao || '').slice(0, 40), ok: false, erro: String(erro.message || erro) };
     }
@@ -924,6 +931,8 @@ const ACOES = {
   geracaoCarga:        { tela: 'carga', leitura: true, funcao: 'acaoGeracaoCarga' },
   // 27/11: o leitor de PDF (pdf.js) que mora no projeto (LeitorPdf*.html), no lugar da cdnjs barrada pela rede.
   leitorPdf:           { tela: 'carga', leitura: true, funcao: 'acaoLeitorPdf' },
+  // 08/12: o Diagnostico da Situacao de Carga (o servidor so responde ao administrador)
+  diagnosticoCarga:    { tela: 'carga', leitura: true, funcao: 'acaoDiagnosticoCarga' },
   enviarSituacaoCarga: { tela: 'carga', funcao: 'acaoEnviarSituacaoCarga' },
   excluirSituacaoCarga:{ tela: 'carga', funcao: 'acaoExcluirSituacaoCarga' },
   moverPessoaCarga:    { tela: 'carga', funcao: 'acaoMoverPessoaCarga' },

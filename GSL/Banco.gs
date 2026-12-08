@@ -18,7 +18,7 @@
  * Uma leitura so por execucao, guardada aqui.
  */
 var _props = null;
-const BUILD_BANCO = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_BANCO = '2026.12.08';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 function prop(chave, padrao) {
   // 4.2.2: as propriedades guardam o SEGREDO_PIN e os IDs do banco. Sem esta
@@ -276,6 +276,51 @@ const CACHE_SO_FORA_DA_TRAVA = {
   CARGA_PESSOAS: 1, CARGA_ALOCACOES: 1, CARGA_CADASTRO: 1   // 8.16
 };
 
+/*
+ * 08/12 — AS TABELAS DA SITUACAO DE CARGA SAO SO TEXTO. No Google de verdade (o gerente: "envio o PDF e nada
+ * acontece"), uma celula que nao esta como texto (@) converte "2026-11-30T14:00:00" em DATA, "762480" em numero
+ * e "=..." em formula. A tela lia EMITIDO_EM como Date, o cgIso_ devolvia '' e o envio sumia da tela (gravado,
+ * mas invisivel). Agora:
+ *   - na LEITURA (listar), a Date de uma tabela CARGA_* volta a ser o texto que o GSL gravou (textoDaCelula_);
+ *   - na ESCRITA (inserir, inserirVarios, atualizar, atualizarVarios, excluir e a descida do buffer), o bloco
+ *     escrito vira texto (@) ANTES dos valores — linha nova alem da grade tambem.
+ */
+function tabelaSoTexto_(tabela) { return /^CARGA_/.test(String(tabela || '').toUpperCase()); }
+const COLUNAS_SO_DIA = { DATA: 1, DIA: 1 };
+const COLUNAS_CARIMBO = { CRIADO_EM: 1, ATUALIZADO_EM: 1 };   // agoraTexto(): dd/MM/yyyy HH:mm:ss
+function ehDataDaPlanilha_(v) { return Object.prototype.toString.call(v) === '[object Date]'; }
+/* Date de celula -> o texto no formato que o GSL grava naquela coluna (a hora do CD). Outro valor: o mesmo. */
+function textoDaCelula_(coluna, v) {
+  if (!ehDataDaPlanilha_(v)) return v;
+  if (isNaN(v.getTime())) return '';
+  const c = String(coluna || '').trim().toUpperCase();
+  const padrao = COLUNAS_SO_DIA[c] ? 'yyyy-MM-dd' : (COLUNAS_CARIMBO[c] ? 'dd/MM/yyyy HH:mm:ss' : "yyyy-MM-dd'T'HH:mm:ss");
+  return Utilities.formatDate(v, fuso(), padrao);
+}
+/* Linhas lidas da planilha (valores[i]) com as Date ja em texto, para regravar numa tabela so texto. */
+function linhasEmTexto_(colunas, linhas) {
+  return linhas.map(function (l) { return l.map(function (v, j) { return textoDaCelula_(colunas[j], v); }); });
+}
+/* O bloco que vai ser escrito vira texto (@); cria as linhas que faltam na grade. */
+function garantirTextoNoBloco_(aba, primeira, quantas, largura) {
+  const falta = primeira + quantas - 1 - aba.getMaxRows();
+  if (falta > 0) aba.insertRowsAfter(aba.getMaxRows(), falta);
+  aba.getRange(primeira, 1, quantas, Math.max(1, largura)).setNumberFormat('@');
+}
+/*
+ * A copia de uma tabela no cache (geracao de agora) sai: a proxima leitura vai a planilha. Para quando a
+ * geracao nova nao pode ser publicada (propriedades cheias) e a copia velha ficaria valendo.
+ */
+function descartarCopiaDaTabela_(tabela, geracao) {
+  try {
+    const chave = 'tb|' + (geracao || geracaoTabela(tabela)) + '|' + espacoDaTabela(tabela) + tabela;
+    const chaves = [chave];
+    for (let i = 0; i < 20; i++) chaves.push(chave + ':' + i);
+    CacheService.getScriptCache().removeAll(chaves);
+    return true;
+  } catch (e) { return false; }
+}
+
 function listar(tabela, incluirExcluidos) {
   /*
    * 28/11 — AS 10 TABELAS LEVES DA SITUACAO DE CARGA vem do buffer (BufferCarga.gs): memoria, cache e a
@@ -336,13 +381,15 @@ function listar(tabela, incluirExcluidos) {
 
   const colunas = valores[0].map(function (c) { return String(c).trim().toUpperCase(); });
   const registros = [];
+  const soTexto = tabelaSoTexto_(tabela);      // 08/12: Date de celula volta a ser o texto gravado
 
   for (let i = 1; i < valores.length; i++) {
     const linha = valores[i];
     if (linha.every(function (c) { return c === '' || c === null; })) continue;
 
     const r = { _linha: i + 1 };
-    colunas.forEach(function (coluna, c) { if (coluna) r[coluna] = linha[c]; });
+    if (soTexto) colunas.forEach(function (coluna, c) { if (coluna) r[coluna] = textoDaCelula_(coluna, linha[c]); });
+    else colunas.forEach(function (coluna, c) { if (coluna) r[coluna] = linha[c]; });
 
     if (!incluirExcluidos && marcado(r.EXCLUIDO)) continue;
     registros.push(r);
@@ -434,7 +481,12 @@ function inserir(tabela, campos, quem) {
     registro.EXCLUIDO = 'NAO';
 
     const linha = colunas.map(function (c) { return registro[c] === undefined ? '' : registro[c]; });
-    aba.appendRow(linha);
+    if (tabelaSoTexto_(tabela)) {
+      // 08/12: a linha nova vira texto (@) antes dos valores (o appendRow deixava o Sheets converter)
+      const nova = aba.getLastRow() + 1;
+      garantirTextoNoBloco_(aba, nova, 1, colunas.length);
+      aba.getRange(nova, 1, 1, colunas.length).setValues([linha]);
+    } else aba.appendRow(linha);
 
     limparCache(tabela);
     registrarLog(quem, 'INSERIR', tabela, registro.ID, resumirCampos(campos));
@@ -486,6 +538,7 @@ function inserirVarios(tabela, registros, quem) {
     if (aba.getMaxRows() < necessarias) {
       aba.insertRowsAfter(aba.getMaxRows(), necessarias - aba.getMaxRows());
     }
+    if (tabelaSoTexto_(tabela)) garantirTextoNoBloco_(aba, primeira, bloco.length, colunas.length);
     aba.getRange(primeira, 1, bloco.length, colunas.length).setValues(bloco);
 
     limparCache(tabela);
@@ -550,8 +603,12 @@ function atualizarVarios(tabela, mudancas, quem) {
     if (!n) return { ok: true, alterados: 0 };
 
     // Escreve so o bloco que contem as linhas mexidas.
-    aba.getRange(menor + 1, 1, maior - menor + 1, nCol)
-       .setValues(valores.slice(menor, maior + 1));
+    let bloco = valores.slice(menor, maior + 1);
+    if (tabelaSoTexto_(tabela)) {
+      bloco = linhasEmTexto_(colunas, bloco);
+      garantirTextoNoBloco_(aba, menor + 1, bloco.length, nCol);
+    }
+    aba.getRange(menor + 1, 1, maior - menor + 1, nCol).setValues(bloco);
 
     limparCache(tabela);
     registrarLog(quem, 'ATUALIZAR LOTE', tabela, n + ' registros', '');
@@ -580,7 +637,12 @@ function atualizar(tabela, id, campos, quem) {
     if (posQuando !== -1) valores[posQuando] = agoraTexto();
     if (posQuem !== -1) valores[posQuem] = quem;
 
-    aba.getRange(alvo.linha, 1, 1, valores.length).setValues([valores]);
+    let linhaNova = valores;
+    if (tabelaSoTexto_(tabela)) {
+      linhaNova = linhasEmTexto_(alvo.colunas, [valores])[0];
+      garantirTextoNoBloco_(aba, alvo.linha, 1, valores.length);
+    }
+    aba.getRange(alvo.linha, 1, 1, valores.length).setValues([linhaNova]);
 
     limparCache(tabela);
     registrarLog(quem, 'ATUALIZAR', tabela, id, resumirCampos(campos));
@@ -608,7 +670,12 @@ function excluir(tabela, id, quem) {
     if (posQuem !== -1) linha[posQuem] = quem;
     const posQuando = alvo.colunas.indexOf('ATUALIZADO_EM');
     if (posQuando !== -1) linha[posQuando] = agoraTexto();
-    aba.getRange(alvo.linha, 1, 1, linha.length).setValues([linha]);
+    let linhaNova = linha;
+    if (tabelaSoTexto_(tabela)) {
+      linhaNova = linhasEmTexto_(alvo.colunas, [linha])[0];
+      garantirTextoNoBloco_(aba, alvo.linha, 1, linha.length);
+    }
+    aba.getRange(alvo.linha, 1, 1, linha.length).setValues([linhaNova]);
 
     limparCache(tabela);
     registrarLog(quem, 'EXCLUIR', tabela, id, '');
@@ -641,6 +708,7 @@ var _planilhaEscreveu = false;
  * flush, uma escrita de propriedades so e a chave 'geracao'.
  */
 var _geracoesPendentes = null;
+var _tabelasPendentes = null;    // 08/12: chave da geracao -> tabela (para a emergencia de geracaoNaoPublicada_)
 var _removerDepois = null;       // copias derivadas (acessos/perfis/filiais) a apagar depois do flush
 var _inicioDaExecucao = Date.now();   // o Apps Script carrega os arquivos a cada execucao
 function publicarGeracoes_() {
@@ -656,6 +724,31 @@ function publicarGeracoes_() {
   try { publicarNumeros_(mapa); }
   catch (e) { Utilities.sleep(300); publicarNumeros_(mapa); }
   _geracoesPendentes = null;
+}
+
+/*
+ * 08/12 — A GERACAO NOVA NAO SAIU (as propriedades recusaram: loja cheia, cota, fora do ar). A gravacao
+ * esta na planilha; sem isto, as telas montadas antes (chave com a geracao velha) e a copia velha de cada
+ * tabela gravada continuavam valendo por ate 30 min. Aqui: a geracao das telas sobe so no cache (o
+ * geracaoDados le o cache primeiro), as copias das tabelas gravadas saem do cache, e o erro fica guardado
+ * para o Diagnostico da Situacao de Carga (gsl_erro_geracao).
+ */
+function geracaoNaoPublicada_(pendentes, tabelas, erro) {
+  const cache = CacheService.getScriptCache();
+  try {
+    const g = Number(pendentes && pendentes.GERACAO_DADOS) || 0;
+    const atual = Number(cache.get('geracao') || 0);
+    if (g) cache.put('geracao', String(Math.max(g, atual + 1)), 21600);
+  } catch (x) { /* sem cache tambem: a proxima gravacao acerta */ }
+  const nomes = [];
+  Object.keys(tabelas || {}).forEach(function (k) {
+    const velha = String(Math.max(1, Number(pendentes && pendentes[k]) - 1 || 1));
+    descartarCopiaDaTabela_(tabelas[k], velha);
+    nomes.push(tabelas[k]);
+  });
+  try {
+    cache.put('gsl_erro_geracao', JSON.stringify({ em: Date.now(), erro: String((erro && erro.message) || erro).slice(0, 300), tabelas: nomes.slice(0, 20) }), 21600);
+  } catch (x) {}
 }
 
 function comTrava(funcao, espera) {
@@ -677,7 +770,7 @@ function comTrava(funcao, espera) {
   esquecerProps();
   _geracao = null;
   _geracaoTb = {};
-  _geracoesPendentes = null; _removerDepois = null;
+  _geracoesPendentes = null; _removerDepois = null; _tabelasPendentes = null;
   _planilhaEscreveu = false;
   esquecerLeituras();
   // 28/11: a memoria do buffer tambem cai — outra execucao pode ter gravado a mesma tabela enquanto esta esperava.
@@ -698,11 +791,14 @@ function comTrava(funcao, espera) {
     // pode ler a planilha sem a linha que acabou de ser gravada.
     if (_planilhaEscreveu) { try { SpreadsheetApp.flush(); } catch (e) {} }
     _planilhaEscreveu = false;
-    try { publicarGeracoes_(); }
+    try { publicarGeracoes_(); _tabelasPendentes = null; }
     catch (e) {
+      // 08/12: a gravacao esta na planilha, mas sem a geracao nova as copias velhas (tela e tabela) continuavam
+      // valendo — "salvei e a tela nao mudou". O cache (que nao depende das propriedades) faz o papel dela.
+      geracaoNaoPublicada_(_geracoesPendentes, _tabelasPendentes, e);
       // As geracoes novas nao sairam: esta execucao nao guarda mais tela nem copia com numeros
       // que ninguem conhece (a gravacao esta na planilha; as telas se acertam na proxima gravacao).
-      _geracoesPendentes = null; _removerDepois = null;
+      _geracoesPendentes = null; _removerDepois = null; _tabelasPendentes = null;
       _geracao = null; _geracaoTb = {}; esquecerProps(); esquecerLeituras();
       console.error('GSL: geracoes nao publicadas depois da gravacao: ' + ((e && e.message) || e));
     }
@@ -939,6 +1035,8 @@ function limparCache(tabela) {
     if (chaves.length) _removerDepois = (_removerDepois || []).concat(chaves.map(chaveNoEspaco));
     if (TABELAS_CACHEAVEIS[nome]) {
       const kt = chaveGeracaoTabela(nome);
+      _tabelasPendentes = _tabelasPendentes || {};
+      _tabelasPendentes[kt] = nome;
       if (!_geracoesPendentes[kt]) {
         const gt0 = String(Number(geracaoTabela(nome) || 1) + 1);
         _geracoesPendentes[kt] = gt0;

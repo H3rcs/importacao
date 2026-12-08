@@ -45,7 +45,7 @@
  * DESLIGAR. Propriedade do script BUFFER_CARGA_ATIVO = NAO: a fila desce na
  * proxima chamada e dai em diante tudo vai direto para a planilha (como antes).
  */
-const BUILD_BUFFER_CARGA = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_BUFFER_CARGA = '2026.12.08';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 const BUF_TABELAS = {
   CARGA_EQUIPE: 1, CARGA_EQUIPAMENTOS: 1, CARGA_SEQUENCIA: 1, CARGA_PRESENCA: 1, CARGA_PASSAGEM: 1,
@@ -188,11 +188,15 @@ function bufFatiar_(s, max) {
   return saida;
 }
 
-/* Valor de celula para o buffer: Date vira texto (aaaa-mm-ddThh:mm:ss, a hora do CD); vazio vira ''. */
-function bufValor_(v) {
+/*
+ * Valor de celula para o buffer: Date vira texto (aaaa-mm-ddThh:mm:ss, a hora do CD; 08/12: DATA vira aaaa-mm-dd
+ * e CRIADO_EM/ATUALIZADO_EM dd/mm/aaaa hh:mm:ss, o formato que o GSL grava — ver textoDaCelula_); vazio vira ''.
+ */
+function bufValor_(v, coluna) {
   if (v === null || v === undefined) return '';
   if (Object.prototype.toString.call(v) === '[object Date]') {
-    return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, fuso(), "yyyy-MM-dd'T'HH:mm:ss");
+    if (isNaN(v.getTime())) return '';
+    return coluna ? textoDaCelula_(coluna, v) : Utilities.formatDate(v, fuso(), "yyyy-MM-dd'T'HH:mm:ss");
   }
   if (typeof v === 'object') return String(v);
   return v;
@@ -417,7 +421,7 @@ function bufEstadoDosValores_(tabela, k, valores) {
     const linha = valores[i];
     if (linha.every(function (x) { return x === '' || x === null; })) continue;
     const v = {};
-    c.forEach(function (col, j) { if (col) v[col] = bufValor_(linha[j]); });
+    c.forEach(function (col, j) { if (col) v[col] = bufValor_(linha[j], col); });
     if (marcado(v.EXCLUIDO)) {
       const id = String(v.ID === undefined ? '' : v.ID);
       if (id && st.excl[id] === undefined) st.excl[id] = i + 1;
@@ -814,7 +818,9 @@ function bufEscreverPlanilhaDireto_(st) {
     });
     const blocos = trechos.length > 12 ? [{ ini: linhas[0], fim: linhas[linhas.length - 1] }] : trechos;
     blocos.forEach(function (b) {
-      aba.getRange(b.ini + 1, 1, b.fim - b.ini + 1, cab.length).setValues(valores.slice(b.ini, b.fim + 1));
+      // 08/12: o bloco vira texto (@) antes dos valores, e o que a planilha ja tinha convertido em Date volta a texto
+      const bloco = linhasEmTexto_(cab, valores.slice(b.ini, b.fim + 1));
+      aba.getRange(b.ini + 1, 1, b.fim - b.ini + 1, cab.length).setNumberFormat('@').setValues(bloco);
     });
   }
   SpreadsheetApp.flush();

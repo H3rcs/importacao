@@ -1419,6 +1419,153 @@ async function rodar() {
     afirmar(ctx(m).cgContagemEquipe_(ctx(m).cgEquipe_()).NOBRE.andares.join() === '1,1,1,2', 'contagem por andar');
   });
 
+  console.log('\nEnvio no Google de verdade (08/12):');
+  // A aba CARGA_SNAPSHOTS do emulador (o objeto de dentro, com os formatos e os valores crus)
+  const abaCrua = (m, nome) => {
+    for (const p of m.planilhas.values()) { const a = p.abas.find((x) => x.nome === nome); if (a) return a; }
+    return null;
+  };
+  const semFormatoTexto = (m, nome) => { const a = abaCrua(m, nome); a.formatos.clear(); a.formatoColuna.clear(); return a; };
+  const celulaCrua = (a, linha, coluna) => { const c = a.dados[0].indexOf(coluna); return a.dados[linha - 1][c]; };
+
+  await caso('aba sem o formato texto (@): o envio grava a linha como texto, a tela lê na hora, o servidor confere e o mesmo PDF de novo é recusado', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    const aba = semFormatoTexto(m, 'CARGA_SNAPSHOTS');
+    const r = acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T14:00:00', { '762480': { GRANDEZA: ['0/5', '0/5'] }, '762481': { MIUDEZA: ['X', 'X'] } }));
+    afirmar(r.envio && r.envio.cargas === 2 && r.envio.emitido === '2026-11-25T14:00:00' && r.envio.id === String(r.id), 'envio ' + JSON.stringify(r.envio));
+    const c = r.envio.conferencia;
+    afirmar(c.naPlanilha && c.lidoPelaTela && c.cargasLidas === 2 && c.emitidoTipo === 'String' && c.emitidoBruto === '2026-11-25T14:00:00', 'conferencia ' + JSON.stringify(c));
+    afirmar(typeof celulaCrua(aba, c.linha, 'EMITIDO_EM') === 'string' && typeof celulaCrua(aba, c.linha, 'ENVIADO_EM') === 'string' &&
+      typeof celulaCrua(aba, c.linha, 'CRIADO_EM') === 'string', 'celulas cruas: ' + [celulaCrua(aba, c.linha, 'EMITIDO_EM'), celulaCrua(aba, c.linha, 'CRIADO_EM')].join(' / '));
+    const d = tela(m, s);
+    afirmar(d.snapshot && d.snapshot.id === r.envio.id && d.snapshot.emitido === '2026-11-25T14:00:00' && d.snapshot.cargas.length === 2 && d.snapshotsIgnorados === 0, 'tela ' + JSON.stringify(d.snapshot && d.snapshot.emitido));
+    const e = erroDe(() => acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T14:00:00', { '762480': { GRANDEZA: ['1/5', '0/5'] } })));
+    afirmar(/já foi enviada/.test(e), 'repetido: ' + e);
+  });
+
+  await caso('linhas antigas que a planilha já converteu (EMITIDO_EM e ENVIADO_EM como Date, TOTAL_CARGAS como número): a tela lê, ordena e recusa o mais velho', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    const r1 = acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T09:00:00', { '762480': { GRANDEZA: ['0/5', '0/5'] } }));
+    const aba = semFormatoTexto(m, 'CARGA_SNAPSHOTS');
+    // como o Sheets deixou a linha gravada numa celula sem @: Date na hora local da planilha (o emulador roda em America/Bahia)
+    const l = r1.envio.conferencia.linha, col = (c) => aba.dados[0].indexOf(c);
+    aba.dados[l - 1][col('EMITIDO_EM')] = new Date(2026, 10, 25, 9, 0, 0);
+    aba.dados[l - 1][col('ENVIADO_EM')] = new Date(2026, 10, 25, 9, 2, 10);
+    aba.dados[l - 1][col('CRIADO_EM')] = new Date(2026, 10, 25, 9, 2, 10);
+    aba.dados[l - 1][col('TOTAL_CARGAS')] = 1;
+    m.cache.clear();
+    let d = tela(m, s);
+    afirmar(d.snapshot && d.snapshot.emitido === '2026-11-25T09:00:00' && d.snapshot.enviado === '2026-11-25T09:02:10' && d.snapshot.cargas.length === 1 && !d.snapshotsIgnorados,
+      'a linha com Date: ' + JSON.stringify(d.snapshot && [d.snapshot.emitido, d.snapshot.enviado]) + ' ignorados ' + d.snapshotsIgnorados);
+    const e = erroDe(() => acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T08:00:00', { '762480': { GRANDEZA: ['0/5', '0/5'] } })));
+    afirmar(/antes da mais recente do GSL \(25\/11\/2026 09:00/.test(e), 'mais velho: ' + e);
+    const e2 = erroDe(() => acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T09:00:00', { '762499': { GRANDEZA: ['X', 'X'] } })));
+    afirmar(/já foi enviada/.test(e2), 'mesma emissao (a celula e Date): ' + e2);
+    acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T10:00:00', { '762480': { GRANDEZA: ['3/5', '1/5'] } }));
+    d = tela(m, s);
+    afirmar(d.snapshot.emitido === '2026-11-25T10:00:00' && d.historico.length === 2 && d.historico[1].emitido === '2026-11-25T09:00:00' &&
+      d.indicadores.porDep.GRANDEZA.ritmoSep === 3, 'o novo por cima, o ritmo com o antigo: ' + JSON.stringify(d.historico.map((h) => h.emitido)));
+    // o arquivamento (atualizarVarios) regrava a linha antiga: a Date vira texto de novo
+    afirmar(ctx(m).cgIso_(new m.DataDoScript(Date.UTC(2026, 10, 25, 12, 0, 0))) === '2026-11-25T09:00:00' && ctx(m).cgIso_(46351.375) === '2026-11-25T09:00:00' &&
+      ctx(m).cgIso_('2026-11-25 09:00') === '2026-11-25T09:00:00' && ctx(m).cgIso_('ontem') === '', 'cgIso_ com Date, numero de serie e espaco');
+  });
+
+  await caso('JSON das cargas em pedaços: nunca começa com aspa simples, =, +, -, @ ou espaço nem parte um emoji; aba sem @ com 260 cargas e nomes com essas marcas: nada se perde', () => {
+    const c = ctx(mundo());
+    const base = 'x'.repeat(44990);
+    [["'", 'aspa'], ['=', 'igual'], ['-', 'menos'], [' ', 'espaco'], ['🚚', 'emoji'], ['@', 'arroba']].forEach(([marca, nome]) => {
+      for (let desvio = -3; desvio <= 3; desvio++) {
+        const t = base.slice(0, 45000 + desvio - 5) + '"a' + marca + 'b"' + 'y'.repeat(60000);
+        const f = c.cgFatiarJson_(t, 45000);
+        afirmar(f.join('') === t && f.every((x) => x.length <= 45000) && f.slice(1).every((x) => !/^[\s'=+\-@\uDC00-\uDFFF]/.test(x)) &&
+          f.slice(0, -1).every((x) => !/\s$/.test(x)), nome + ' ' + desvio + ': ' + f.map((x) => JSON.stringify(x.slice(0, 3)) + '…' + JSON.stringify(x.slice(-3))).join(' | '));
+      }
+    });
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    semFormatoTexto(m, 'CARGA_SNAPSHOTS');
+    const lista = {};
+    const nomes = ["D'AVILA-BA", '=SOMA(A1)', '-TRANSFERENCIA', '+EXTRA', '@LOJA 🚚 ÁGUA FRIA', 'ROTA  COM  ESPAÇO '];
+    for (let i = 0; i < 260; i++) {
+      lista[String(800000 + i)] = { nome: nomes[i % nomes.length] + ' ' + 'Ç'.repeat(i % 50), d: { GRANDEZA: ['1/9', '0/9'], MIUDEZA: ['X', 'X'], NOBRE: ['2/4', '1/4'], BLOCADO: ['-', '-'] } };
+    }
+    const r = acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T11:00:00', lista));
+    const aba = abaCrua(m, 'CARGA_SNAPSHOTS'), l = r.envio.conferencia.linha;
+    const pedacos = ['CARGAS', 'CARGAS_2', 'CARGAS_3'].map((k) => celulaCrua(aba, l, k));
+    afirmar(pedacos[1] && pedacos.every((x) => typeof x === 'string' && x.length <= 45000 && x !== '#ERROR!'), 'pedacos ' + pedacos.map((x) => String(x).length));
+    afirmar(r.envio.conferencia.lidoPelaTela && r.envio.conferencia.cargasLidas === 260 && !r.envio.drive, 'conferencia ' + JSON.stringify(r.envio.conferencia));
+    const d = tela(m, s);
+    afirmar(d.snapshot.cargas.length === 260 && d.snapshot.cargas.find((x) => x.n === '800001').nm.indexOf('=SOMA(A1)') === 0 &&
+      d.snapshot.cargas.find((x) => x.n === '800004').nm.indexOf('@LOJA 🚚 ÁGUA FRIA') === 0, 'nomes intactos');
+  });
+
+  await caso('a geração nova não sai (propriedades recusam): a tela não fica com a cópia velha vazia, o envio aparece e o erro fica para o Diagnóstico', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    const adm = entrar(m, DONO, '4321');
+    afirmar(!tela(m, s).snapshot, 'antes: vazia (e a copia vazia no cache)');
+    m.falhar.props = (det) => /GERACAO_DADOS/.test(String(det || ''));
+    let r;
+    try { r = acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T12:00:00', { '762480': { GRANDEZA: ['0/5', '0/5'] } })); }
+    finally { m.falhar.props = null; }
+    afirmar(r.envio.conferencia.lidoPelaTela, 'conferencia ' + JSON.stringify(r.envio.conferencia));
+    const d = tela(m, s);
+    afirmar(d.snapshot && d.snapshot.id === r.envio.id, 'a tela leu o envio');
+    const diag = acao(m, adm, 'diagnosticoCarga', {}).diag;
+    afirmar(diag.erros.geracao && /quota|falha simulada/i.test(diag.erros.geracao.erro) && diag.erros.geracao.tabelas.indexOf('CARGA_SNAPSHOTS') !== -1, 'erro da geracao ' + JSON.stringify(diag.erros.geracao));
+  });
+
+  await caso('Diagnóstico da Situação de Carga: só o administrador; linhas cruas, tipo do EMITIDO_EM, tamanhos, o que a tela lê, fusos, banco, erros e o leitor de PDF; a linha que a tela não lê vira aviso', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    const adm = entrar(m, DONO, '4321'), coord = entrar(m, COORD, '6666');
+    acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T09:00:00', { '762480': { GRANDEZA: ['0/5', '0/5'] } }));
+    const r2 = acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T10:00:00', { '762480': { GRANDEZA: ['2/5', '0/5'] } }));
+    afirmar(acao(m, coord, 'diagnosticoCarga', {}).semAcesso === true && !acao(m, coord, 'diagnosticoCarga', {}).diag, 'coordenador nao ve');
+    // uma linha que nenhuma leitura reconhece (alguem digitou a mao)
+    const aba = abaCrua(m, 'CARGA_SNAPSHOTS'), cab = aba.dados[0];
+    const lixo = cab.map((c) => ({ ID: 'SNP-LIXO', EMITIDO_EM: 'ontem à tarde', EXCLUIDO: 'NAO', CARGAS: '[' }[c] || ''));
+    aba.dados[aba.ultimaLinha()] = lixo;
+    m.cache.clear();
+    const d = tela(m, s);
+    afirmar(d.snapshot.id === r2.envio.id && d.snapshotsIgnorados === 1 && d.admin === false && tela(m, adm).admin === true, 'tela: ignorados ' + d.snapshotsIgnorados);
+    const x = acao(m, adm, 'diagnosticoCarga', {}).diag;
+    afirmar(x.aba.linhas === 3 && x.aba.vivas === 3 && x.aba.excluidas === 0 && !x.aba.faltam.length && x.aba.formatoEmitido === '@', 'aba ' + JSON.stringify(x.aba).slice(0, 300));
+    const u = x.aba.ultimas;
+    afirmar(u.length === 3 && u[0].id === 'SNP-LIXO' && u[0].emitidoLido === '' && u[0].cargasLidas === 0 && u[1].id === r2.envio.id &&
+      u[1].emitidoTipo === 'String' && u[1].emitidoLido === '2026-11-25T10:00:00' && u[1].tamanhos.CARGAS > 20 && u[1].cargasLidas === 1, 'ultimas ' + JSON.stringify(u).slice(0, 400));
+    afirmar(x.tela.brutos === 3 && x.tela.lidos === 2 && x.tela.ignorados === 1 && x.tela.ultimo.id === r2.envio.id, 'tela ' + JSON.stringify(x.tela));
+    afirmar(x.fusos.gsl === 'America/Bahia' && x.fusos.script && x.banco.mestre === true && x.filial.codigo && /^\d{4}\.\d{2}\.\d{2}$/.test(x.build), 'fusos/banco ' + JSON.stringify([x.fusos, x.banco, x.filial]));
+    afirmar(x.leitor.length === 2 && x.leitor.every((l) => l.ok && l.versao === '3.11.174' && l.b64 > 1000), 'leitor ' + JSON.stringify(x.leitor));
+    afirmar(x.geracao.propriedades.kb > 0 && x.buffer && typeof x.buffer.p === 'number' && Array.isArray(x.erros.servidor), 'geracao/buffer/erros');
+    // um envio recusado fica nos erros do servidor
+    erroDe(() => acao(m, s, 'enviarSituacaoCarga', envio('2026-11-25T08:00:00', { '762480': { GRANDEZA: ['0/5', '0/5'] } })));
+    const y = acao(m, adm, 'diagnosticoCarga', {}).diag;
+    afirmar(y.erros.servidor.length === 1 && /antes da mais recente/.test(y.erros.servidor[0].erro) && y.erros.servidor[0].quem === 'joao.lima', 'erros ' + JSON.stringify(y.erros.servidor));
+    // a linha com Date aparece com o tipo
+    const l = r2.envio.conferencia.linha;
+    aba.dados[l - 1][cab.indexOf('EMITIDO_EM')] = new Date(2026, 10, 25, 10, 0, 0);
+    const z = acao(m, adm, 'diagnosticoCarga', {}).diag;
+    afirmar(z.aba.ultimas[1].emitidoTipo === 'Date' && z.aba.ultimas[1].emitidoLido === '2026-11-25T10:00:00' && z.tela.lidos === 2, 'Date ' + JSON.stringify(z.aba.ultimas[1]));
+  });
+
+  await caso('a descida do buffer numa aba sem @: a linha nova vira texto e a Date que a planilha já tinha volta a texto (DATA aaaa-mm-dd)', () => {
+    const m = mundo(); const s = entrar(m, GERENTE, '5555');
+    ligarQuadro(m, s);
+    const p = tela(m, s).pessoas;
+    const aba = semFormatoTexto(m, 'CARGA_PRESENCA');
+    acao(m, s, 'presencaCarga', { pessoa: p[0], falta: true });
+    acao(m, s, 'sincronizarBufferCarga', {});
+    const cab = aba.dados[0], l = aba.ultimaLinha();
+    afirmar(l >= 2 && typeof aba.dados[l - 1][cab.indexOf('DATA')] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(aba.dados[l - 1][cab.indexOf('DATA')]), 'DATA crua ' + aba.dados[l - 1][cab.indexOf('DATA')]);
+    // a planilha ja tinha convertido: a leitura devolve o texto do GSL
+    const dia = aba.dados[l - 1][cab.indexOf('DATA')].split('-').map(Number);
+    aba.dados[l - 1][cab.indexOf('DATA')] = new Date(dia[0], dia[1] - 1, dia[2]);
+    m.cache.clear();
+    const c = ctx(m);
+    c.bufLimparMemoria_(true);
+    const lidas = c.listar('CARGA_PRESENCA');
+    afirmar(lidas.length && lidas.every((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.DATA)), 'DATA lida ' + JSON.stringify(lidas.map((x) => x.DATA)));
+    afirmar(tela(m, s).faltas.length >= 1, 'a falta continua valendo');
+  });
+
   const falhas = resultados.filter((x) => !x).length;
   console.log('\n' + (resultados.length - falhas) + '/' + resultados.length + ' casos ok');
   process.exit(falhas ? 1 : 0);

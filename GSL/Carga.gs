@@ -45,7 +45,7 @@
  * LIVRE (no pool), em USO num desses quatro depositos, ou em MANUTENCAO. CARRINHOS: 35, da Miudeza.
  * As duas quantidades mudam na tela (quem edita) e ficam gravadas.
  */
-const BUILD_CARGA = '2026.11.28';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_CARGA = '2026.12.08';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 const CG_DEPOSITOS = [
   { id: 'GRANDEZA',       nome: 'Grandeza',       equip: 'PALETEIRA', grupo: 'GNPB' },
@@ -111,9 +111,20 @@ const CG_HISTORICO_H = 36;            // a linha do tempo mostra as ultimas 36 h
 /* DATAS (o relatorio traz a hora local; as contas sao em minutos)      */
 /* ------------------------------------------------------------------ */
 
-/* "2026-11-25T08:05:37" (hora local do CD) ou '' */
+/*
+ * "2026-11-25T08:05:37" (hora local do CD) ou ''.
+ * 08/12: tambem aceita o que a planilha faz com esse texto numa celula que nao esta como texto (@): a Date
+ * (formatada na hora do CD — era o envio que "sumia" da tela) e o numero de serie de data do Sheets
+ * (dias desde 30/12/1899, com a hora em fracao). E "2026-11-25 08:05:37" (com espaco).
+ */
 function cgIso_(v) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(v || '').trim());
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v.getTime())) return '';
+    v = Utilities.formatDate(v, fuso(), "yyyy-MM-dd'T'HH:mm:ss");
+  } else if (typeof v === 'number' && v > 40000 && v < 80000) {
+    v = Utilities.formatDate(new Date(Math.round((v - 25569) * 86400) * 1000), 'UTC', "yyyy-MM-dd'T'HH:mm:ss");
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(v || '').trim());
   if (!m) return '';
   const a = +m[1], me = +m[2], d = +m[3], h = +m[4], mi = +m[5], s = +(m[6] || 0);
   if (a < 2020 || a > 2100 || me < 1 || me > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return '';
@@ -123,6 +134,7 @@ function cgIso_(v) {
 }
 /* Minutos "de relogio" desde 1970, contando a hora local como se fosse UTC: so serve para diferencas. */
 function cgMin_(iso) {
+  if (typeof iso !== 'string') iso = cgIso_(iso);      // 08/12: Date ou numero que veio da planilha
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(iso || ''));
   if (!m) return 0;
   return Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) / 60000);
@@ -586,6 +598,8 @@ function dadosCarga(usuario, params) {
   cgAutoTurno_();
   const snaps = cgSnapshots_();
   const ultimo = snaps[0] || null;
+  // 08/12: linhas gravadas que a leitura nao reconhece (a tela avisa em vermelho em vez de "nenhuma situacao")
+  const ignorados = listar('CARGA_SNAPSHOTS').length - snaps.length;
   const equipe = cgEquipe_();
   const contagem = cgContagemEquipe_(equipe);
   const quadro = cgPessoasDoQuadro_();
@@ -622,7 +636,10 @@ function dadosCarga(usuario, params) {
     cadastro: cgCadastro_(),
     pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; }),
     // 28/11: o Agente Sincronizador (BufferCarga.gs) — o selo "Planilha em dia" / "N alteracoes na fila".
-    buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null
+    buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null,
+    // 08/12: o Diagnostico da Situacao de Carga (so o administrador) e os envios que a leitura nao reconhece
+    admin: ehAdministrador(usuario),
+    snapshotsIgnorados: ignorados
   };
   if (!ultimo) { base.sequencia = cgSequenciaDaTela_([]); base.patio = cgPatioDaTela_([]); return base; }
 
@@ -859,6 +876,11 @@ function cgSugestao_(porDep, ids, atrasado) {
  * data de emissao no futuro.
  */
 function acaoEnviarSituacaoCarga(usuario, params) {
+  // 08/12: o erro do envio fica guardado para o Diagnostico (o gerente nao mandou os logs do Apps Script).
+  try { return cgEnviarSituacao_(usuario, params); }
+  catch (e) { cgGuardarErro_('enviarSituacaoCarga', e, usuario); throw e; }
+}
+function cgEnviarSituacao_(usuario, params) {
   const p = params || {};
   const emitido = cgIso_(p.emitidoEm);
   if (!emitido) throw new Error('Falta a data e a hora de emissão do relatório (o que vem embaixo do título, como 25/11/2026 08:05:37).');
@@ -890,14 +912,16 @@ function acaoEnviarSituacaoCarga(usuario, params) {
     Object.keys(contagem).forEach(function (k) { resumo.equipe[k] = { sep: contagem[k].sep, conf: contagem[k].conf }; });
     resumo.desde = { horas: Math.round(acomp.horas * 1000) / 1000, dep: acomp.desde };
     const json = JSON.stringify(cargas);
+    // 08/12: os pedacos de ate 45 mil caracteres cortam num lugar seguro (ver cgFatiarJson_)
+    const fatias = cgFatiarJson_(json, CG_CELULA_MAX);
     const campos = {
       EMITIDO_EM: emitido, ENVIADO_EM: agora, ENVIADO_POR: quem, ENVIADO_NOME: cgTexto_(usuario.nome || quem, 80),
       ARQUIVO: cgTexto_(p.arquivo, 120), PAGINAS: String(Math.max(0, Math.min(99, Number(p.paginas) || 0))),
       TOTAL_CARGAS: String(cargas.length), NAO_LIDAS: String(Math.max(0, Number(p.naoLidas) || 0) + lidas.recusadas.length),
       ASSINATURA: assinatura, DEPOSITOS: JSON.stringify(depositos), RESUMO: JSON.stringify(resumo),
-      CARGAS: json.slice(0, CG_CELULA_MAX), CARGAS_2: json.slice(CG_CELULA_MAX, 2 * CG_CELULA_MAX), CARGAS_3: json.slice(2 * CG_CELULA_MAX, 3 * CG_CELULA_MAX)
+      CARGAS: fatias[0] || '', CARGAS_2: fatias[1] || '', CARGAS_3: fatias[2] || ''
     };
-    if (json.length > 3 * CG_CELULA_MAX) {
+    if (fatias.length > 3) {
       // Muito grande ate para tres celulas: as cargas vao para um arquivo no Drive (o resumo fica na planilha).
       const arq = pastaDoRegistro('CARGA_SNAPSHOTS', 'envios').createFile(Utilities.newBlob(json, 'application/json', 'situacao-' + emitido.replace(/[^\d]/g, '') + '.json'));
       campos.CARGAS = 'DRIVE:' + arq.getId(); campos.CARGAS_2 = ''; campos.CARGAS_3 = '';
@@ -905,14 +929,204 @@ function acaoEnviarSituacaoCarga(usuario, params) {
     const id = inserir('CARGA_SNAPSHOTS', campos, quem);
     cgArquivarAntigos_(snaps, quem);
     cgMesclarSequencia_(cargas, emitido, quem);
-    return { id: id, resumo: resumo };
+    return { id: id, resumo: resumo, drive: campos.CARGAS.indexOf('DRIVE:') === 0 };
   });
   const r = salvo.resumo;
   let recado = 'Situação de ' + cgBr_(emitido) + ' salva: ' + cargas.length + (cargas.length === 1 ? ' carga' : ' cargas') +
     (r.h24Pend ? ', ' + r.h24Pend + ' de 24 horas por terminar' : '') + '.';
   if (lidas.recusadas.length) recado += ' ' + lidas.recusadas.length + ' linha(s) ficaram de fora.';
-  return { ok: true, id: salvo.id, recado: recado, g: cgGeracao_() };
+  // 08/12: o servidor confere, depois de soltar a trava, se a tela vai ler o que acabou de gravar.
+  const conferencia = cgConferirEnvio_(salvo.id, cargas.length);
+  if (!conferencia.lidoPelaTela) cgGuardarErro_('enviarSituacaoCarga', new Error('gravado mas a tela não lê: ' + conferencia.motivo), usuario);
+  return { ok: true, id: salvo.id, recado: recado, g: cgGeracao_(),
+    envio: { id: String(salvo.id), emitido: emitido, enviado: agora, cargas: cargas.length, recusadas: lidas.recusadas.length,
+      h24Pend: r.h24Pend || 0, drive: !!salvo.drive, conferencia: conferencia } };
 }
+
+/*
+ * 08/12 — OS PEDACOS DO JSON DAS CARGAS (CARGAS, CARGAS_2, CARGAS_3). A celula aceita 50 mil caracteres; cada
+ * pedaco tem ate `max` e corta num lugar seguro: nunca entre as duas metades de um emoji (par substituto) e
+ * nunca de modo que um pedaco comece com o que a planilha come ou troca — ' (marca de texto: some), = + - @
+ * (formula) ou espaco — nem que o anterior termine em espaco. Juntos, os pedacos sao o JSON exato.
+ */
+function cgFatiarJson_(json, max) {
+  const t = String(json || ''), saida = [];
+  let i = 0;
+  const seguro = function (k) {
+    const antes = t.charCodeAt(k - 1);
+    if (/[\s'=+\-@]/.test(t.charAt(k))) return false;
+    if (antes >= 0xD800 && antes <= 0xDBFF) return false;          // o par do emoji ficaria partido
+    return !/\s/.test(t.charAt(k - 1));
+  };
+  while (i < t.length) {
+    let fim = Math.min(t.length, i + max);
+    if (fim < t.length) {
+      let k = fim;
+      while (k > i + 1 && !seguro(k)) k--;
+      if (k > i + 1) fim = k;
+    }
+    saida.push(t.slice(i, fim));
+    i = fim;
+  }
+  return saida;
+}
+
+/* Os ultimos erros do servidor na Situacao de Carga (cache, 6 h): o Diagnostico mostra. */
+function cgGuardarErro_(onde, erro, usuario) {
+  try {
+    const cache = CacheService.getScriptCache();
+    let lista = [];
+    try { lista = JSON.parse(cache.get('cg_erros') || '[]') || []; } catch (x) { lista = []; }
+    lista.push({ em: cgAgoraIso_(), onde: String(onde).slice(0, 40), quem: String((usuario && usuario.email) || '').split('@')[0].slice(0, 40),
+      erro: String((erro && erro.message) || erro).slice(0, 400) });
+    cache.put('cg_erros', JSON.stringify(lista.slice(-8)), 21600);
+  } catch (e) { /* o diagnostico nunca derruba o envio */ }
+}
+function cgErrosGuardados_() {
+  try { return JSON.parse(CacheService.getScriptCache().get('cg_erros') || '[]') || []; } catch (e) { return []; }
+}
+
+/*
+ * 08/12 — CONFERENCIA DEPOIS DO ENVIO. Le a linha gravada direto da planilha (sem copia) e pelo mesmo
+ * caminho da tela (cgSnapshots_). Se a planilha tem e a tela nao le, joga fora a copia do cache e confere
+ * de novo. -> { naPlanilha, lidoPelaTela, reparado, cargasLidas, linha, emitidoBruto, emitidoTipo, motivo }.
+ */
+function cgConferirEnvio_(id, nCargas) {
+  const c = { naPlanilha: false, lidoPelaTela: false, reparado: false, cargasLidas: 0, linha: 0, emitidoBruto: '', emitidoTipo: '', motivo: '' };
+  try {
+    const aba = abaDe('CARGA_SNAPSHOTS');
+    const alvo = linhaDoId(aba, id);
+    const linha = aba.getRange(alvo.linha, 1, 1, alvo.colunas.length).getValues()[0];
+    const em = linha[alvo.colunas.indexOf('EMITIDO_EM')];
+    c.naPlanilha = true;
+    c.linha = alvo.linha;
+    c.emitidoTipo = cgTipoDe_(em);
+    c.emitidoBruto = cgBrutoTexto_(em);
+  } catch (e) { c.motivo = 'a linha não foi achada na planilha: ' + ((e && e.message) || e); }
+  const ler = function () {
+    esquecerLeituras();
+    const snaps = cgSnapshots_();
+    return snaps[0] && String(snaps[0].ID) === String(id) ? snaps[0] : null;
+  };
+  try {
+    let s = ler();
+    if (!s && c.naPlanilha) { descartarCopiaDaTabela_('CARGA_SNAPSHOTS'); s = ler(); c.reparado = !!s; }
+    c.lidoPelaTela = !!s;
+    if (s) {
+      c.cargasLidas = cgCargasDe_(s).length;
+      if (c.cargasLidas !== nCargas) {
+        c.lidoPelaTela = false;
+        c.motivo = 'a tela leu ' + c.cargasLidas + ' de ' + nCargas + ' cargas (o texto das cargas voltou diferente do gravado)';
+      }
+    } else if (c.naPlanilha) {
+      c.motivo = 'a planilha tem a linha ' + c.linha + ', mas a leitura da tela não a reconhece (EMITIDO_EM voltou como ' + c.emitidoTipo + ': ' + c.emitidoBruto + ')';
+    }
+  } catch (e) { c.motivo = 'a releitura falhou: ' + ((e && e.message) || e); }
+  return c;
+}
+function cgTipoDe_(v) {
+  if (v === null) return 'null';
+  const t = Object.prototype.toString.call(v).slice(8, -1);
+  return t === 'Object' ? typeof v : t;
+}
+function cgBrutoTexto_(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? 'Invalid Date' : v.toISOString();
+  return String(v == null ? '' : v).slice(0, 80);
+}
+
+/*
+ * 08/12 — DIAGNOSTICO DA SITUACAO DE CARGA (so o administrador). O que a planilha tem de verdade, o que a
+ * tela le, de qual banco/filial, os fusos, a copia do cache, a fila do buffer, os ultimos erros do servidor
+ * (envios, geracao, medidor de desempenho) e o leitor de PDF do projeto. E assim que se confere em producao.
+ */
+function acaoDiagnosticoCarga(usuario) {
+  exigirPorta_();
+  if (!ehAdministrador(usuario)) return { ok: true, semAcesso: true };
+  const d = { quando: cgAgoraIso_(), build: APP.build, buildCarga: BUILD_CARGA };
+  const tenta = function (fn) { try { return fn(); } catch (e) { return { erro: String((e && e.message) || e).slice(0, 300) }; } };
+  d.filial = tenta(function () { const f = filialAtual(); return { codigo: f.codigo, nome: f.nome, principal: !!f.principal }; });
+  d.banco = tenta(function () {
+    const pl = abrirBanco('CARGA_SNAPSHOTS');
+    return { id: pl.getId(), nome: pl.getName(), fuso: pl.getSpreadsheetTimeZone(), mestre: pl.getId() === idBancoMestre() };
+  });
+  d.fusos = tenta(function () { return { script: Session.getScriptTimeZone(), gsl: fuso(), padrao: FUSO_PADRAO }; });
+  d.aba = tenta(function () {
+    const aba = abaDe('CARGA_SNAPSHOTS');
+    const ul = aba.getLastRow(), uc = aba.getLastColumn();
+    const valores = ul >= 1 && uc >= 1 ? aba.getRange(1, 1, ul, uc).getValues() : [[]];
+    const cab = valores[0].map(function (x) { return String(x).trim().toUpperCase(); });
+    const pos = function (c) { return cab.indexOf(c); };
+    const linhas = [];
+    for (let i = 1; i < valores.length; i++) {
+      if (valores[i].some(function (x) { return x !== '' && x !== null; })) linhas.push({ v: valores[i], n: i + 1 });
+    }
+    const excl = pos('EXCLUIDO') === -1 ? 0 : linhas.filter(function (l) { return marcado(l.v[pos('EXCLUIDO')]); }).length;
+    const val = function (l, c) { return pos(c) === -1 ? '' : l.v[pos(c)]; };
+    const formato = function (col) {
+      if (pos(col) === -1) return '';
+      try { return aba.getRange(Math.max(2, ul), pos(col) + 1).getNumberFormat(); } catch (e) { return '?'; }
+    };
+    return {
+      linhas: linhas.length, vivas: linhas.length - excl, excluidas: excl, maxLinhas: aba.getMaxRows(), maxColunas: aba.getMaxColumns(),
+      colunas: cab.filter(Boolean), faltam: colunasDe('CARGA_SNAPSHOTS').filter(function (c) { return cab.indexOf(c) === -1; }),
+      formatoEmitido: formato('EMITIDO_EM'), formatoCargas: formato('CARGAS'),
+      ultimas: linhas.slice(-3).reverse().map(function (l) {
+        const em = val(l, 'EMITIDO_EM'), env = val(l, 'ENVIADO_EM');
+        const reg = {};
+        cab.forEach(function (c, j) { if (c) reg[c] = textoDaCelula_(c, l.v[j]); });
+        let nCargas = null, erroCargas = '';
+        try { nCargas = cgCargasDe_(reg).length; } catch (e) { erroCargas = String((e && e.message) || e); }
+        const tam = function (c) { const x = val(l, c); return String(x == null ? '' : x).length; };
+        return { linha: l.n, id: String(val(l, 'ID') || ''), excluido: String(val(l, 'EXCLUIDO') || ''),
+          emitidoBruto: cgBrutoTexto_(em), emitidoTipo: cgTipoDe_(em), emitidoLido: cgIso_(em),
+          enviadoBruto: cgBrutoTexto_(env), enviadoTipo: cgTipoDe_(env), por: String(val(l, 'ENVIADO_NOME') || val(l, 'ENVIADO_POR') || '').slice(0, 60),
+          total: String(val(l, 'TOTAL_CARGAS') || ''), tamanhos: { CARGAS: tam('CARGAS'), CARGAS_2: tam('CARGAS_2'), CARGAS_3: tam('CARGAS_3'), RESUMO: tam('RESUMO') },
+          drive: String(val(l, 'CARGAS') || '').indexOf('DRIVE:') === 0, cargasLidas: nCargas, erroCargas: erroCargas };
+      })
+    };
+  });
+  d.tela = tenta(function () {
+    esquecerLeituras();
+    const brutos = listar('CARGA_SNAPSHOTS');
+    const snaps = cgSnapshots_();
+    return { brutos: brutos.length, lidos: snaps.length, ignorados: brutos.length - snaps.length,
+      ultimo: snaps[0] ? { id: String(snaps[0].ID), emitido: cgIso_(snaps[0].EMITIDO_EM), cargas: cgCargasDe_(snaps[0]).length } : null };
+  });
+  d.geracao = tenta(function () {
+    const gt = geracaoTabela('CARGA_SNAPSHOTS');
+    const copia = lerTextoCache('tb|' + gt + '|' + espacoDaTabela('CARGA_SNAPSHOTS') + 'CARGA_SNAPSHOTS');
+    let nCopia = null;
+    try { nCopia = copia ? JSON.parse(copia).length : null; } catch (e) { nCopia = -1; }
+    let propsBytes = 0, nProps = 0;
+    try {
+      const todas = PropertiesService.getScriptProperties().getProperties();
+      Object.keys(todas).forEach(function (k) { nProps++; propsBytes += k.length + String(todas[k]).length; });
+    } catch (e) { propsBytes = -1; }
+    return { dados: geracaoDados(), tabela: gt, cg: cgGeracao_(), copiaNoCache: nCopia, propriedades: { n: nProps, kb: Math.round(propsBytes / 1024) } };
+  });
+  d.erros = tenta(function () {
+    let geracao = null;
+    try { geracao = JSON.parse(CacheService.getScriptCache().get('gsl_erro_geracao') || 'null'); } catch (e) { geracao = null; }
+    if (geracao && geracao.em) geracao.em = Utilities.formatDate(new Date(geracao.em), fuso(), "yyyy-MM-dd'T'HH:mm:ss");
+    let medidor = [];
+    try {
+      medidor = dspTodas_().amostras.filter(function (x) { return !x[7] && (/carga|pdf/i.test(String(x[4]) + ' ' + String(x[5])) || x[3] === 'pdf' || x[3] === 'post'); })
+        .slice(-5).reverse().map(function (x) {
+          return { em: Utilities.formatDate(new Date(x[0]), fuso(), "yyyy-MM-dd'T'HH:mm:ss"), quem: x[1], nome: x[3] + ':' + x[4] + (x[5] ? ':' + x[5] : ''), via: x[12], erro: x[13] };
+        });
+    } catch (e) { medidor = []; }
+    return { servidor: cgErrosGuardados_().slice().reverse(), geracao: geracao, medidor: medidor };
+  });
+  d.buffer = tenta(function () { return typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null; });
+  d.leitor = ['leitor', 'trabalhador'].map(function (q) {
+    return tenta(function () {
+      const x = cgLeitorPdfDoArquivo_(CG_LEITOR_PDF[q]);
+      return { qual: q, ok: x.ok !== false, erro: x.erro || '', versao: x.versao || '', carimbo: x.carimbo || '', bytes: x.bytes || 0, b64: x.b64 ? x.b64.length : 0 };
+    });
+  });
+  return { ok: true, diag: d };
+}
+
 
 /* Os envios mais antigos passam as cargas para o Drive: a planilha fica leve (o resumo continua nela). */
 function cgArquivarAntigos_(snaps, quem) {

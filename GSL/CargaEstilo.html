@@ -9,7 +9,7 @@
    tela aberta o fundo animado do GSL some (html.cg-ativo).
    Chrome 109: sem color-mix, sem :has, sem aninhamento.
    ===================================================================== */
-:root { --gsl-carga-estilo: '2026.12.08'; }
+:root { --gsl-carga-estilo: '2026.12.09'; }
 .cg {
   --cg-navy: #111785; --cg-navy-2: #1e27a8; --cg-azul: #3949d6; --cg-azul-claro: #6573f0;
   --cg-ceu: #4fb6e8; --cg-amarelo: #fbb917; --cg-amarelo-tenue: #fff4d6; --cg-verde: #1e9e57; --cg-verde-tenue: #e3f5ea;
@@ -84,6 +84,9 @@ html.cg-ativo .ceu { display: none; }
 .cg-buf::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .9; }
 .cg-buf.ok { background: rgba(30, 158, 87, .25); color: #c9f5dc; }
 .cg-buf.fila { background: rgba(251, 185, 23, .25); color: #ffe7a6; }
+/* 09/12: o selo do Firebase (ao vivo pelo Firestore) e os botoes de migrar/exportar do Diagnostico */
+.cg-buf.cg-fb.ok::before { box-shadow: 0 0 0 3px rgba(30, 158, 87, .35); }
+.cg-fb-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
 button.cg-buf { cursor: pointer; }
 button.cg-buf:hover { background: rgba(251, 185, 23, .4); }
 button.cg-buf:disabled { cursor: progress; opacity: .8; }

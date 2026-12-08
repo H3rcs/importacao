@@ -470,7 +470,7 @@ function cgFaixasAmarelas(ops, lib, vp) {
  * 28/11 — AGENTE SINCRONIZADOR: o servidor grava na memoria dele e a planilha recebe tudo a cada 5 min
  * (BufferCarga.gs). O selo do cabecalho diz "Planilha em dia" ou "N alteracoes na fila · Sincronizar".
  */
-const BUILD_CARGA_TELA = '2026.12.08';
+const BUILD_CARGA_TELA = '2026.12.09';
 const CG = {
   aba: lerLocal('gsl_carga_aba') || 'cargas', filtro: 'todas', fDep: '', fBox: '', fVeic: '', fGargalo: '', ordem: 'prioridade', busca: '',
   turno: cgTurnoGuardado(), funcao: '', buscaPessoa: '',
@@ -680,6 +680,8 @@ function pintarCarga(r) {
   document.documentElement.classList.add('cg-ativo');
   cgVigiarSaida();
   cgLigarRelogio();
+  /* 09/12: o Firebase (ligado pelo servidor): escuta o Firestore no lugar da pergunta de 6 em 6 s */
+  if (cgFbLigado()) cgFbIniciar(); else if (CG_FB.estado !== 'desligado') cgFbSair();
   const s = CG.dados.snapshot;
   el('subtitulo-pagina').textContent = s ? (CG.hist ? 'Histórico: situação de ' : 'Relatório emitido ') + cgDiaHora(s.emitido) + ' · ' + (CG.dados.filial || '') : (CG.dados.filial || '');
   el('acoes-topo').innerHTML = '';
@@ -771,6 +773,7 @@ function cgCorpoSeguro() {
  * so para quem edita). As alteracoes ja estao salvas no servidor; a planilha recebe a cada 5 minutos.
  * Atualiza sozinho a cada pergunta ao vivo (r.buf) e a cada gravacao (r.buf na resposta da acao). */
 function cgSeloBufferHtml() {
+  if (cgFbLigado() && !CG.hist) return cgFbSeloHtml();      /* 09/12: com o Firebase, o selo e o do ao vivo */
   const b = CG.buf;
   if (!b || CG.hist) return '';
   const p = Number(b.p) || 0;
@@ -783,7 +786,7 @@ function cgSeloBufferHtml() {
   return `<span class="cg-buf fila" id="cg-buf" title="${esc(dica)}">${txt}</span>`;
 }
 function cgAtualizarSeloBuffer(b) {
-  if (!b || typeof b !== 'object') return;
+  if (!b || typeof b !== 'object' || cgFbLigado()) return;
   CG.buf = { a: b.a, p: Number(b.p) || 0 };
   const atual = el('cg-buf');
   if (!atual || CG_SINCRONIZANDO) return;
@@ -1423,13 +1426,18 @@ function cgMover(k, destino) {
     destino: destino ? { dep: destino.dep, papel: destino.papel, andar: destino.andar >= 0 ? destino.andar : '', rua: rua || '' } : null };
   // 27/11: EDICAO — o arrasto (e o menu da pessoa) so muda a tela; o Salvar manda tudo de uma vez.
   if (cgEdicaoLigada()) { cgAnotar({ tipo: 'mover', pessoa: params.pessoa, destino: params.destino }); return; }
-  cgAoVivo('moverPessoaCarga', params, () => {
+  const aplicar = () => {
     const lista = (CG.dados.equipe || []).filter((x) => x.k !== k);
     const mesmo = atual && destino && atual.dep === destino.dep && atual.papel === destino.papel;
     if (destino) lista.push({ k: k, nome: p.nome, funcao: p.funcao || '', equipe: p.equipe || '', dep: destino.dep, papel: destino.papel, andar: destino.andar >= 0 ? destino.andar : -1,
       rua: rua || 0, desde: mesmo ? atual.desde : '' });
     CG.dados.equipe = lista;
-  }, () => { CG.dados.equipe = antes; }, destino ? cgNomeCurto(p.nome) + ' → ' + cgNomeDep(destino.dep) + (destino.andar >= 1 ? ' (' + cgNomeAndar(destino.andar) + ')' : '') : cgNomeCurto(p.nome) + ' voltou para disponíveis');
+  };
+  const desfazer = () => { CG.dados.equipe = antes; };
+  const recado = destino ? cgNomeCurto(p.nome) + ' → ' + cgNomeDep(destino.dep) + (destino.andar >= 1 ? ' (' + cgNomeAndar(destino.andar) + ')' : '') : cgNomeCurto(p.nome) + ' voltou para disponíveis';
+  /* 09/12: com o Firebase, direto no Firestore (transacao); as outras telas veem na hora */
+  if (cgFbPodeGravar()) { cgFbOtimista(aplicar, desfazer, () => cgFbMoverPessoa(params.pessoa, params.destino), recado); return; }
+  cgAoVivo('moverPessoaCarga', params, aplicar, desfazer, recado);
 }
 
 /* ---------------- CARRINHOS (Miudeza) — as paleteiras e os check-outs estao na fase 2 (cgPoolEquipHtml) ---------------- */
@@ -1456,6 +1464,11 @@ function cgEquipEstado(idPool, numero, estado, obs) {
   const e = (CG.dados.equipamentos || []).find((x) => cgPoolDoEquip(x) === idPool && x.numero === numero);
   if (!e || e.estado === estado) return;
   const antes = { estado: e.estado, obs: e.obs }, pool = cgPoolInfo(idPool);
+  if (cgFbPodeGravar() && e.id) {
+    cgFbOtimista(() => { e.estado = estado; e.obs = estado === 'MANUTENCAO' ? (obs || '') : ''; }, () => { e.estado = antes.estado; e.obs = antes.obs; },
+      () => cgFbEquipEstado(e, estado, obs), cgNomeEquip(e) + ': ' + (CG_ESTADO_NOME[estado] || estado).toLowerCase() + '.');
+    return;
+  }
   cgAoVivo('equipamentoCarga', { tipo: pool.tipo, dep: pool.tipo === 'CHECKOUT' ? pool.dep : '', numero: numero, estado: estado, obs: obs || '' },
     () => { e.estado = estado; e.obs = estado === 'MANUTENCAO' ? (obs || '') : ''; },
     () => { e.estado = antes.estado; e.obs = antes.obs; });
@@ -1608,6 +1621,7 @@ async function cgSalvarEdicao() {
   const ops = E.ops.map((o) => ({ tipo: o.tipo, pessoa: o.pessoa, destino: o.destino || null, falta: o.falta, de: o.de === undefined ? null : o.de }));
   // Canal barrado: o Salvar vai pela pagina (POST), como qualquer gravacao; a pagina volta com a tela atualizada.
   if (CANAL_BARRADO) { CG.edicao = null; try { await agir('edicaoEquipeCarga', { ops: ops }); } catch (e) { CG.edicao = E; cgDesenhar(); } return; }
+  if (cgFbPodeGravar() && ops.length <= CG_FB_LOTE_MAX) return cgFbSalvarEdicao(E, ops);
   CG_SALVANDO = true; CG.pendentes++;
   const b = el('cg-salvar-edicao'); if (b) { b.disabled = true; b.textContent = 'Salvando…'; }
   try {
@@ -1703,6 +1717,7 @@ function cgLigarRelogio() {
 function cgDesligar() {
   if (CG.timer) { clearInterval(CG.timer); CG.timer = 0; }
   CG_VIVO.parar();
+  if (typeof cgFbPararDeOuvir === 'function') cgFbPararDeOuvir();     /* 09/12: fora da tela, o Firestore para de mandar */
   document.documentElement.classList.remove('cg-ativo', 'cg-tv', 'cg-arrastando');
   CG.tv = false; CG.desenhadoEm = 0;
   if (CG.observador) { CG.observador.disconnect(); CG.observador = null; }
@@ -1723,6 +1738,8 @@ async function cgTique() {
   }
   if (CG.tv && CG.tvGiro && Date.now() - CG.tvGiro > 25000 && !document.hidden) cgGirarTv();
   if (document.hidden || CANAL_BARRADO || CG.pendentes || CG.arrastando) return;
+  /* 09/12: com o Firebase ao vivo a mudanca chega sozinha (onSnapshot); a tela que ficou ocupada redesenha agora */
+  if (cgFbPronto()) { if (CG_FB.sujo) cgFbRedesenhar(); return; }
   const quieto = Date.now() - (typeof ULTIMA_ATIVIDADE === 'number' ? ULTIMA_ATIVIDADE : Date.now());
   CG_VIVO.passo(CG.tv ? CG_VIVO.intervalo : (quieto > 45 * 60000 ? Infinity : (quieto > 10 * 60000 ? 60000 : CG_VIVO.intervalo)));
 }
@@ -1974,15 +1991,18 @@ function cgConferirEmissao() {
   b.disabled = !!motivo;
   b.title = motivo;
 }
-function cgSalvarLeitura() {
+async function cgSalvarLeitura() {
   const r = CG.leitura;
   if (!r) return;
-  agir('enviarSituacaoCarga', {
+  const params = {
     emitidoEm: cgEmitidoDaJanela(), arquivo: r.arquivo || '', paginas: r.paginas || 0,
     depositos: r.depositos.map((d) => ({ id: d.id, nome: d.nome })),
     naoLidas: r.problemas.filter((x) => !x.parcial).length,
     cargas: r.cargas.map((c) => ({ nro: c.nro, nome: c.nome, veiculo: c.veiculo, box: c.box, h24: !!c.h24, d: c.d }))
-  }, 'Situação de carga salva').then((resposta) => cgConfirmarEnvio(resposta), (e) => {
+  };
+  /* 09/12: com o Firebase o envio vai direto para o Firestore (false = envio anterior antigo no Drive: pelo servidor) */
+  if (cgFbPodeGravar() && (await cgFbSalvarLeitura(params)) !== false) return;
+  agir('enviarSituacaoCarga', params, 'Situação de carga salva').then((resposta) => cgConfirmarEnvio(resposta), (e) => {
     // 27/11: a recusa fica na janela (o aviso que some em 7 s passava despercebido: "nao aconteceu nada")
     const p = el('cg-previa');
     if (!p || el('janela').classList.contains('oculto')) return;
@@ -2134,6 +2154,7 @@ function cgMostrarDiagnostico(r, erro) {
   partes.push(secao('Últimos erros do servidor', errosSrv.length ? errosSrv : [t('Nenhum', 'nas últimas 6 horas')]));
   partes.push(secao('Leitor de PDF no projeto', (d.leitor || []).map((l) => t(l.qual === 'leitor' ? 'LeitorPdf.html' : 'LeitorPdfTrabalhador.html',
     l.erro ? l.erro : 'versão ' + l.versao + ' · carimbo ' + l.carimbo + ' · ' + Math.round(l.b64 / 1024) + ' KB', !!l.erro || !l.ok))));
+  if (d.firebase && !d.firebase.erro) partes.splice(1, 0, cgFbDiagHtml(d.firebase));      /* 09/12 */
   abrirJanela('Diagnóstico da Situação de Carga', `<div class="cg-diag"><p class="dica">Conferido em ${esc(cgDataBr(d.quando, true))}. Linha vermelha = o que está fora do esperado.</p>
     ${partes.join('')}<h4>Leitor de PDF neste computador</h4><div id="cg-diag-leitor"><p class="dica">Clique em "Testar leitor de PDF".</p></div></div>`, rodape);
 }
@@ -2282,12 +2303,16 @@ function cgMarcarFalta(k, marcar) {
   const p = cgPessoa(k);
   if (cgEdicaoLigada()) { cgAnotar({ tipo: 'falta', pessoa: { k: k, nome: p.nome, equipe: p.equipe || '' }, falta: !!marcar }); return; }
   const antes = { faltas: (CG.dados.faltas || []).slice(), equipe: (CG.dados.equipe || []).slice() };
-  cgAoVivo('presencaCarga', { pessoa: { k: k, nome: p.nome, equipe: p.equipe || '' }, falta: !!marcar }, () => {
+  const aplicar = () => {
     if (marcar) {
       CG.dados.faltas = (CG.dados.faltas || []).concat([{ k: k, nome: p.nome, equipe: p.equipe || '', turno: cgTurnoDaEquipeCli(p.equipe), data: cgDiaDoTurnoCli(cgTurnoDaEquipeCli(p.equipe)), porNome: (CG.dados.voce || {}).nome || '' }]);
       CG.dados.equipe = (CG.dados.equipe || []).filter((x) => x.k !== k);
     } else CG.dados.faltas = (CG.dados.faltas || []).filter((f) => !(f.k === k && f.data === cgDiaDoTurnoCli(f.turno)));
-  }, () => { CG.dados.faltas = antes.faltas; CG.dados.equipe = antes.equipe; });
+  };
+  const desfazer = () => { CG.dados.faltas = antes.faltas; CG.dados.equipe = antes.equipe; };
+  const pessoa = { k: k, nome: p.nome, equipe: p.equipe || '' };
+  if (cgFbPodeGravar()) { cgFbOtimista(aplicar, desfazer, () => cgFbMarcarFalta(pessoa, !!marcar)); return; }
+  cgAoVivo('presencaCarga', { pessoa: pessoa, falta: !!marcar }, aplicar, desfazer);
 }
 /* A passagem que falta confirmar ou marcar ciente agora (na sobreposicao dos turnos). */
 function cgPassagemDeAgora() {
@@ -4253,5 +4278,792 @@ function cgImprimirBoxes(so) {
   const css = CG_QUADRO_CSS_IMPRESSAO + `
     table.ctl td, table.resumo td { text-align: left; white-space: normal; } table.resumo { width: auto; min-width: 260px; } table.resumo td:last-child { text-align: right; font-weight: 700; }`;
   pnImprimirRelatorio(so === 'mapa' ? 'Situação dos BOXs' : 'Controle dos boxes', sub, so === 'mapa' ? mapa : resumo + mapa + tabela, css);
+}
+/*
+ * ================= FIREBASE (09/12) =================
+ * Com FIREBASE_CARGA_ATIVO = SIM (dados.firebase vem preenchido), a Situacao de Carga:
+ *   - entra no Firebase com o token personalizado que o servidor assina depois do PIN (acao tokenFirebase;
+ *     persistencia so em memoria: computador dividido nao guarda a conta) e pede outro antes de 1 h;
+ *   - ESCUTA as 11 colecoes CARGA_* da filial (onSnapshot) no lugar da pergunta de 6 em 6 s: a mudanca de
+ *     outra pessoa na equipe, nas faltas e nos equipamentos aparece na hora, sem ir ao servidor; nas outras
+ *     tabelas a tela busca o servidor (que le o Firestore) para refazer as contas;
+ *   - GRAVA DIRETO no Firestore (transacao, conferida pelas regras firebase/firestore.rules) mover pessoa,
+ *     a alocacao em lote, a falta, o estado de paleteira/check-out/carrinho e o envio do PDF. O resto
+ *     continua acao do servidor (que grava no Firestore pela API).
+ * Se o SDK nao abrir (rede) ou o Firebase recusar a entrada, a tela segue como antes: grava pelo servidor e
+ * pergunta a geracao (o selo diz "Firebase fora"). O SDK vem do proprio projeto (FirebaseSdk.html, acao
+ * sdkFirebase) e fica guardado no navegador; a gstatic e so a reserva.
+ */
+const CG_FB_TABELAS = ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA',
+  'CARGA_PASSAGEM', 'CARGA_BOXES', 'CARGA_CARREGAMENTO', 'CARGA_PESSOAS', 'CARGA_ALOCACOES', 'CARGA_CADASTRO'];
+const CG_FB_LOCAIS = { CARGA_EQUIPE: 1, CARGA_EQUIPAMENTOS: 1, CARGA_PRESENCA: 1 };   /* redesenhadas na hora, sem o servidor */
+const CG_FB_SDK_GUARDADO = 'gsl_firebase_sdk';
+const CG_FB_PARTE = 300000;          /* caracteres por pedaco das cargas (o documento aceita 1 MiB) */
+const CG_FB_LOTE_MAX = 150;          /* alteracoes da alocacao em lote numa transacao so */
+const CG_FB = { estado: 'desligado', erro: '', origem: '', cache: '', app: null, auth: null, db: null, filial: '', uid: '', email: '',
+  validoAte: 0, renovar: 0, ouvindo: '', parar: [], docs: {}, prontas: {}, sujo: false, refazer: 0, conectando: null, ultimaMudanca: 0, medidas: [] };
+window.__cgFb = CG_FB;
+
+function cgFbLigado() { return !!(CG.dados && CG.dados.firebase && CG.dados.firebase.ativo); }
+function cgFbPronto() { return CG_FB.estado === 'ao-vivo' && !!CG_FB.db && CG_FB.ouvindo === CG_FB.filial; }
+function cgFbPodeGravar() { return cgFbPronto() && !!(CG.dados && CG.dados.podeEditar) && !CG.hist && !CANAL_BARRADO; }
+function cgFbExcluido(v) { return /^(SIM|S|X|V|TRUE|VERDADEIRO|1)$/i.test(String(v == null ? '' : v).trim()); }
+function cgFbDoisDig(n) { return String(n).padStart(2, '0'); }
+function cgFbIsoAgora() { const d = new Date(); return d.getFullYear() + '-' + cgFbDoisDig(d.getMonth() + 1) + '-' + cgFbDoisDig(d.getDate()) + 'T' + cgFbDoisDig(d.getHours()) + ':' + cgFbDoisDig(d.getMinutes()) + ':' + cgFbDoisDig(d.getSeconds()); }
+function cgFbCarimboAgora() { const i = cgFbIsoAgora(); return i.slice(8, 10) + '/' + i.slice(5, 7) + '/' + i.slice(0, 4) + ' ' + i.slice(11); }
+function cgFbOrdem() { return Date.now() * 1000 + Math.floor(Math.random() * 1000); }
+function cgFbNovoId(tabela) { return tabela.slice(0, 3).toUpperCase() + '-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(Math.random() * 46656).toString(36).toUpperCase(); }
+function cgFbIdChave(partes) { return partes.map((x) => String(x || '')).join('_').replace(/[^\w#-]/g, '_').slice(0, 120); }
+function cgFbTexto(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+function cgFbQuem() { return { email: CG_FB.email || String(((CG.dados || {}).voce || {}).email || ''), nome: String(((CG.dados || {}).voce || {}).nome || '') }; }
+function cgFbRef(tabela, id) {
+  const F = window.GSLFirebase;
+  return id === undefined ? F.doc(CG_FB.db, 'filiais', CG_FB.filial, 'carga', tabela) : F.doc(CG_FB.db, 'filiais', CG_FB.filial, 'carga', tabela, 'linhas', id);
+}
+/* O documento da tabela sobe junto com cada gravacao (as regras conferem: em = hora do servidor). */
+function cgFbMeta(tx, tabela, extra) {
+  const F = window.GSLFirebase;
+  tx.set(cgFbRef(tabela), Object.assign({ g: F.increment(1), em: F.serverTimestamp(), por: cgFbQuem().email }, extra || {}), { merge: true });
+}
+/* A linha inteira (todas as colunas em texto, _ord, os carimbos), como o servidor grava. */
+function cgFbLinha(campos, antes, quem) {
+  const agora = cgFbCarimboAgora();
+  const vivo = antes && !cgFbExcluido(antes.EXCLUIDO);
+  const r = { CRIADO_EM: vivo ? String(antes.CRIADO_EM || agora) : agora, CRIADO_POR: vivo ? String(antes.CRIADO_POR || quem) : quem };
+  Object.keys(campos).forEach((k) => { r[k] = String(campos[k] == null ? '' : campos[k]); });
+  r.ATUALIZADO_EM = agora; r.ATUALIZADO_POR = quem; r.EXCLUIDO = 'NAO';
+  r._ord = vivo && antes._ord ? antes._ord : cgFbOrdem();
+  return r;
+}
+
+/* ---------------- O SDK ---------------- */
+async function cgFbSdk() {
+  if (window.GSLFirebase) return 'pagina';
+  const info = (CG.dados.firebase || {}).sdk || {};
+  try {
+    const g = JSON.parse(localStorage.getItem(CG_FB_SDK_GUARDADO) || 'null');
+    if (g && g.b64 && g.sha && g.sha === info.sha) { cgRodarScript(await cgDescomprimir(g.b64)); if (window.GSLFirebase) return 'navegador'; }
+  } catch (e) { try { localStorage.removeItem(CG_FB_SDK_GUARDADO); } catch (x) {} }
+  const motivos = [];
+  try {
+    const r = await executarAcaoSrv('sdkFirebase', {});
+    if (!r || r.ok === false || !r.b64) throw new Error((r && r.erro) || 'o servidor não mandou o SDK');
+    cgRodarScript(await cgDescomprimir(r.b64));
+    if (!window.GSLFirebase) throw new Error('o SDK veio incompleto');
+    try { localStorage.setItem(CG_FB_SDK_GUARDADO, JSON.stringify({ sha: r.sha, b64: r.b64 })); } catch (e) { /* sem espaco: vem do servidor de novo */ }
+    return 'servidor';
+  } catch (e) { motivos.push('projeto: ' + ((e && e.message) || e)); }
+  /* reserva: a gstatic (o modulo oficial do Google), quando a rede deixa */
+  try {
+    const v = info.versao || '13.3.0', base = 'https:\/\/www.gstatic.com\/firebasejs\/' + v + '\/';
+    const mods = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map((f) => import(base + f)));
+    window.GSLFirebase = Object.assign({ versao: mods[0].SDK_VERSION }, mods[0], mods[1], mods[2]);
+    return 'gstatic';
+  } catch (e) { motivos.push('gstatic: ' + ((e && e.message) || e)); }
+  throw new Error('Não consegui carregar o Firebase (' + motivos.join(' · ') + ').');
+}
+
+/* ---------------- ENTRAR ---------------- */
+async function cgFbToken() {
+  const r = await executarAcaoSrv('tokenFirebase', {});
+  if (!r || r.ok === false || !r.token) throw new Error((r && r.erro) || 'o servidor não mandou o token do Firebase');
+  return r;
+}
+function cgFbBanco(F, tk) {
+  let db = null;
+  if (!tk.emulador) {
+    try { db = F.initializeFirestore(CG_FB.app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); CG_FB.cache = 'persistente'; }
+    catch (e) { db = null; }
+  }
+  if (!db) { db = F.initializeFirestore(CG_FB.app, { localCache: F.memoryLocalCache() }); CG_FB.cache = 'memória'; }
+  if (tk.emulador && tk.emulador.firestore) {
+    const p = tk.emulador.firestore.split(':');
+    F.connectFirestoreEmulator(db, p[0], Number(p[1]));
+  }
+  return db;
+}
+async function cgFbEntrar() {
+  const F = window.GSLFirebase;
+  const tk = await cgFbToken();
+  if (!CG_FB.app) {
+    CG_FB.app = F.initializeApp(tk.config, 'gsl-carga');
+    CG_FB.auth = F.initializeAuth(CG_FB.app, { persistence: F.inMemoryPersistence });
+    if (tk.emulador && tk.emulador.auth) F.connectAuthEmulator(CG_FB.auth, 'http:\/\/' + tk.emulador.auth, { disableWarnings: true });
+    CG_FB.db = cgFbBanco(F, tk);
+  }
+  await F.signInWithCustomToken(CG_FB.auth, tk.token);
+  CG_FB.uid = tk.uid; CG_FB.validoAte = tk.validoAte || (Date.now() + 3600000);
+  CG_FB.email = String(((CG.dados || {}).voce || {}).email || '').toLowerCase();
+  clearTimeout(CG_FB.renovar);
+  /* o token novo (com os niveis de agora) 10 min antes de 1 h */
+  CG_FB.renovar = setTimeout(() => { cgFbEntrar().catch((e) => cgFbFalhou(e)); }, Math.max(60000, CG_FB.validoAte - Date.now() - 600000));
+}
+function cgFbFalhou(e) {
+  CG_FB.estado = 'fora'; CG_FB.erro = String((e && e.message) || e).slice(0, 300);
+  try { console.warn('GSL Firebase:', e); } catch (x) {}
+  if (typeof medirEvento === 'function') medirEvento('carga', 'firebase:falhou', 0, false, CG_FB.erro.slice(0, 200));
+  cgFbAtualizarSelo();
+}
+/* Liga (ou religa na filial nova). Idempotente: pintarCarga chama a cada pintura. */
+function cgFbIniciar() {
+  if (!cgFbLigado() || MODO_LOCAL) return;
+  const filial = CG.dados.firebase.filial;
+  if (CG_FB.conectando) return;
+  if (cgFbPronto() && CG_FB.filial === filial) return;
+  CG_FB.filial = filial;
+  const t0 = performance.now();
+  CG_FB.estado = 'conectando'; cgFbAtualizarSelo();
+  CG_FB.conectando = (async () => {
+    CG_FB.origem = await cgFbSdk();
+    if (!CG_FB.auth || !CG_FB.auth.currentUser) await cgFbEntrar();
+    cgFbOuvir();
+    CG_FB.estado = 'ao-vivo'; CG_FB.erro = '';
+    if (typeof medirEvento === 'function') medirEvento('carga', 'firebase:conectar:' + CG_FB.origem, performance.now() - t0, true);
+    cgFbAtualizarSelo();
+  })().catch((e) => cgFbFalhou(e)).finally(() => { CG_FB.conectando = null; });
+}
+
+/* ---------------- ESCUTAR ---------------- */
+function cgFbPararDeOuvir() {
+  CG_FB.parar.forEach((p) => { try { p(); } catch (e) {} });
+  CG_FB.parar = []; CG_FB.ouvindo = ''; CG_FB.prontas = {};
+}
+function cgFbOuvir() {
+  const F = window.GSLFirebase;
+  cgFbPararDeOuvir();
+  const filial = CG_FB.filial;
+  CG_FB.docs = {};
+  CG_FB_TABELAS.forEach((t) => {
+    const col = F.collection(CG_FB.db, 'filiais', filial, 'carga', t, 'linhas');
+    CG_FB.parar.push(F.onSnapshot(col, (snap) => cgFbMudou(t, snap, filial), (e) => cgFbErroOuvir(t, e)));
+  });
+  CG_FB.ouvindo = filial;
+}
+function cgFbErroOuvir(t, e) {
+  const codigo = String((e && e.code) || '');
+  /* permissao mudou (nivel tirado, ou token velho): um token novo, uma vez; se nao, volta para o servidor */
+  if (/permission/.test(codigo) && !CG_FB.tentouDeNovo) {
+    CG_FB.tentouDeNovo = true;
+    cgFbEntrar().then(() => cgFbOuvir()).catch((x) => cgFbFalhou(x));
+    return;
+  }
+  cgFbPararDeOuvir();
+  cgFbFalhou(new Error('a escuta de ' + t + ' parou: ' + ((e && e.message) || e)));
+}
+function cgFbLinhasDe(t) {
+  const m = CG_FB.docs[t] || {};
+  return Object.keys(m).map((id) => Object.assign({ ID: id }, m[id])).sort((a, b) => (Number(a._ord || 0) - Number(b._ord || 0)) || (a.ID < b.ID ? -1 : 1));
+}
+function cgFbMudou(t, snap, filial) {
+  if (filial !== CG_FB.filial) return;
+  const m = CG_FB.docs[t] || (CG_FB.docs[t] = {});
+  const primeira = !CG_FB.prontas[t];
+  snap.docChanges().forEach((ch) => {
+    if (ch.type === 'removed') delete m[ch.doc.id];
+    else m[ch.doc.id] = ch.doc.data();
+  });
+  CG_FB.prontas[t] = true;
+  CG_FB.tentouDeNovo = false;
+  /* a primeira leitura e o que a tela ja tem (veio do servidor); a gravacao desta tela ainda nao confirmada tambem */
+  if (primeira || snap.metadata.hasPendingWrites || !snap.docChanges().length) return;
+  CG_FB.ultimaMudanca = Date.now();
+  if (CG_FB_LOCAIS[t]) cgFbAplicarLocal(t);
+  cgFbRefazerDepois(CG_FB_LOCAIS[t] ? 1500 : 300);
+}
+/* Equipe, faltas e equipamentos: refeitos aqui (as mesmas contas do Carga.gs) e a tela redesenha na hora. */
+function cgFbAplicarLocal(t) {
+  const vivo = CG.vivo || CG.dados;
+  if (!vivo || CG.hist) { CG_FB.sujo = true; return; }
+  const linhas = cgFbLinhasDe(t).filter((r) => !cgFbExcluido(r.EXCLUIDO));
+  if (t === 'CARGA_EQUIPE') vivo.equipe = cgFbEquipe(linhas);
+  else if (t === 'CARGA_PRESENCA') vivo.faltas = cgFbFaltas(linhas);
+  else if (t === 'CARGA_EQUIPAMENTOS') vivo.equipamentos = cgFbEquipamentos(linhas);
+  if (cgEditando() && t !== 'CARGA_EQUIPAMENTOS') cgReaplicarEdicao({ equipe: vivo.equipe || [], faltas: vivo.faltas || [] });
+  else if (CG.dados !== vivo) { CG.dados.equipe = vivo.equipe; CG.dados.faltas = vivo.faltas; CG.dados.equipamentos = vivo.equipamentos; }
+  esquecerTela('carga');
+  cgFbRedesenhar();
+}
+function cgFbOcupada() {
+  const janelaAberta = el('janela') && !el('janela').classList.contains('oculto');
+  return CG.pendentes || CG.arrastando || CG.seqArrasto || janelaAberta;
+}
+function cgFbRedesenhar() {
+  if (paginaAtual !== 'carga' || !el('cg')) return;
+  if (cgFbOcupada()) { CG_FB.sujo = true; return; }
+  CG_FB.sujo = false;
+  cgDesenhar();
+}
+/* O resto das contas (indicadores, sequencia, patio...) vem do servidor, que le o Firestore. */
+function cgFbRefazerDepois(ms) {
+  clearTimeout(CG_FB.refazer);
+  CG_FB.refazer = setTimeout(async () => {
+    if (paginaAtual !== 'carga' || !el('cg')) return;
+    if (cgFbOcupada()) { cgFbRefazerDepois(1500); return; }
+    try { await cgMudouLaFora(); } catch (e) { /* a proxima mudanca tenta de novo */ }
+  }, ms);
+}
+function cgFbEquipe(linhas) {
+  return linhas.map((r) => ({ id: r.ID, k: String(r.PESSOA || ''), nome: String(r.NOME || ''), funcao: String(r.FUNCAO || ''), equipe: String(r.EQUIPE || ''),
+    dep: String(r.DEPOSITO || ''), papel: String(r.PAPEL || ''), andar: r.ANDAR === '' || r.ANDAR == null ? -1 : Number(r.ANDAR),
+    desde: String(r.DESDE || ''), por: String(r.ATUALIZADO_POR || r.CRIADO_POR || ''), rua: r.RUA === '' || r.RUA == null ? 0 : (Number(r.RUA) || 0) }))
+    .filter((x) => x.k && x.dep);
+}
+function cgFbFaltas(linhas) {
+  const hoje = cgDiaCli(0), ontem = cgDiaCli(-1);
+  return linhas.filter((r) => String(r.STATUS) === 'FALTA').map((r) => {
+    const turno = cgTurnoDaEquipeCli(r.EQUIPE), ativa = String(r.DATA) === cgDiaDoTurnoCli(turno);
+    return { id: r.ID, k: String(r.PESSOA), nome: String(r.NOME || ''), equipe: String(r.EQUIPE || ''), turno: turno, data: String(r.DATA),
+      por: String(r.CRIADO_POR || ''), porNome: String(r.POR_NOME || ''), em: String(r.CRIADO_EM || ''), ativa: ativa,
+      vale: ativa || String(r.DATA) === hoje || String(r.DATA) === ontem };
+  }).filter((f) => f.vale).map((f) => { delete f.vale; return f; });
+}
+function cgFbEquipamentos(linhas) {
+  const saida = [];
+  cgPools().forEach((pool) => {
+    const minhas = linhas.filter((r) => String(r.TIPO) === pool.tipo && (pool.tipo !== 'CHECKOUT' || String(r.DEPOSITO || '') === pool.dep))
+      .sort((a, b) => Number(a.NUMERO) - Number(b.NUMERO));
+    if (!minhas.length) {
+      for (let i = 1; i <= (pool.padrao || 0); i++) saida.push({ id: '', tipo: pool.tipo, pool: pool.id, numero: i, estado: 'LIVRE', dep: pool.dep, obs: '', quando: '', por: '' });
+      return;
+    }
+    minhas.forEach((r) => {
+      if (Number(r.NUMERO) < 1) return;
+      let estado = CG_EQUIP_ESTADOS.indexOf(String(r.ESTADO)) !== -1 ? String(r.ESTADO) : 'LIVRE';
+      if (pool.papel && estado === 'USO') estado = 'LIVRE';
+      saida.push({ id: r.ID, tipo: pool.tipo, pool: pool.id, numero: Number(r.NUMERO), estado: estado, dep: pool.dep,
+        obs: String(r.OBSERVACAO || ''), quando: String(r.ATUALIZADO_EM || ''), por: String(r.ATUALIZADO_POR || '') });
+    });
+  });
+  return saida;
+}
+
+/* ---------------- GRAVAR DIRETO ---------------- */
+/* Como o cgAoVivo: a tela muda na hora; a transacao confere e grava; recusou, volta. */
+async function cgFbOtimista(aplicar, desfazer, fazer, recado) {
+  aplicar(); cgDesenhar();
+  CG.pendentes++;
+  const t0 = performance.now();
+  try {
+    const r = await fazer();
+    CG_FB.medidas.push(Math.round(performance.now() - t0)); if (CG_FB.medidas.length > 20) CG_FB.medidas.shift();
+    if (typeof medirEvento === 'function') medirEvento('gravar', 'firebase', performance.now() - t0, true);
+    esquecerTela('carga');
+    if (paginaAtual === 'carga') cgDesenhar();
+    if (r && r.recado) avisar(r.recado, !!r.erro); else if (recado) avisar(recado);
+    return r || true;
+  } catch (e) {
+    desfazer();
+    if (paginaAtual === 'carga') cgDesenhar();
+    avisar(cgFbExplicar(e), true);
+    return false;
+  } finally { CG.pendentes--; if (CG_FB.sujo) cgFbRedesenhar(); }
+}
+function cgFbExplicar(e) {
+  const c = String((e && e.code) || '');
+  if (/permission/.test(c)) return 'O Firebase recusou a gravação: seu acesso à Situação de Carga desta filial não permite (ou mudou). Atualize a tela.';
+  if (/unavailable|deadline/.test(c)) return 'Sem conexão com o Firebase agora. Confira a rede e tente de novo.';
+  if (/aborted|failed-precondition/.test(c)) return 'Outra pessoa mudou a mesma coisa ao mesmo tempo. Confira a tela e tente de novo.';
+  return String((e && e.message) || e);
+}
+function cgFbDestinoValido(destino) {
+  if (!destino) return null;
+  const d = (CG.dados.depositos || []).find((x) => x.id === destino.dep);
+  if (!d) throw new Error('Depósito desconhecido: ' + destino.dep + '.');
+  const papel = String(destino.papel || '').toUpperCase();
+  if (['SEPARADOR', 'CONFERENTE'].indexOf(papel) === -1) throw new Error('Escolha separador ou conferente.');
+  let andar = '', rua = '';
+  if (d.andares && papel === 'SEPARADOR') {
+    const a = Number(destino.andar);
+    if (!(a >= 1 && a <= d.andares && Math.floor(a) === a)) throw new Error('Escolha o andar do flowrack (1º ao 4º).');
+    andar = String(a);
+    const r = Number(destino.rua || 0), ruas = ((CG.dados.flowrack || {}).ruas || [])[a - 1] || 0;
+    if (r) {
+      if (!(r >= 1 && r <= ruas && Math.floor(r) === r)) throw new Error('O ' + cgNomeAndar(a) + ' tem ' + ruas + ' ruas: escolha de 1 a ' + ruas + '.');
+      rua = String(r);
+    }
+  }
+  return { dep: d.id, papel: papel, andar: andar, rua: rua };
+}
+function cgFbFaltaVale(doc) { return !!(doc && !cgFbExcluido(doc.EXCLUIDO) && String(doc.STATUS) === 'FALTA'); }
+function cgFbIdFalta(pessoa) { return cgFbIdChave([cgDiaDoTurnoCli(cgTurnoDaEquipeCli(pessoa.equipe)), pessoa.k]); }
+/*
+ * Uma pessoa (o miolo do cgMoverPessoa_ do Carga.gs): estado = { eq: doc da equipe ou null, falta: doc da falta ou null }.
+ * Devolve a gravacao ({ eq: linha nova } ou nada) e muda o estado (o lote usa o estado depois de cada alteracao).
+ */
+function cgFbMoverNoEstado(st, pessoa, destino, quem) {
+  const k = String(pessoa.k || '');
+  if (!/^[CRN][\w#-]{1,80}$/.test(k)) throw new Error('Pessoa inválida.');
+  const nome = cgFbTexto(pessoa.nome, 80);
+  if (!nome) throw new Error('Pessoa sem nome.');
+  const dest = cgFbDestinoValido(destino);
+  const vivo = st.eq && !cgFbExcluido(st.eq.EXCLUIDO) ? st.eq : null;
+  if (dest && cgFbFaltaVale(st.falta)) throw new Error(cgTitulo(nome) + ' está marcado como falta neste turno (por ' + (st.falta.POR_NOME || st.falta.CRIADO_POR || 'alguém') + '). Desfaça a falta para alocar.');
+  if (!dest) {
+    if (!vivo) return false;
+    st.eq = Object.assign({}, vivo, { EXCLUIDO: 'SIM', ATUALIZADO_EM: cgFbCarimboAgora(), ATUALIZADO_POR: quem });
+    return true;
+  }
+  if (vivo && String(vivo.DEPOSITO) === dest.dep && String(vivo.PAPEL) === dest.papel && String(vivo.ANDAR) === dest.andar && String(vivo.RUA || '') === dest.rua) return false;
+  const desde = vivo && String(vivo.DEPOSITO) === dest.dep && String(vivo.PAPEL) === dest.papel && vivo.DESDE ? String(vivo.DESDE) : cgFbIsoAgora();
+  st.eq = cgFbLinha({ ID: k, PESSOA: k, NOME: nome, FUNCAO: cgFbTexto(pessoa.funcao, 60), EQUIPE: cgFbTexto(pessoa.equipe, 30),
+    DEPOSITO: dest.dep, PAPEL: dest.papel, ANDAR: dest.andar, DESDE: desde, RUA: dest.rua }, vivo, quem);
+  return true;
+}
+/* A falta (o miolo do cgPresenca_): marcar tira da alocacao; desfazer apaga (exclusao logica). */
+function cgFbFaltaNoEstado(st, pessoa, marcar, quem) {
+  const k = String(pessoa.k || '');
+  if (!/^[CRN][\w#-]{1,80}$/.test(k)) throw new Error('Pessoa inválida.');
+  const nome = cgFbTexto(pessoa.nome, 80);
+  if (!nome) throw new Error('Pessoa sem nome.');
+  const mexeu = { falta: false, eq: false };
+  if (marcar) {
+    if (!cgFbFaltaVale(st.falta)) {
+      const equipe = cgFbTexto(pessoa.equipe, 30);
+      st.falta = cgFbLinha({ ID: st.idFalta, DATA: cgDiaDoTurnoCli(cgTurnoDaEquipeCli(equipe)), PESSOA: k, NOME: nome, EQUIPE: equipe, STATUS: 'FALTA',
+        OBSERVACAO: '', POR_NOME: cgFbTexto(cgFbQuem().nome || quem, 80) }, null, quem);
+      mexeu.falta = true;
+    }
+    if (st.eq && !cgFbExcluido(st.eq.EXCLUIDO)) { st.eq = Object.assign({}, st.eq, { EXCLUIDO: 'SIM', ATUALIZADO_EM: cgFbCarimboAgora(), ATUALIZADO_POR: quem }); mexeu.eq = true; }
+  } else if (cgFbFaltaVale(st.falta)) {
+    st.falta = Object.assign({}, st.falta, { EXCLUIDO: 'SIM', ATUALIZADO_EM: cgFbCarimboAgora(), ATUALIZADO_POR: quem });
+    mexeu.falta = true;
+  }
+  return mexeu;
+}
+async function cgFbLerEstado(tx, pessoa) {
+  const idFalta = cgFbIdFalta(pessoa);
+  const eq = await tx.get(cgFbRef('CARGA_EQUIPE', pessoa.k));
+  const fa = await tx.get(cgFbRef('CARGA_PRESENCA', idFalta));
+  return { idFalta: idFalta, eq: eq.exists() ? eq.data() : null, falta: fa.exists() ? fa.data() : null };
+}
+async function cgFbMoverPessoa(pessoa, destino) {
+  const F = window.GSLFirebase, quem = cgFbQuem().email;
+  await F.runTransaction(CG_FB.db, async (tx) => {
+    const st = await cgFbLerEstado(tx, pessoa);
+    if (!cgFbMoverNoEstado(st, pessoa, destino, quem)) return;
+    tx.set(cgFbRef('CARGA_EQUIPE', pessoa.k), st.eq);
+    cgFbMeta(tx, 'CARGA_EQUIPE');
+  });
+}
+async function cgFbMarcarFalta(pessoa, marcar) {
+  const F = window.GSLFirebase, quem = cgFbQuem().email;
+  let tirou = false;
+  await F.runTransaction(CG_FB.db, async (tx) => {
+    const st = await cgFbLerEstado(tx, pessoa);
+    const m = cgFbFaltaNoEstado(st, pessoa, marcar, quem);
+    tirou = m.eq;
+    if (m.falta) { tx.set(cgFbRef('CARGA_PRESENCA', st.idFalta), st.falta); cgFbMeta(tx, 'CARGA_PRESENCA'); }
+    if (m.eq) { tx.set(cgFbRef('CARGA_EQUIPE', pessoa.k), st.eq); cgFbMeta(tx, 'CARGA_EQUIPE'); }
+  });
+  const nomeCurto = cgTitulo(cgFbTexto(pessoa.nome, 80));
+  return { recado: marcar ? nomeCurto + ' marcado como falta' + (tirou ? ' e tirado da alocação' : '') + '.' : 'Falta de ' + nomeCurto + ' desfeita.' };
+}
+/*
+ * A ALOCACAO EM LOTE numa transacao (o acaoEdicaoEquipeCarga do Carga.gs): cada alteracao confere se a pessoa
+ * ainda esta onde estava quando a edicao comecou (op.de); a que nao confere volta nas falhas, as outras gravam.
+ */
+function cgFbLugarDoDoc(d) {
+  if (!d || cgFbExcluido(d.EXCLUIDO)) return null;
+  const andar = String(d.ANDAR) === '' ? -1 : Number(d.ANDAR), rua = Number(d.RUA || 0) || 0;
+  return { dep: String(d.DEPOSITO || ''), papel: String(d.PAPEL || ''), andar: isFinite(andar) ? andar : -1, rua: rua };
+}
+function cgFbMesmoLugar(a, b) {
+  if (!a || !b) return !a && !b;
+  const n = (v, p) => (v === '' || v == null || !isFinite(Number(v)) ? p : Number(v));
+  return String(a.dep) === String(b.dep) && String(a.papel) === String(b.papel) && n(a.andar, -1) === n(b.andar, -1) && n(a.rua, 0) === n(b.rua, 0);
+}
+async function cgFbSalvarLote(ops) {
+  const F = window.GSLFirebase, quem = cgFbQuem().email;
+  let feitas = 0, falhas = [], estados = {};
+  await F.runTransaction(CG_FB.db, async (tx) => {
+    feitas = 0; falhas = []; estados = {};
+    /* todas as leituras antes das gravacoes (regra das transacoes) */
+    for (const op of ops) {
+      const k = String((op.pessoa && op.pessoa.k) || '');
+      if (k && !estados[k]) estados[k] = Object.assign(await cgFbLerEstado(tx, op.pessoa), { mexeuEq: false, mexeuFalta: false });
+    }
+    ops.forEach((op) => {
+      const k = String((op.pessoa && op.pessoa.k) || ''), st = estados[k];
+      const nome = cgTitulo(cgFbTexto(op.pessoa && op.pessoa.nome, 80) || 'Pessoa');
+      try {
+        if (!st) throw new Error('pessoa inválida');
+        if (op.tipo === 'mover') {
+          if (Object.prototype.hasOwnProperty.call(op, 'de') && !cgFbMesmoLugar(cgFbLugarDoDoc(st.eq), op.de || null)) {
+            const l = cgFbLugarDoDoc(st.eq);
+            throw new Error('outra pessoa mudou ' + nome + ' enquanto você editava (agora em ' + (l ? cgNomeDep(l.dep) + ' · ' + (l.papel === 'CONFERENTE' ? 'conferente' : 'separador') : 'disponíveis') + ')');
+          }
+          if (cgFbMoverNoEstado(st, op.pessoa, op.destino || null, quem)) st.mexeuEq = true;
+        } else if (op.tipo === 'falta') {
+          const marcar = op.falta !== false && op.falta !== 'false';
+          if (Object.prototype.hasOwnProperty.call(op, 'de')) {
+            const tinha = cgFbFaltaVale(st.falta);
+            if (tinha !== !!op.de && tinha !== marcar) throw new Error('outra pessoa mudou a falta de ' + nome + ' enquanto você editava');
+          }
+          const m = cgFbFaltaNoEstado(st, op.pessoa, marcar, quem);
+          if (m.falta) st.mexeuFalta = true;
+          if (m.eq) st.mexeuEq = true;
+        } else throw new Error('alteração desconhecida');
+        feitas++;
+      } catch (e) {
+        falhas.push({ k: k, nome: nome, motivo: String((e && e.message) || e).replace(/\.$/, '') });
+      }
+    });
+    let eq = false, pr = false;
+    Object.keys(estados).forEach((k) => {
+      const st = estados[k];
+      if (st.mexeuEq) { tx.set(cgFbRef('CARGA_EQUIPE', k), st.eq); eq = true; }
+      if (st.mexeuFalta) { tx.set(cgFbRef('CARGA_PRESENCA', st.idFalta), st.falta); pr = true; }
+    });
+    if (eq) cgFbMeta(tx, 'CARGA_EQUIPE');
+    if (pr) cgFbMeta(tx, 'CARGA_PRESENCA');
+  });
+  return { feitas: feitas, falhas: falhas, estados: estados };
+}
+/* O Salvar da alocacao em lote com o Firebase (uma transacao; as que nao conferem voltam nas falhas). */
+function cgFbAplicarEstados(base, estados) {
+  let equipe = cgCopia(base.equipe || []), faltas = cgCopia(base.faltas || []);
+  Object.keys(estados).forEach((k) => {
+    const st = estados[k];
+    if (st.mexeuEq) {
+      equipe = equipe.filter((x) => x.k !== k);
+      if (st.eq && !cgFbExcluido(st.eq.EXCLUIDO)) equipe = equipe.concat(cgFbEquipe([Object.assign({ ID: k }, st.eq)]));
+    }
+    if (st.mexeuFalta && st.falta) {
+      faltas = faltas.filter((f) => !(f.k === k && f.data === String(st.falta.DATA)));
+      if (!cgFbExcluido(st.falta.EXCLUIDO)) faltas = faltas.concat(cgFbFaltas([Object.assign({ ID: st.idFalta }, st.falta)]));
+    }
+  });
+  return { equipe: equipe, faltas: faltas };
+}
+async function cgFbSalvarEdicao(E, ops) {
+  CG_SALVANDO = true; CG.pendentes++;
+  const b = el('cg-salvar-edicao'); if (b) { b.disabled = true; b.textContent = 'Salvando…'; }
+  try {
+    const r = await cgFbSalvarLote(ops);
+    const novo = cgFbAplicarEstados(E.base, r.estados);
+    CG.dados.equipe = novo.equipe; CG.dados.faltas = novo.faltas;
+    if (CG.vivo && CG.vivo !== CG.dados) { CG.vivo.equipe = novo.equipe; CG.vivo.faltas = novo.faltas; }
+    CG.edicao = r.falhas.length ? { ops: [], base: { equipe: cgCopia(novo.equipe), faltas: cgCopia(novo.faltas) }, avisos: [], falhas: r.falhas } : null;
+    esquecerTela('carga');
+    if (paginaAtual === 'carga') cgDesenhar();
+    const n = r.feitas;
+    avisar((n ? n + (n === 1 ? ' alteração salva' : ' alterações salvas') : 'Nenhuma alteração salva') +
+      (r.falhas.length ? '; ' + r.falhas.length + (r.falhas.length === 1 ? ' não foi feita' : ' não foram feitas') + ' (veja na tela).' : '.'), !!r.falhas.length);
+  } catch (e) {
+    if (paginaAtual === 'carga') cgDesenhar();
+    avisar('A alocação não foi salva: ' + cgFbExplicar(e) + ' As alterações continuam na tela; tente Salvar de novo.', true);
+  } finally { CG_SALVANDO = false; CG.pendentes--; if (CG_FB.sujo) cgFbRedesenhar(); }
+}
+/* O estado de um equipamento ja gravado (o que nunca foi gravado vai pelo servidor, que cria o pool). */
+async function cgFbEquipEstado(e, estado, obs) {
+  const F = window.GSLFirebase, quem = cgFbQuem().email;
+  const pool = cgPoolInfo(cgPoolDoEquip(e));
+  if (pool.papel && estado === 'USO') throw new Error(pool.tipo === 'PALETEIRA' ? 'A paleteira entra em uso sozinha. Aqui só se marca manutenção.' : 'O check-out entra em uso sozinho. Aqui só se marca manutenção.');
+  await F.runTransaction(CG_FB.db, async (tx) => {
+    const ref = cgFbRef('CARGA_EQUIPAMENTOS', e.id);
+    const atual = await tx.get(ref);
+    if (!atual.exists() || cgFbExcluido(atual.data().EXCLUIDO)) throw new Error(cgNomeEquip(e) + ' não existe mais: atualize a tela.');
+    tx.update(ref, { ESTADO: estado, DEPOSITO: pool.dep || '', OBSERVACAO: estado === 'MANUTENCAO' ? cgFbTexto(obs, 120) : '', ATUALIZADO_EM: cgFbCarimboAgora(), ATUALIZADO_POR: quem });
+    cgFbMeta(tx, 'CARGA_EQUIPAMENTOS');
+  });
+}
+
+/* ---------------- O ENVIO DO PDF DIRETO NO FIRESTORE ----------------
+ * As mesmas contas do cgEnviarSituacao_ do Carga.gs (conferir cada campo, a assinatura, o acompanhamento entre
+ * envios e o resumo), feitas aqui; a transacao grava o envio, os pedacos das cargas e o "ultimo envio" — as
+ * regras recusam emissao igual ou mais velha que a do ultimo. Depois o servidor mescla a sequencia (aposEnvioCarga). */
+const CG_FB_DEPS = { GRANDEZA: 'Grandeza', MIUDEZA: 'Miudeza', BLOCADO: 'Blocado', PESAVEIS: 'Pesáveis', NOBRE: 'Nobre', NOBRE_GRANDEZA: 'Nobre Grandeza' };
+function cgFbIdDeposito(v) {
+  const t = String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  if (!t) return '';
+  if (/NOBRE/.test(t) && /GRAND/.test(t)) return 'NOBRE_GRANDEZA';
+  if (/NOBRE/.test(t)) return 'NOBRE';
+  if (/GRAND/.test(t)) return 'GRANDEZA';
+  if (/MIUD/.test(t)) return 'MIUDEZA';
+  if (/BLOC/.test(t)) return 'BLOCADO';
+  if (/PESAV|PESAD/.test(t)) return 'PESAVEIS';
+  return t.replace(/ /g, '_').slice(0, 24);
+}
+function cgFbDepositosDoEnvio(lista) {
+  const saida = [], vistos = {};
+  const conhecidos = (CG.dados.depositos || []).length ? CG.dados.depositos : Object.keys(CG_FB_DEPS).map((id) => ({ id: id, nome: CG_FB_DEPS[id] }));
+  (Array.isArray(lista) && lista.length ? lista : conhecidos).slice(0, 12).forEach((d) => {
+    const bruto = typeof d === 'string' ? d : (d && (d.id || d.nome));
+    const id = cgFbIdDeposito(bruto);
+    if (!id || vistos[id]) return;
+    vistos[id] = true;
+    const c = (CG.dados.depositos || []).find((x) => x.id === id);
+    saida.push({ id: id, nome: c ? c.nome : (CG_FB_DEPS[id] || cgFbTexto(d && d.nome || bruto, 30)) });
+  });
+  if (!saida.length) throw new Error('A situação de carga veio sem nenhum depósito.');
+  return saida;
+}
+function cgFbCelula(v) {
+  const t = String(v == null ? '' : v).replace(/\s+/g, '').toUpperCase();
+  if (t === 'X' || t === '✓' || t === 'OK') return 'X';
+  if (t === '-' || t === '–' || t === '—') return '-';
+  const m = /^(\d{1,5})\/(\d{1,5})$/.exec(t);
+  if (m) { const a = +m[1], b = +m[2]; if (b > 0 && a <= b) return a + '/' + b; }
+  return '';
+}
+function cgFbPartes(c) {
+  if (c === 'X') return { x: true, a: 0, b: 0 };
+  if (c === '-') return { nada: true, a: 0, b: 0 };
+  const m = /^(\d+)\/(\d+)$/.exec(c || '');
+  if (m) return { a: +m[1], b: +m[2], completa: +m[1] >= +m[2] };
+  return { vazia: true, a: 0, b: 0 };
+}
+function cgFbCompleta(c) { const p = cgFbPartes(c); return !!(p.x || p.completa); }
+function cgFbCompletaOuNada(c) { const p = cgFbPartes(c); return !!(p.x || p.completa || p.nada || p.vazia); }
+function cgFbCargasDoEnvio(lista, depositos) {
+  if (!Array.isArray(lista) || !lista.length) throw new Error('Nenhuma carga lida. Confira se o PDF é a Situação de Expedição das Cargas.');
+  if (lista.length > 3000) throw new Error('São ' + lista.length + ' linhas: mais do que uma situação de carga costuma ter (3000).');
+  const cargas = [], recusadas = [], vistas = {};
+  lista.forEach((c, i) => {
+    c = c || {};
+    const n = String(c.nro || c.n || '').replace(/\D+/g, '');
+    if (!/^\d{3,10}$/.test(n)) { recusadas.push('linha ' + (i + 1) + ': número da carga inválido'); return; }
+    if (vistas[n]) { recusadas.push('carga ' + n + ' repetida'); return; }
+    vistas[n] = true;
+    const s = {};
+    let lidas = 0;
+    depositos.forEach((d) => {
+      const par = (c.d && (c.d[d.id] || c.d[d.nome])) || (c.s && c.s[d.id]) || [];
+      const sep = cgFbCelula(Array.isArray(par) ? par[0] : par.sep), conf = cgFbCelula(Array.isArray(par) ? par[1] : par.conf);
+      if (sep || conf) lidas++;
+      s[d.id] = [sep, conf];
+    });
+    if (!lidas) { recusadas.push('carga ' + n + ': nenhuma célula de depósito lida'); return; }
+    cargas.push({ n: n, nm: cgFbTexto(c.nome || c.nm, 160), v: cgFbTexto(c.veiculo || c.v, 40), bx: cgFbTexto(c.box || c.bx, 8).replace(/[^\w-]/g, ''), h: c.h24 || c.h ? 1 : 0, s: s });
+  });
+  if (!cargas.length) throw new Error('Nenhuma carga ficou de pé depois da conferência: ' + recusadas.slice(0, 3).join('; ') + '.');
+  return { cargas: cargas, recusadas: recusadas };
+}
+async function cgFbAssinatura(emitido, cargas) {
+  const texto = emitido + '|' + cargas.map((c) => [c.n, c.nm, c.v, c.bx, c.h, Object.keys(c.s).sort().map((k) => k + ':' + c.s[k].join(',')).join(';')].join('|')).join('\n');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+function cgFbMin(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(iso || ''));
+  return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) / 60000) : 0;
+}
+function cgFbFeitas(c, idDep) {
+  const par = (c.s && c.s[idDep]) || ['', ''], tam = (c.tb && c.tb[idDep]) || 0;
+  return [0, 1].map((k) => { const p = cgFbPartes(par[k]); return p.x ? tam : (p.a || 0); });
+}
+function cgFbAcompanhar(cargas, anteriores, depositos, minNovo, minAnterior) {
+  const antes = {};
+  (anteriores || []).forEach((c) => { antes[c.n] = c; });
+  const desde = {};
+  depositos.forEach((d) => { desde[d.id] = { sep: 0, conf: 0, cargas: 0 }; });
+  cargas.forEach((c) => {
+    const a = antes[c.n];
+    c.pv = a && a.pv ? a.pv : minNovo;
+    c.um = {}; c.tb = {};
+    depositos.forEach((d) => {
+      const par = c.s[d.id] || ['', ''], parAntes = a && a.s && a.s[d.id], tamAntes = (a && a.tb && a.tb[d.id]) || 0;
+      const bs = par.map((x) => cgFbPartes(x).b || 0);
+      c.tb[d.id] = Math.max(tamAntes, bs[0], bs[1]);
+      if (!c.tb[d.id]) delete c.tb[d.id];
+      const igual = parAntes && parAntes[0] === par[0] && parAntes[1] === par[1];
+      c.um[d.id] = igual && a.um && a.um[d.id] ? a.um[d.id] : minNovo;
+      if (!a && !minAnterior) return;
+      const agora = cgFbFeitas(c, d.id), ant = a ? cgFbFeitas(a, d.id) : [0, 0];
+      desde[d.id].sep += Math.max(0, agora[0] - ant[0]);
+      desde[d.id].conf += Math.max(0, agora[1] - ant[1]);
+      if (cgFbCompleta(par[0]) && cgFbCompleta(par[1]) && !(parAntes && cgFbCompleta(parAntes[0]) && cgFbCompleta(parAntes[1]))) desde[d.id].cargas++;
+    });
+  });
+  return { desde: desde, horas: minAnterior ? Math.max(0, (minNovo - minAnterior) / 60) : 0 };
+}
+function cgFbResumo(cargas, depositos) {
+  const dep = {};
+  depositos.forEach((d) => {
+    const r = { cargas: 0, concluidas: 0, naoIniciadas: 0, emSep: 0, emConf: 0, restSep: 0, restConf: 0, sepFeitas: 0, sepTotal: 0, confFeitas: 0, confTotal: 0, h24Pend: 0, estimadas: 0 };
+    let somaB = 0, nB = 0;
+    cargas.forEach((c) => { const par = c.s[d.id] || ['', '']; [0, 1].forEach((k) => { const p = cgFbPartes(par[k]); if (p.b) { somaB += p.b; nB++; } }); });
+    const media = nB ? somaB / nB : 1;
+    cargas.forEach((c) => {
+      const par = c.s[d.id] || ['', ''];
+      const ps = cgFbPartes(par[0]), pc = cgFbPartes(par[1]);
+      if ((ps.nada || ps.vazia) && (pc.nada || pc.vazia)) return;
+      r.cargas++;
+      const tam = (c.tb && c.tb[d.id]) || 0;
+      const sepOk = ps.x || ps.completa || ps.nada, confOk = pc.x || pc.completa || pc.nada;
+      if (sepOk && confOk) r.concluidas++;
+      else if (sepOk) r.emConf++;
+      else if (ps.a > 0) r.emSep++;
+      else r.naoIniciadas++;
+      if (c.h && !(sepOk && confOk)) r.h24Pend++;
+      [[ps, 'Sep'], [pc, 'Conf']].forEach((x) => {
+        const p = x[0], k = x[1].toLowerCase();
+        if (p.nada || p.vazia) return;
+        if (p.x) { const t = tam || media; if (!tam) r.estimadas++; r[k + 'Feitas'] += t; r[k + 'Total'] += t; return; }
+        r[k + 'Feitas'] += p.a; r[k + 'Total'] += p.b;
+        r['rest' + x[1]] += p.b - p.a;
+      });
+    });
+    ['sepFeitas', 'sepTotal', 'confFeitas', 'confTotal'].forEach((k) => { r[k] = Math.round(r[k]); });
+    dep[d.id] = r;
+  });
+  const pronta = (c) => depositos.every((d) => { const par = c.s[d.id] || ['', '']; return cgFbCompletaOuNada(par[0]) && cgFbCompletaOuNada(par[1]); });
+  const h24 = cargas.filter((c) => c.h);
+  return { v: 1, total: cargas.length, prontas: cargas.filter(pronta).length, h24: h24.length, h24Pend: h24.filter((c) => !pronta(c)).length, dep: dep };
+}
+/* As cargas do envio anterior (os pedacos), para o acompanhamento. null = nao da (envio antigo no Drive): vai pelo servidor. */
+async function cgFbCargasDoUltimo(u) {
+  if (!u || !u.id) return [];
+  const F = window.GSLFirebase;
+  const linha = await F.getDoc(cgFbRef('CARGA_SNAPSHOTS', u.id));
+  if (!linha.exists()) return [];
+  if (String(linha.data().CARGAS || '').indexOf('FB:') !== 0) return null;
+  const partes = await F.getDocs(F.collection(CG_FB.db, 'filiais', CG_FB.filial, 'carga', 'CARGA_SNAPSHOTS', 'linhas', u.id, 'partes'));
+  const texto = partes.docs.map((d) => ({ i: Number(d.id), t: String(d.data().t || '') })).sort((a, b) => a.i - b.i).map((x) => x.t).join('');
+  try { return JSON.parse(texto || '[]') || []; } catch (e) { return []; }
+}
+async function cgFbEnviar(p) {
+  const F = window.GSLFirebase, quem = cgFbQuem();
+  const emitido = String(p.emitidoEm || '');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(emitido)) throw new Error('Falta a data e a hora de emissão do relatório (o que vem embaixo do título, como 25/11/2026 08:05:37).');
+  const agora = cgFbIsoAgora();
+  if (cgFbMin(emitido) - cgFbMin(agora) > 15) throw new Error('A emissão (' + cgDataBr(emitido) + ') está no futuro. Confira a data e a hora do relatório.');
+  const depositos = cgFbDepositosDoEnvio(p.depositos);
+  const lidas = cgFbCargasDoEnvio(p.cargas, depositos);
+  const cargas = lidas.cargas;
+  const assinatura = await cgFbAssinatura(emitido, cargas);
+  const metaRef = cgFbRef('CARGA_SNAPSHOTS');
+  const metaAntes = await F.getDoc(metaRef);
+  const ultimo = (metaAntes.exists() && metaAntes.data().ultimo) || { id: '', emitido: '' };
+  const conferir = (u) => {
+    if (u.emitido && (u.emitido === emitido || u.assinatura === assinatura)) throw new Error('Esta situação de carga (emitida em ' + cgDataBr(emitido) + ') já foi enviada.');
+    if (u.emitido && emitido < u.emitido) throw new Error('Esta situação foi emitida em ' + cgDataBr(emitido) + ', antes da mais recente do GSL (' + cgDataBr(u.emitido) + '). Envie um PDF mais novo.');
+  };
+  conferir(ultimo);
+  const anteriores = await cgFbCargasDoUltimo(ultimo);
+  if (anteriores === null) return null;
+  const acomp = cgFbAcompanhar(cargas, anteriores, depositos, cgFbMin(emitido), ultimo.emitido ? cgFbMin(ultimo.emitido) : 0);
+  const resumo = cgFbResumo(cargas, depositos);
+  const cont = {};
+  (CG.vivo || CG.dados).equipe.forEach((x) => { const c = cont[x.dep] || (cont[x.dep] = { sep: 0, conf: 0 }); if (x.papel === 'CONFERENTE') c.conf++; else c.sep++; });
+  resumo.equipe = {};
+  Object.keys(CG_FB_DEPS).forEach((k) => { resumo.equipe[k] = cont[k] || { sep: 0, conf: 0 }; });
+  resumo.desde = { horas: Math.round(acomp.horas * 1000) / 1000, dep: acomp.desde };
+  const json = JSON.stringify(cargas), partes = [];
+  for (let i = 0; i < json.length; i += CG_FB_PARTE) partes.push(json.slice(i, i + CG_FB_PARTE));
+  const id = cgFbNovoId('CARGA_SNAPSHOTS');
+  const linha = cgFbLinha({ ID: id, EMITIDO_EM: emitido, ENVIADO_EM: agora, ENVIADO_POR: quem.email, ENVIADO_NOME: cgFbTexto(quem.nome || quem.email, 80),
+    ARQUIVO: cgFbTexto(p.arquivo, 120), PAGINAS: String(Math.max(0, Math.min(99, Number(p.paginas) || 0))), TOTAL_CARGAS: String(cargas.length),
+    NAO_LIDAS: String(Math.max(0, Number(p.naoLidas) || 0) + lidas.recusadas.length), ASSINATURA: assinatura, DEPOSITOS: JSON.stringify(depositos),
+    RESUMO: JSON.stringify(resumo), CARGAS: 'FB:' + partes.length, CARGAS_2: '', CARGAS_3: '' }, null, quem.email);
+  await F.runTransaction(CG_FB.db, async (tx) => {
+    const m = await tx.get(metaRef);
+    const u = (m.exists() && m.data().ultimo) || { id: '', emitido: '' };
+    if (String(u.id || '') !== String(ultimo.id || '')) { conferir(u); throw new Error('Outro envio chegou enquanto este era conferido. Envie de novo.'); }
+    tx.set(cgFbRef('CARGA_SNAPSHOTS', id), linha);
+    partes.forEach((t, i) => tx.set(F.doc(CG_FB.db, 'filiais', CG_FB.filial, 'carga', 'CARGA_SNAPSHOTS', 'linhas', id, 'partes', String(i)), { t: t }));
+    cgFbMeta(tx, 'CARGA_SNAPSHOTS', { ultimo: { id: id, emitido: emitido, assinatura: assinatura } });
+  });
+  let recado = 'Situação de ' + cgDataBr(emitido) + ' salva: ' + cargas.length + (cargas.length === 1 ? ' carga' : ' cargas') +
+    (resumo.h24Pend ? ', ' + resumo.h24Pend + ' de 24 horas por terminar' : '') + '.';
+  if (lidas.recusadas.length) recado += ' ' + lidas.recusadas.length + ' linha(s) ficaram de fora.';
+  return { ok: true, id: id, recado: recado, envio: { id: id, emitido: emitido, enviado: agora, cargas: cargas.length, recusadas: lidas.recusadas.length, h24Pend: resumo.h24Pend || 0, drive: false } };
+}
+/* O Salvar da janela do envio com o Firebase: grava, avisa, e o servidor mescla a sequencia e confere. */
+async function cgFbSalvarLeitura(params) {
+  const b = document.querySelector('#janela .botao:not(.secundario)');
+  if (b) { b.disabled = true; b.textContent = 'Salvando…'; }
+  const t0 = performance.now();
+  try {
+    const r = await cgFbEnviar(params);
+    if (r === null) return false;
+    if (typeof medirEvento === 'function') medirEvento('gravar', 'firebase:envio', performance.now() - t0, true);
+    fecharJanela();
+    avisar(r.recado);
+    executarAcaoSrv('aposEnvioCarga', { id: r.id }).then((x) => {
+      r.envio.conferencia = (x && x.conferencia) || { naPlanilha: true, lidoPelaTela: true, cargasLidas: r.envio.cargas, firebase: true };
+      cgFbRefazerDepois(50);
+      setTimeout(() => cgConfirmarEnvio(r), 900);
+    }).catch(() => { cgFbRefazerDepois(50); });
+    return true;
+  } catch (e) {
+    if (b) { b.disabled = false; b.textContent = 'Salvar situação'; }
+    const p = el('cg-previa');
+    if (p) {
+      const velho = p.querySelector('.cg-erro-envio'); if (velho) velho.remove();
+      const x = document.createElement('p');
+      x.className = 'cg-erro cg-erro-envio'; x.setAttribute('role', 'alert');
+      x.textContent = 'A situação NÃO foi salva: ' + cgFbExplicar(e);
+      p.insertBefore(x, p.firstChild);
+    } else avisar('A situação NÃO foi salva: ' + cgFbExplicar(e), true);
+    return true;
+  }
+}
+
+/* ---------------- O SELO E O SAIR ---------------- */
+function cgFbSeloHtml() {
+  const e = CG_FB.estado;
+  if (e === 'ao-vivo') return `<span class="cg-buf ok cg-fb" id="cg-buf" title="${esc('Ao vivo pelo Firebase (' + (CG_FB.origem || '') + ', cache ' + (CG_FB.cache || '') + '). A planilha recebe a cópia a cada 15 minutos.')}">Ao vivo · Firebase</span>`;
+  if (e === 'fora') return `<span class="cg-buf fila cg-fb" id="cg-buf" title="${esc('O Firebase não abriu neste computador: ' + CG_FB.erro + '. A tela grava pelo servidor e confere a cada 6 s.')}">Firebase fora · pelo servidor</span>`;
+  return '<span class="cg-buf fila cg-fb" id="cg-buf" title="Conectando ao Firebase">Conectando…</span>';
+}
+function cgFbAtualizarSelo() {
+  const atual = el('cg-buf');
+  if (!atual || !cgFbLigado()) return;
+  const caixa = document.createElement('div');
+  caixa.innerHTML = cgFbSeloHtml();
+  if (caixa.firstElementChild) atual.replaceWith(caixa.firstElementChild);
+}
+/* Sair do GSL (ou a sessao acabou): sai do Firebase e apaga o que ficou guardado do Firestore neste navegador. */
+function cgFbSair() {
+  cgFbPararDeOuvir();
+  clearTimeout(CG_FB.renovar); clearTimeout(CG_FB.refazer);
+  const F = window.GSLFirebase, app = CG_FB.app, auth = CG_FB.auth, db = CG_FB.db;
+  CG_FB.app = null; CG_FB.auth = null; CG_FB.db = null; CG_FB.estado = 'desligado'; CG_FB.docs = {}; CG_FB.filial = ''; CG_FB.email = '';
+  if (!F || !app) return;
+  (async () => {
+    try { if (auth) await F.signOut(auth); } catch (e) {}
+    try { if (db) { await F.terminate(db); await F.clearIndexedDbPersistence(db); } } catch (e) {}
+    try { await F.deleteApp(app); } catch (e) {}
+  })();
+}
+
+/* ---------------- DIAGNOSTICO (administrador): migrar e exportar ---------------- */
+function cgFbDiagHtml(fb) {
+  if (!fb) return '';
+  const t = (rot, val, ruim) => `<tr${ruim ? ' class="ruim"' : ''}><th>${esc(rot)}</th><td>${esc(cgDiagValor(val))}</td></tr>`;
+  const exp = fb.ultimaExportacao, mig = fb.ultimaMigracao;
+  const linhas = [t('Chave FIREBASE_CARGA_ATIVO', fb.chave), t('Ligado', fb.ativo), t('Projeto', fb.projeto || 'FIREBASE_CONFIG não configurada', !fb.projeto),
+    t('Conta de serviço', fb.contaDeServico || fb.erroConta || '—', !fb.contaDeServico && !fb.emulador), t('Emulador', fb.emulador ? fb.emulador.firestore : 'não'),
+    t('SDK no projeto', fb.sdk ? fb.sdk.versao + ' · ' + fb.sdk.carimbo + ' · ' + Math.round(fb.sdk.bytes / 1024) + ' KB' : 'FirebaseSdk.html faltando', !fb.sdk),
+    t('Nesta tela', CG_FB.estado + (CG_FB.origem ? ' · SDK do ' + CG_FB.origem : '') + (CG_FB.cache ? ' · cache ' + CG_FB.cache : '') + (CG_FB.erro ? ' · ' + CG_FB.erro : ''), CG_FB.estado === 'fora'),
+    t('Gravações diretas (ms)', CG_FB.medidas.join(', ') || '—'), t('Geração no Firestore', fb.geracao || fb.erroGeracao || '—', !!fb.erroGeracao),
+    t('Última cópia na planilha', exp ? exp.quando + ' (' + exp.ms + ' ms)' : 'nenhuma nas últimas 6 h'),
+    t('Última migração', mig ? mig.quando + (mig.aplicar ? ' · de verdade' : ' · simulação') + (mig.ligou ? ' · ligou' : '') : 'nenhuma nas últimas 6 h')];
+  const botoes = `<p class="cg-fb-botoes">${fb.ativo ? '<button type="button" class="cg-btn cg-btn-claro" onclick="cgFbExportarAgora()">Exportar cópia para a planilha agora</button>'
+    : `<button type="button" class="cg-btn cg-btn-claro" onclick="cgFbMigrar(false)">Simular migração para o Firebase</button>
+       <button type="button" class="cg-btn cg-btn-claro" onclick="cgFbMigrar(true)">Migrar e ligar o Firebase</button>`}</p>`;
+  return `<h4>Firebase</h4><table class="cg-diag-tab">${linhas.join('')}</table>${fb.projeto ? botoes : ''}`;
+}
+function cgFbRelatorioHtml(rel) {
+  return (rel.filiais || []).map((f) => `<h4>${esc(f.filial)}${f.nome ? ' · ' + esc(f.nome) : ''}</h4>` + (f.erro ? `<p class="cg-erro">${esc(f.erro)}</p>`
+    : `<table class="cg-diag-tab">${Object.keys(f.tabelas || {}).map((t) => `<tr><th>${esc(t)}</th><td>${esc(Object.keys(f.tabelas[t]).map((k) => k + ' ' + f.tabelas[t][k]).join(' · '))}</td></tr>`).join('')}</table>`)).join('');
+}
+async function cgFbMigrar(deVerdade) {
+  if (deVerdade && !window.confirm('Copiar a Situação de Carga de todas as filiais para o Firebase e LIGAR o Firebase (FIREBASE_CARGA_ATIVO = SIM)? A planilha vira cópia.')) return;
+  abrirJanela('Migração para o Firebase', '<p class="cg-lendo"><span class="cg-gira" aria-hidden="true"></span><span>' + (deVerdade ? 'Copiando…' : 'Simulando…') + '</span></p>', '<button class="botao secundario" onclick="fecharJanela()">Fechar</button>');
+  try {
+    const r = await executarAcaoSrv('migrarCargaFirebase', { aplicar: !!deVerdade, ligar: !!deVerdade });
+    if (r && r.ok === false) throw new Error(r.erro || 'o servidor recusou');
+    abrirJanela('Migração para o Firebase', `<div class="cg-diag"><p class="cg-diag-veredito bom">${esc(r.recado || '')}</p>${cgFbRelatorioHtml(r.relatorio || {})}</div>`,
+      '<button class="botao" onclick="fecharJanela();' + (deVerdade ? 'recarregarDados()' : '') + '">Fechar</button>');
+  } catch (e) { abrirJanela('Migração para o Firebase', `<p class="cg-erro">${esc(explicarErro(e))}</p>`, '<button class="botao" onclick="fecharJanela()">Fechar</button>'); }
+}
+async function cgFbExportarAgora() {
+  try {
+    const r = await executarAcaoSrv('exportarCargaFirebase', {});
+    if (r && r.ok === false) throw new Error(r.erro || 'o servidor recusou');
+    abrirJanela('Cópia na planilha', `<div class="cg-diag"><p class="cg-diag-veredito bom">${esc(r.recado || '')}</p>${cgFbRelatorioHtml(r.relatorio || {})}</div>`, '<button class="botao" onclick="fecharJanela()">Fechar</button>');
+  } catch (e) { avisar(explicarErro(e), true); }
 }
 </script>

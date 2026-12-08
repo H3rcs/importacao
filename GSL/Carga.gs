@@ -45,7 +45,7 @@
  * LIVRE (no pool), em USO num desses quatro depositos, ou em MANUTENCAO. CARRINHOS: 35, da Miudeza.
  * As duas quantidades mudam na tela (quem edita) e ficam gravadas.
  */
-const BUILD_CARGA = '2026.12.08';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_CARGA = '2026.12.09';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 const CG_DEPOSITOS = [
   { id: 'GRANDEZA',       nome: 'Grandeza',       equip: 'PALETEIRA', grupo: 'GNPB' },
@@ -264,6 +264,8 @@ function cgSnapshots_() {
 function cgCargasDe_(linha) {
   const bruto = String(linha && linha.CARGAS || '');
   if (!bruto) return [];
+  // 09/12: no Firebase as cargas ficam nos pedacos do envio (filiais/F/carga/CARGA_SNAPSHOTS/linhas/ID/partes)
+  if (bruto.indexOf('FB:') === 0) return typeof fbCargasDoSnapshot_ === 'function' ? fbCargasDoSnapshot_(linha.ID) : [];
   if (bruto.indexOf('DRIVE:') === 0) {
     try { return cgJson_(DriveApp.getFileById(bruto.slice(6)).getBlob().getDataAsString(), []); }
     catch (e) { return []; }
@@ -530,13 +532,16 @@ function cgMaterializar_(pool, quem) {
 const CG_TABELAS_VIVAS = ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA', 'CARGA_PASSAGEM',
   'CARGA_BOXES', 'CARGA_CARREGAMENTO', 'CARGA_PESSOAS', 'CARGA_ALOCACOES', 'CARGA_CADASTRO'];
 function cgGeracao_() {
+  // 09/12: com o Firebase ligado, a geracao e o g de cada tabela no Firestore (Firebase.gs) — a tela que nao abriu o SDK pergunta isto.
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_('CARGA_SNAPSHOTS')) return fbGeracaoCarga_();
   return CG_TABELAS_VIVAS.map(function (t) { return geracaoTabela(t); }).join('.');
 }
 
 function acaoGeracaoCarga(usuario) {
   cgAutoTurno_();          // a alocacao automatica da entrada/saida do turno (rapida quando ja foi feita)
   // 28/11: buf = o selo do Agente Sincronizador (quantas alteracoes ainda nao desceram para a planilha).
-  return { ok: true, g: cgGeracao_(), buf: typeof bufResumoCurto_ === 'function' ? bufResumoCurto_() : null };
+  const fb = typeof fbUsaTabela_ === 'function' && fbUsaTabela_('CARGA_SNAPSHOTS');
+  return { ok: true, g: cgGeracao_(), buf: !fb && typeof bufResumoCurto_ === 'function' ? bufResumoCurto_() : null };
 }
 
 /*
@@ -639,7 +644,9 @@ function dadosCarga(usuario, params) {
     buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null,
     // 08/12: o Diagnostico da Situacao de Carga (so o administrador) e os envios que a leitura nao reconhece
     admin: ehAdministrador(usuario),
-    snapshotsIgnorados: ignorados
+    snapshotsIgnorados: ignorados,
+    // 09/12: o Firebase (FIREBASE_CARGA_ATIVO = SIM): a tela escuta o Firestore e grava direto nele (null = como antes)
+    firebase: typeof fbInfoTela_ === 'function' ? fbInfoTela_() : null
   };
   if (!ultimo) { base.sequencia = cgSequenciaDaTela_([]); base.patio = cgPatioDaTela_([]); return base; }
 
@@ -921,7 +928,9 @@ function cgEnviarSituacao_(usuario, params) {
       ASSINATURA: assinatura, DEPOSITOS: JSON.stringify(depositos), RESUMO: JSON.stringify(resumo),
       CARGAS: fatias[0] || '', CARGAS_2: fatias[1] || '', CARGAS_3: fatias[2] || ''
     };
-    if (fatias.length > 3) {
+    const noFirebase = typeof fbUsaTabela_ === 'function' && fbUsaTabela_('CARGA_SNAPSHOTS');
+    if (noFirebase) { campos.CARGAS = json; campos.CARGAS_2 = ''; campos.CARGAS_3 = ''; }   // 09/12: o Firebase.gs guarda em pedacos
+    else if (fatias.length > 3) {
       // Muito grande ate para tres celulas: as cargas vao para um arquivo no Drive (o resumo fica na planilha).
       const arq = pastaDoRegistro('CARGA_SNAPSHOTS', 'envios').createFile(Utilities.newBlob(json, 'application/json', 'situacao-' + emitido.replace(/[^\d]/g, '') + '.json'));
       campos.CARGAS = 'DRIVE:' + arq.getId(); campos.CARGAS_2 = ''; campos.CARGAS_3 = '';
@@ -993,7 +1002,17 @@ function cgErrosGuardados_() {
  */
 function cgConferirEnvio_(id, nCargas) {
   const c = { naPlanilha: false, lidoPelaTela: false, reparado: false, cargasLidas: 0, linha: 0, emitidoBruto: '', emitidoTipo: '', motivo: '' };
-  try {
+  // 09/12: no Firebase o envio esta no Firestore (a planilha e copia): confere la.
+  const noFirebase = typeof fbUsaTabela_ === 'function' && fbUsaTabela_('CARGA_SNAPSHOTS');
+  if (noFirebase) {
+    try {
+      esquecerLeituras();
+      const r = obter('CARGA_SNAPSHOTS', id);
+      c.naPlanilha = !!r; c.firebase = true;
+      if (r) { c.emitidoTipo = 'String'; c.emitidoBruto = String(r.EMITIDO_EM || ''); }
+      else c.motivo = 'o envio não foi achado no Firestore';
+    } catch (e) { c.motivo = 'o Firestore não respondeu: ' + ((e && e.message) || e); }
+  } else try {
     const aba = abaDe('CARGA_SNAPSHOTS');
     const alvo = linhaDoId(aba, id);
     const linha = aba.getRange(alvo.linha, 1, 1, alvo.colunas.length).getValues()[0];
@@ -1118,6 +1137,7 @@ function acaoDiagnosticoCarga(usuario) {
     return { servidor: cgErrosGuardados_().slice().reverse(), geracao: geracao, medidor: medidor };
   });
   d.buffer = tenta(function () { return typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null; });
+  d.firebase = tenta(function () { return typeof fbDiagnostico_ === 'function' ? fbDiagnostico_() : null; });
   d.leitor = ['leitor', 'trabalhador'].map(function (q) {
     return tenta(function () {
       const x = cgLeitorPdfDoArquivo_(CG_LEITOR_PDF[q]);
@@ -1130,6 +1150,7 @@ function acaoDiagnosticoCarga(usuario) {
 
 /* Os envios mais antigos passam as cargas para o Drive: a planilha fica leve (o resumo continua nela). */
 function cgArquivarAntigos_(snaps, quem) {
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_('CARGA_SNAPSHOTS')) return;   // 09/12: no Firebase nao ha celula para aliviar
   const velhos = snaps.slice(CG_SNAPSHOTS_NA_PLANILHA - 1).filter(function (s) {
     const c = String(s.CARGAS || '');
     return c && c.indexOf('DRIVE:') !== 0;

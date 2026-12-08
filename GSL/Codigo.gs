@@ -24,7 +24,7 @@ const APP = {
    * arquivosForaDaVersao_ (cada arquivo com o carimbo da entrega em que
    * mudou por ultimo).
    */
-  build: '2026.12.08'
+  build: '2026.12.09'
 };
 
 /*
@@ -47,11 +47,13 @@ const APP = {
  *                 memoria do servidor e descem para a planilha a cada 5 min
  *   2026.12.08  = correcao do envio da situacao de carga (Banco.gs, Carga.gs, BufferCarga.gs, Codigo.gs, App.html,
  *                 Carga.html, CargaEstilo.html): tabelas CARGA_* so texto, conferencia do envio e o Diagnostico
+ *   2026.12.09  = Situacao de Carga no Firebase (Firebase.gs e FirebaseSdk.html novos; Banco.gs, Carga.gs, Codigo.gs,
+ *                 App.html, Carga.html, CargaEstilo.html): desligado (FIREBASE_CARGA_ATIVO = NAO) tudo fica como antes
  */
 function arquivosForaDaVersao_(comHtml) {
   // Cada .gs com o carimbo da entrega em que mudou por ultimo (08/12: o envio da situacao de carga; 28/11: o buffer
   // da carga; 27/11: desempenho; os outros sao de 26/11).
-  const ANTES = '2026.11.26', D27 = '2026.11.27', D28 = '2026.11.28', ENTREGA = APP.build;
+  const ANTES = '2026.11.26', D27 = '2026.11.27', D28 = '2026.11.28', D08 = '2026.12.08', ENTREGA = APP.build;
   const carimbos = {
     'Acoes.gs':     [ANTES, typeof BUILD_ACOES === 'undefined' ? '' : BUILD_ACOES],
     'Estoque.gs':   [ANTES, typeof BUILD_ESTOQUE === 'undefined' ? '' : BUILD_ESTOQUE],
@@ -68,7 +70,9 @@ function arquivosForaDaVersao_(comHtml) {
     'Config.gs':    [ANTES, typeof BUILD_CONFIG === 'undefined' ? '' : BUILD_CONFIG],
     'Carga.gs':     [ENTREGA, typeof BUILD_CARGA === 'undefined' ? '' : BUILD_CARGA],
     'Desempenho.gs':[D27, typeof BUILD_DESEMPENHO === 'undefined' ? '' : BUILD_DESEMPENHO],
-    'BufferCarga.gs':[ENTREGA, typeof BUILD_BUFFER_CARGA === 'undefined' ? '' : BUILD_BUFFER_CARGA]
+    'BufferCarga.gs':[D08, typeof BUILD_BUFFER_CARGA === 'undefined' ? '' : BUILD_BUFFER_CARGA],
+    // 09/12: a Situacao de Carga no Firebase (o SDK web vem do FirebaseSdk.html, conferido abaixo)
+    'Firebase.gs':  [ENTREGA, typeof BUILD_FIREBASE === 'undefined' ? '' : BUILD_FIREBASE]
   };
   const fora = Object.keys(carimbos).filter(function (k) { return carimbos[k][1] !== carimbos[k][0]; });
   // Na entrada (comHtml): os arquivos HTML que a pagina nao confere sozinha — os leitores de PDF da
@@ -80,6 +84,11 @@ function arquivosForaDaVersao_(comHtml) {
       catch (e) { carimbo = ''; }
       if (carimbo !== '2026.11.27') fora.push(nome + '.html');
     });
+    // 09/12: o SDK do Firebase so faz falta com a chave ligada (sem ela a tela nem pede)
+    if (typeof fbAtivoCarga_ === 'function' && fbAtivoCarga_()) {
+      const cab = typeof fbSdkCabecalho_ === 'function' ? fbSdkCabecalho_() : null;
+      if (!cab || cab.carimbo !== '2026.12.09') fora.push(FB_SDK_ARQUIVO + '.html');
+    }
   }
   return fora;
 }
@@ -935,6 +944,13 @@ const ACOES = {
   leitorPdf:           { tela: 'carga', leitura: true, funcao: 'acaoLeitorPdf' },
   // 08/12: o Diagnostico da Situacao de Carga (o servidor so responde ao administrador)
   diagnosticoCarga:    { tela: 'carga', leitura: true, funcao: 'acaoDiagnosticoCarga' },
+  // 09/12: Firebase (Firebase.gs). O token e o SDK sao leitura (Ver); o que vem depois do envio e gravacao;
+  // migrar e exportar sao do administrador (o servidor confere de novo).
+  tokenFirebase:       { tela: 'carga', leitura: true, funcao: 'acaoTokenFirebase' },
+  sdkFirebase:         { tela: 'carga', leitura: true, funcao: 'acaoSdkFirebase' },
+  aposEnvioCarga:      { tela: 'carga', funcao: 'acaoAposEnvioCarga' },
+  migrarCargaFirebase: { tela: 'carga', funcao: 'acaoMigrarCargaFirebase' },
+  exportarCargaFirebase: { tela: 'carga', funcao: 'acaoExportarCargaFirebase' },
   enviarSituacaoCarga: { tela: 'carga', funcao: 'acaoEnviarSituacaoCarga' },
   excluirSituacaoCarga:{ tela: 'carga', funcao: 'acaoExcluirSituacaoCarga' },
   moverPessoaCarga:    { tela: 'carga', funcao: 'acaoMoverPessoaCarga' },
@@ -1044,7 +1060,8 @@ function carregarTela(ctx, idTela, params) {
    * A geracao dentro da chave garante que qualquer gravacao invalida
    * tudo na hora — nao existe janela de dado velho depois de uma escrita.
    */
-  const semCopia = !!TELAS_SEM_COPIA[idTela];
+  // 09/12: com o Firebase a tela grava direto no Firestore (sem passar aqui): a Situacao de Carga nao guarda copia.
+  const semCopia = !!TELAS_SEM_COPIA[idTela] || (idTela === 'carga' && typeof fbAtivoCarga_ === 'function' && fbAtivoCarga_());
   const chave = chaveDeTela(idTela, usuario, params);
   const guardado = semCopia ? null : lerTextoCache(chave);
   if (guardado) return marca(guardado, true);
@@ -1107,6 +1124,9 @@ function aquecerCache(e) {
   let buffer = null;
   try { if (typeof sincronizarBufferCarga_ === 'function') buffer = sincronizarBufferCarga_(); }
   catch (x) { console.error('GSL: sincronizador da carga: ' + ((x && x.message) || x)); }
+  // 09/12: a copia da Situacao de Carga do Firestore nas abas CARGA_* (a cada FIREBASE_EXPORTAR_MIN, 15 min)
+  try { if (typeof exportarFirebaseCarga_ === 'function') exportarFirebaseCarga_(); }
+  catch (x) { console.error('GSL: copia do Firebase: ' + ((x && x.message) || x)); }
   const hora = Number(Utilities.formatDate(new Date(), fuso(), 'H'));
   if (hora < 5 || hora > 21) return { ok: true, pulou: 'fora de horario', buffer: buffer };
   if (!bancoInstalado()) return { ok: true, pulou: 'sem banco' };

@@ -18,7 +18,7 @@
  * Uma leitura so por execucao, guardada aqui.
  */
 var _props = null;
-const BUILD_BANCO = '2026.12.08';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_BANCO = '2026.12.09';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 function prop(chave, padrao) {
   // 4.2.2: as propriedades guardam o SEGREDO_PIN e os IDs do banco. Sem esta
@@ -222,6 +222,8 @@ function esquecerLeituras() {
   if (typeof _digitosMat !== 'undefined') _digitosMat = null;   // RH_DIGITOS_MATRICULA e da filial
   // 28/11: a memoria do buffer da Situacao de Carga (BufferCarga.gs). Dentro da trava ela fica (e a verdade).
   if (typeof bufLimparMemoria_ === 'function') bufLimparMemoria_();
+  // 09/12: a memoria do Firestore desta execucao (Firebase.gs). Dentro da trava ela fica (com a condicao de gravacao).
+  if (typeof fbLimparMemoria_ === 'function') fbLimparMemoria_();
 }
 
 var _abasMemo = {};   // banco|tabela -> Sheet (so nesta execucao): cada getSheetByName e uma ida ao Google
@@ -326,6 +328,8 @@ function listar(tabela, incluirExcluidos) {
    * 28/11 — AS 10 TABELAS LEVES DA SITUACAO DE CARGA vem do buffer (BufferCarga.gs): memoria, cache e a
    * copia de seguranca; a planilha recebe tudo a cada 5 min. O obter() passa por aqui tambem.
    */
+  // 09/12: com FIREBASE_CARGA_ATIVO = SIM as tabelas CARGA_* vem do Firestore (Firebase.gs); a planilha vira copia.
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_(tabela)) return fbListar_(tabela, incluirExcluidos);
   if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
     const b = bufListar_(tabela, incluirExcluidos);
     if (b !== undefined) return b;
@@ -461,6 +465,7 @@ function linhaDoId(aba, id) {
 /* ------------------------------------------------------------------ */
 
 function inserir(tabela, campos, quem) {
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_(tabela)) return comTrava(function () { return fbInserir_(tabela, campos, quem); });
   if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
     const b = bufInserir_(tabela, campos, quem);
     if (b !== undefined) return b;
@@ -509,6 +514,7 @@ function inserir(tabela, campos, quem) {
 /** Insere varios registros de uma vez. Devolve os IDs, na ordem. */
 function inserirVarios(tabela, registros, quem) {
   if (!registros || !registros.length) return [];
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_(tabela)) return comTrava(function () { return fbInserirVarios_(tabela, registros, quem); });
   if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
     const b = bufInserirVarios_(tabela, registros, quem);
     if (b !== undefined) return b;
@@ -555,6 +561,7 @@ function inserirVarios(tabela, registros, quem) {
  */
 function atualizarVarios(tabela, mudancas, quem) {
   if (!mudancas || !mudancas.length) return { ok: true, alterados: 0 };
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_(tabela)) return comTrava(function () { return fbAtualizarVarios_(tabela, mudancas, quem); });
   if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
     const b = bufAtualizarVarios_(tabela, mudancas, quem);
     if (b !== undefined) return b;
@@ -618,6 +625,7 @@ function atualizarVarios(tabela, mudancas, quem) {
 
 /** Atualiza so as colunas enviadas, numa unica escrita por bloco contiguo. */
 function atualizar(tabela, id, campos, quem) {
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_(tabela)) return comTrava(function () { return fbAtualizar_(tabela, id, campos, quem); });
   if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
     const b = bufAtualizar_(tabela, id, campos, quem);
     if (b !== undefined) return b;
@@ -652,6 +660,7 @@ function atualizar(tabela, id, campos, quem) {
 
 /** Exclusao logica: o registro sai das listas, mas continua no banco. */
 function excluir(tabela, id, quem) {
+  if (typeof fbUsaTabela_ === 'function' && fbUsaTabela_(tabela)) return comTrava(function () { return fbExcluir_(tabela, id, quem); });
   if (typeof bufUsaTabela_ === 'function' && bufUsaTabela_(tabela)) {
     const b = bufExcluir_(tabela, id, quem);
     if (b !== undefined) return b;
@@ -775,6 +784,8 @@ function comTrava(funcao, espera) {
   esquecerLeituras();
   // 28/11: a memoria do buffer tambem cai — outra execucao pode ter gravado a mesma tabela enquanto esta esperava.
   if (typeof bufLimparMemoria_ === 'function') bufLimparMemoria_(true);
+  // 09/12: e a do Firestore (a tela grava direto la): o que se confere dentro da trava e lido de novo.
+  if (typeof fbLimparMemoria_ === 'function') fbLimparMemoria_(true);
   try {
     const resultado = funcao();
     // 28/11: a copia de seguranca do buffer da Situacao de Carga do que foi gravado nesta trava (uma por tabela)

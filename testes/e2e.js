@@ -39,6 +39,10 @@ async function subir(opcoes) {
 }
 
 /* Instala direto no servidor (sem tela) e cadastra pessoas. */
+/* 08/12: a aba como o Sheets a deixa sem o formato texto (@) — "2026-11-25T08:48:58" vira Date nela. */
+function semFormatoTexto(s, nome) {
+  for (const p of s.mundo.planilhas.values()) { const a = p.abas.find((x) => x.nome === nome); if (a) { a.formatos.clear(); a.formatoColuna.clear(); } }
+}
 function instalarComPessoas(s) {
   const r = s.chamar(DONO, 'instalar', DONO);
   afirmar(r.ok, 'instalar: ' + JSON.stringify(r.erro));
@@ -6086,6 +6090,8 @@ async function rodar() {
   for (const modo of ['normal', '403', '403-lento']) {
     await cenario('situacao de carga pelo texto colado (' + modo + '): cola, le as 47 cargas, salva e a tela mostra a situacao nova', async () => {
       const s = await subir({ agora: '2026-11-25T18:00:00-03:00' }); instalarComPessoas(s);
+      // 08/12: como no Google de verdade do gerente — a aba dos envios sem o formato texto (o envio "sumia")
+      semFormatoTexto(s, 'CARGA_SNAPSHOTS');
       pelaPorta(s, DONO, DONO, '4321');
       const contexto = await navegador.newContext({ viewport: { width: 1280, height: 900 } });
       await contexto.clock.install({ time: new Date('2026-11-25T18:00:00-03:00') });
@@ -6136,6 +6142,10 @@ async function rodar() {
       const recado = await f.evaluate(() => (document.getElementById('recado') || {}).textContent || '');
       afirmar(/Situação de carga salva|47 cargas/.test(recado), 'recado: ' + recado);
       if (barrado) afirmar(s.registro.filter((r) => r.tipo === 'doPost' && /acao=enviarSituacaoCarga/.test(r.corpo)).length === 1, 'gravou pela pagina, uma vez');
+      // 08/12: a faixa diz o que o servidor gravou e conferiu (pela pagina tambem)
+      await f.waitForSelector('.cg-envio-info.ok', { timeout: 10000 });
+      const faixa = (await f.textContent('.cg-envio-info.ok')).replace(/\s+/g, ' ');
+      afirmar(/conferido pelo servidor/.test(faixa) && /47 cargas/.test(faixa) && /emitida em 25\/11\/2026 08:48/.test(faixa) && / envio \S+/.test(faixa), 'faixa: ' + faixa);
       // o mesmo relatorio de novo: o Salvar fica apagado e DIZ por que (antes: clicar "nao fazia nada")
       await f.click('.cg-btn-primario');
       await f.click('.cg-envio .cg-link');
@@ -6159,6 +6169,37 @@ async function rodar() {
         f = await frame(aba);
         await f.evaluate(() => { CG.aba = 'cargas'; abrir('carga'); });
         await f.waitForFunction(() => { const t = document.querySelector('.cg-hero-titulo'); return t && /47 cargas/.test(t.textContent); }, null, { timeout: 20000 });
+      }
+      // 08/12: o Diagnostico (administrador) e o teste do leitor de PDF; pela pagina quando o Google barra a conversa
+      if (modo !== '403-lento') {
+        await f.click('.cg-hero button:has-text("Diagnóstico")');
+        if (barrado) { await aba.page.waitForTimeout(500); await esperarTela(aba, ['aplicacao'], 30000); f = await frame(aba); }
+        await f.waitForSelector('.cg-diag-veredito', { timeout: 30000 });
+        const veredito = await f.evaluate(() => { const v = document.querySelector('.cg-diag-veredito'); return v.className + ' | ' + v.textContent; });
+        afirmar(/A tela lê 1 envio/.test(veredito) && !/ruim/.test(veredito), 'veredito: ' + veredito);
+        const diag = (await f.textContent('.cg-diag')).replace(/\s+/g, ' ');
+        afirmar(/EMITIDO_EM bruto ?2026-11-25T08:48:58 \(String\)/.test(diag) && /Formato de EMITIDO_EM \(última linha\) ?@/.test(diag) && /Cargas lidas ?47 de 47/.test(diag), 'diagnostico: ' + diag.slice(0, 900));
+        await f.click('#janela button:has-text("Testar leitor de PDF")');
+        await f.waitForFunction(() => { const c = document.getElementById('cg-diag-leitor'); return c && !c.querySelector('.cg-lendo') && /Leitor nesta página/.test(c.textContent); }, null, { timeout: 40000 });
+        const leitor = (await f.textContent('#cg-diag-leitor')).replace(/\s+/g, ' ');
+        if (barrado) afirmar(/barrada neste computador/.test(leitor) && /falhou/.test(leitor), 'leitor (barrado): ' + leitor);
+        else afirmar(/PDF de teste ?lido: "GSL 08 12 OK"/.test(leitor) && /Servidor \(LeitorPdf\.html\) ?\d+ KB/.test(leitor), 'leitor: ' + leitor);
+        await f.evaluate(() => fecharJanela());
+      }
+      if (modo === 'normal') {
+        // uma linha que a leitura nao reconhece (digitada a mao): a tela avisa em vermelho, nao fica calada
+        for (const p of s.mundo.planilhas.values()) {
+          const a = p.abas.find((x) => x.nome === 'CARGA_SNAPSHOTS');
+          if (a) a.dados[a.ultimaLinha()] = a.dados[0].map((c) => ({ ID: 'SNP-LIXO', EMITIDO_EM: 'ontem', EXCLUIDO: 'NAO' }[c] || ''));
+        }
+        s.mundo.cache.clear();
+        await aba.page.reload({ waitUntil: 'domcontentloaded' });
+        await esperarTela(aba, ['aplicacao', 'entrar'], 20000);
+        f = await frame(aba);
+        await f.evaluate(() => { CG.aba = 'cargas'; abrir('carga'); });
+        await f.waitForSelector('.cg-envio-info.erro', { timeout: 20000 });
+        const aviso = (await f.textContent('.cg-envio-info.erro')).replace(/\s+/g, ' ');
+        afirmar(/1 envio gravado na planilha não está sendo lido/.test(aviso) && /47 cargas/.test(await f.textContent('.cg-hero-titulo')), 'aviso: ' + aviso);
       }
       afirmar(!aba.erros.filter((e) => !/HTTP 403/.test(e)).length, 'erros: ' + aba.erros.join(' | '));
       await contexto.close(); await s.fechar();

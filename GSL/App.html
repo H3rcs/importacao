@@ -1570,7 +1570,7 @@ function pintarCaixaFilial() {
  * parte dos arquivos no Apps Script e parte nao — e ai aparecem erros como
  * "Ação desconhecida". A faixa diz QUAIS arquivos faltam.
  */
-const BUILD_APP = '2026.11.28';
+const BUILD_APP = '2026.12.08';
 function mostrarResultadoAcao(x) {
   if (!x) return;
   // 27/11: a gravacao ainda rodava quando esta pagina foi montada (o servidor esperou 25 s): a tela pode estar sem ela.
@@ -1588,6 +1588,9 @@ function mostrarResultadoAcao(x) {
     if (/MailApp|send_mail|autoriz/i.test(msg)) return janelaAutorizarEmail(msg);
     return avisar(avisoDaRecusa(msg), true);
   }
+  // 08/12: pela pagina tambem — o que o envio da situacao de carga conferiu e o Diagnostico (Carga.html)
+  if (x.acao === 'enviarSituacaoCarga' && x.envio && typeof cgConfirmarEnvio === 'function') setTimeout(() => cgConfirmarEnvio({ envio: x.envio }), 400);
+  if (x.acao === 'diagnosticoCarga' && typeof cgMostrarDiagnostico === 'function') return setTimeout(() => cgMostrarDiagnostico(x, null), 400);
   if (x.avisoEmail) avisar(x.avisoEmail, true);
   else if (x.aviso) avisar(x.aviso, /NÃO atualizad/i.test(x.aviso));     // atualizarRH: meses que falharam
   else if (x.recado) avisar(x.recado);
@@ -1618,8 +1621,8 @@ function conferirVersao(r) {
   if (carimboDoEstilo() !== '2026.11.27') faltam.push('Estilo.html');
   if (carimboCss('--gsl-plano-estilo') !== '2026.11.26') faltam.push('PlanoEstilo.html (e a linha dele no Index.html)');
   // Situacao de Carga: include opcional — so confere quando a tela esta na pagina.
-  if (typeof BUILD_CARGA_TELA !== 'undefined' && BUILD_CARGA_TELA !== '2026.11.28') faltam.push('Carga.html');
-  if (typeof BUILD_CARGA_TELA !== 'undefined' && carimboCss('--gsl-carga-estilo') !== '2026.11.28') faltam.push('CargaEstilo.html');
+  if (typeof BUILD_CARGA_TELA !== 'undefined' && BUILD_CARGA_TELA !== '2026.12.08') faltam.push('Carga.html');
+  if (typeof BUILD_CARGA_TELA !== 'undefined' && carimboCss('--gsl-carga-estilo') !== '2026.12.08') faltam.push('CargaEstilo.html');
   let faixa = el('aviso-versao');
   if (!faltam.length && !pastaVelha) { if (faixa) faixa.remove(); return; }
   if (!faixa) {

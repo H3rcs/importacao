@@ -45,6 +45,8 @@ const APP = {
  *   2026.11.27  = desempenho (medidor, abertura em partes, aquecimento de 5 em 5 min), login, leitor de PDF no projeto
  *   2026.11.28  = Agente Sincronizador da Situacao de Carga (BufferCarga.gs): as 10 tabelas leves gravam na
  *                 memoria do servidor e descem para a planilha a cada 5 min
+ *   2026.12.08  = correcao do envio da situacao de carga (Banco.gs, Carga.gs, BufferCarga.gs, Codigo.gs, App.html,
+ *                 Carga.html, CargaEstilo.html): tabelas CARGA_* so texto, conferencia do envio e o Diagnostico
  */
 function arquivosForaDaVersao_(comHtml) {
   // Cada .gs com o carimbo da entrega em que mudou por ultimo (08/12: o envio da situacao de carga; 28/11: o buffer

@@ -9,7 +9,7 @@
    tela aberta o fundo animado do GSL some (html.cg-ativo).
    Chrome 109: sem color-mix, sem :has, sem aninhamento.
    ===================================================================== */
-:root { --gsl-carga-estilo: '2026.11.28'; }
+:root { --gsl-carga-estilo: '2026.12.08'; }
 .cg {
   --cg-navy: #111785; --cg-navy-2: #1e27a8; --cg-azul: #3949d6; --cg-azul-claro: #6573f0;
   --cg-ceu: #4fb6e8; --cg-amarelo: #fbb917; --cg-amarelo-tenue: #fff4d6; --cg-verde: #1e9e57; --cg-verde-tenue: #e3f5ea;
@@ -1560,4 +1560,30 @@ html.cg-tv .cg-sb-titulo { font-size: 26px !important; }
   .cg-grade-pools { grid-template-columns: minmax(0, 1fr); }
   .cg-esc-check-dep .cg-esc-tab th, .cg-esc-check-dep .cg-esc-tab td { padding: 6px; }
 }
+
+/* 08/12 — o que o servidor respondeu ao envio (faixa no topo) e o Diagnostico da Situacao de Carga (janela) */
+.cg-envio-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding: 10px 14px; border-radius: 12px;
+  font-size: 13px; line-height: 1.5; background: #e3f5ea; color: #155c36; border: 1px solid rgba(30, 158, 87, .35); }
+.cg-envio-info > span:first-child { font-weight: 700; font-size: 15px; }
+.cg-envio-info > span:nth-child(2) { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.cg-envio-info.erro { background: #fde9e9; color: #9b2222; border-color: rgba(214, 69, 69, .45); }
+[data-tema="escuro"] .cg-envio-info { background: rgba(30, 158, 87, .18); color: #b9f0cf; }
+[data-tema="escuro"] .cg-envio-info.erro { background: rgba(214, 69, 69, .22); color: #ffc4c4; }
+.cg-envio-fechar { background: none; border: 0; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; opacity: .7; }
+.cg-envio-fechar:hover { opacity: 1; }
+.cg-diag-erro p { margin: 0 0 10px; line-height: 1.6; }
+.cg-diag-erro ul { margin: 0 0 10px; padding-left: 18px; line-height: 1.6; color: #9b2222; }
+[data-tema="escuro"] .cg-diag-erro ul { color: #ffc4c4; }
+.cg-diag { display: grid; gap: 6px; max-height: 64vh; overflow-y: auto; font-size: 13px; }
+.cg-diag h4 { margin: 10px 0 2px; font-size: 13px; font-weight: 700; }
+.cg-diag-veredito { margin: 0; padding: 10px 12px; border-radius: 10px; font-weight: 600; background: #e3f5ea; color: #155c36; }
+.cg-diag-veredito.ruim { background: #fde9e9; color: #9b2222; }
+[data-tema="escuro"] .cg-diag-veredito { background: rgba(30, 158, 87, .18); color: #b9f0cf; }
+[data-tema="escuro"] .cg-diag-veredito.ruim { background: rgba(214, 69, 69, .22); color: #ffc4c4; }
+.cg-diag-tab { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.cg-diag-tab th, .cg-diag-tab td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid rgba(125, 135, 166, .25); overflow-wrap: anywhere; }
+.cg-diag-tab th { width: 38%; font-weight: 500; opacity: .8; }
+.cg-diag-tab tr.ruim td, .cg-diag-tab tr.ruim th { color: #b83232; font-weight: 600; }
+[data-tema="escuro"] .cg-diag-tab tr.ruim td, [data-tema="escuro"] .cg-diag-tab tr.ruim th { color: #ff9a9a; }
+@media (max-width: 560px) { .cg-diag-tab th { width: 44%; } }
 </style>

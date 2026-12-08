@@ -470,7 +470,7 @@ function cgFaixasAmarelas(ops, lib, vp) {
  * 28/11 — AGENTE SINCRONIZADOR: o servidor grava na memoria dele e a planilha recebe tudo a cada 5 min
  * (BufferCarga.gs). O selo do cabecalho diz "Planilha em dia" ou "N alteracoes na fila · Sincronizar".
  */
-const BUILD_CARGA_TELA = '2026.11.28';
+const BUILD_CARGA_TELA = '2026.12.08';
 const CG = {
   aba: lerLocal('gsl_carga_aba') || 'cargas', filtro: 'todas', fDep: '', fBox: '', fVeic: '', fGargalo: '', ordem: 'prioridade', busca: '',
   turno: cgTurnoGuardado(), funcao: '', buscaPessoa: '',
@@ -819,15 +819,17 @@ function cgHeroHtml() {
       ${pode && !CG.hist ? `<button type="button" class="cg-btn cg-btn-primario" onclick="cgAbrirEnvio()">${CG_SVG.enviar}<span>Enviar situação (PDF)</span></button>` : ''}
       ${CG.hist ? `<button type="button" class="cg-btn cg-btn-primario" onclick="cgSairHistorico()">${CG_SVG.relogio}<span>Voltar para agora</span></button>` : ''}
       <button type="button" class="cg-btn cg-btn-vidro" onclick="cgModoTv()" title="Tela cheia para a TV do CD">${CG_SVG.tv}<span>${CG.tv ? 'Sair do modo TV' : 'Modo TV'}</span></button>
+      ${d.admin && !CG.tv ? '<button type="button" class="cg-btn cg-btn-vidro" onclick="cgAbrirDiagnostico()" title="Diagnóstico da Situação de Carga (administrador)"><span>Diagnóstico</span></button>' : ''}
     </div>`;
   if (!s) {
     return `<section class="cg-hero cg-hero-vazio">
       <div class="cg-hero-topo">
         <div><div class="cg-sobre">Situação de carga · ${esc(d.filial || '')}${cgSeloBufferHtml()}</div>
-          <h2 class="cg-hero-titulo">Nenhuma situação de carga enviada ainda</h2>
+          <h2 class="cg-hero-titulo">${d.snapshotsIgnorados > 0 ? 'A situação de carga enviada não está sendo lida' : 'Nenhuma situação de carga enviada ainda'}</h2>
           <p class="cg-hero-sub">${pode ? 'Envie o PDF "Situação de Expedição das Cargas em Processo": o GSL lê as cargas, os depósitos e o andamento de cada um.' : 'Assim que alguém enviar o PDF da situação de carga, os indicadores aparecem aqui.'}</p></div>
         ${botoes}
       </div>
+      ${cgAvisosEnvioHtml()}
       ${pode ? `<button type="button" class="cg-soltar-grande" onclick="cgAbrirEnvio()" ondragover="cgSobre(event)" ondragleave="cgSaiu(event)" ondrop="cgSoltouNaTela(event)">
         <span class="cg-soltar-ico">${CG_SVG.pdf}</span><b>Arraste o PDF aqui</b><span>ou clique para escolher o arquivo</span></button>` : ''}
     </section>`;
@@ -854,6 +856,7 @@ function cgHeroHtml() {
       </div>
       ${botoes}
     </div>
+    ${cgAvisosEnvioHtml()}
     <div class="cg-kpis">
       ${kpi('Prontas para expedir', `<span class="cg-num">${cgN(res.prontas)}</span><small>de ${cgN(res.total)}</small>`, barra(res.total ? res.prontas / res.total * 100 : 0, 'verde'))}
       ${kpi('24 horas pendentes', `<span class="cg-num">${cgN(res.h24Pend)}</span>`, res.h24 ? 'de ' + res.h24 + (res.h24 === 1 ? ' carga 24 h' : ' cargas 24 h') : 'nenhuma carga 24 h', res.h24Pend ? 'amarelo' : '')}
@@ -1788,6 +1791,7 @@ function cgLerTextoColado() { const r = cgLerTexto(val('cg-texto')); r.arquivo =
  * Comeca a carregar quando a janela "Enviar situacao" abre: quando o arquivo e escolhido, ja esta pronto.
  */
 let CG_PDFJS = null;
+let CG_PDFJS_ORIGEM = '';          // 08/12: de onde o leitor veio (navegador, servidor, cdn, pasta, pagina) — o Diagnostico mostra
 const CG_PDFJS_GUARDADO = 'gsl_pdfjs_' + CG_PDFJS_VERSAO;
 const CG_ERRO_LEITOR = 'Não consegui carregar o leitor de PDF';
 function cgBasePdfJs() {
@@ -1850,6 +1854,7 @@ async function cgCarregarPdfJsAgora() {
     // Com o pdfjsWorker nesta pagina, o pdf.js nem procura o arquivo do trabalhador; o endereco fica so por garantia.
     if (origem === 'pasta' || origem === 'cdn') { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = cgBasePdfJs() + 'pdf.worker.min.js'; } catch (e) {} }
     if (typeof medirEvento === 'function') medirEvento('pdf', 'leitor:' + origem, performance.now() - t0, true);
+    CG_PDFJS_ORIGEM = origem;
     return window.pdfjsLib;
   };
   if (MODO_LOCAL) {
@@ -1977,7 +1982,7 @@ function cgSalvarLeitura() {
     depositos: r.depositos.map((d) => ({ id: d.id, nome: d.nome })),
     naoLidas: r.problemas.filter((x) => !x.parcial).length,
     cargas: r.cargas.map((c) => ({ nro: c.nro, nome: c.nome, veiculo: c.veiculo, box: c.box, h24: !!c.h24, d: c.d }))
-  }, 'Situação de carga salva').catch((e) => {
+  }, 'Situação de carga salva').then((resposta) => cgConfirmarEnvio(resposta), (e) => {
     // 27/11: a recusa fica na janela (o aviso que some em 7 s passava despercebido: "nao aconteceu nada")
     const p = el('cg-previa');
     if (!p || el('janela').classList.contains('oculto')) return;
@@ -1987,6 +1992,219 @@ function cgSalvarLeitura() {
     x.textContent = 'A situação NÃO foi salva: ' + explicarErro(e);
     p.insertBefore(x, p.firstChild);
   });
+}
+
+/*
+ * 08/12 — O QUE O SERVIDOR RESPONDEU AO "SALVAR SITUACAO". O gerente: "envio e nada acontece" (a tela
+ * ficava em "Nenhuma situacao de carga"). Agora a tela diz o que o servidor gravou (quantas cargas, a
+ * emissao, o numero do envio) e o que ele conferiu depois; se o servidor salvou e a tela nao esta lendo,
+ * o aviso e vermelho, com o Diagnostico (administrador). Vale tambem pela pagina (computador que barra
+ * a conversa com o Google): o resultado volta no mostrarResultadoAcao (App.html).
+ */
+function cgConfirmarEnvio(r) {
+  const e = r && r.envio;
+  if (!e) return;
+  const vivo = CG.vivo || CG.dados || {};
+  const s = vivo.snapshot;
+  const naTela = !!(s && String(s.id) === String(e.id));
+  const c = e.conferencia || {};
+  CG.envioInfo = { e: e, naTela: naTela && c.lidoPelaTela !== false, quando: Date.now() };
+  if (paginaAtual === 'carga' && el('cg')) cgDesenhar();
+  if (!CG.envioInfo.naTela) cgJanelaEnvioSumiu(e, naTela);
+}
+function cgEnvioResumo(e) {
+  return `${e.cargas} ${e.cargas === 1 ? 'carga' : 'cargas'} · emitida em ${esc(cgDataBr(e.emitido, true))} · gravada ${esc(cgDiaHora(e.enviado))} · envio ${esc(e.id)}` +
+    (e.recusadas ? ` · ${e.recusadas} linha(s) de fora` : '') + (e.drive ? ' · cargas no Drive' : '');
+}
+function cgJanelaEnvioSumiu(e, naTela) {
+  const c = e.conferencia || {};
+  const adm = CG.dados && CG.dados.admin;
+  const item = (rot, val) => `<li><b>${esc(rot)}:</b> ${esc(val)}</li>`;
+  abrirJanela('A situação foi salva, mas não apareceu na tela', `<div class="cg-diag-erro" role="alert">
+      <p><b>O servidor gravou o envio</b>: ${cgEnvioResumo(e)}.</p>
+      <p>${naTela ? 'A tela recebeu o envio, mas a conferência do servidor achou um problema.' : 'A tela que voltou do servidor ainda não mostra este envio.'}</p>
+      <ul>
+        ${item('Na planilha', c.naPlanilha ? 'sim (linha ' + c.linha + ')' : 'não achada')}
+        ${item('Lido pela tela', c.lidoPelaTela ? 'sim' + (c.reparado ? ' (depois de jogar fora a cópia velha do cache)' : '') : 'não')}
+        ${item('Cargas lidas', String(c.cargasLidas || 0) + ' de ' + e.cargas)}
+        ${item('EMITIDO_EM na planilha', (c.emitidoBruto || '—') + ' (' + (c.emitidoTipo || '?') + ')')}
+        ${c.motivo ? item('Motivo', c.motivo) : ''}
+      </ul>
+      <p class="dica">${adm ? 'Abra o Diagnóstico e mande a cópia dele para o suporte do GSL.' : 'Avise o administrador do GSL (ele abre o Diagnóstico da Situação de Carga).'}</p>
+    </div>`,
+    `<button class="botao secundario" onclick="fecharJanela()">Fechar</button><button class="botao secundario" onclick="fecharJanela();recarregarDados()">Atualizar dados</button>` +
+    (adm ? '<button class="botao" onclick="cgAbrirDiagnostico()">Diagnóstico</button>' : ''));
+}
+/* A faixa do ultimo envio (20 min) e o aviso dos envios gravados que a leitura nao reconhece. */
+function cgAvisosEnvioHtml() {
+  const d = CG.dados || {}, out = [];
+  const info = CG.envioInfo;
+  if (info && !CG.hist && Date.now() - info.quando < 20 * 60000) {
+    out.push(`<div class="cg-envio-info ${info.naTela ? 'ok' : 'erro'}" role="status">
+      <span aria-hidden="true">${info.naTela ? '✓' : '!'}</span>
+      <span><b>${info.naTela ? 'Envio salvo e conferido pelo servidor' : 'Envio salvo, mas a tela não está lendo'}:</b> ${cgEnvioResumo(info.e)}</span>
+      ${!info.naTela && d.admin ? '<button type="button" class="cg-btn cg-btn-claro" onclick="cgAbrirDiagnostico()">Diagnóstico</button>' : ''}
+      <button type="button" class="cg-envio-fechar" onclick="CG.envioInfo=null;cgDesenhar()" aria-label="Fechar">×</button></div>`);
+  }
+  if (d.snapshotsIgnorados > 0 && !CG.hist) {
+    out.push(`<div class="cg-envio-info erro" role="alert"><span aria-hidden="true">!</span>
+      <span><b>${d.snapshotsIgnorados} ${d.snapshotsIgnorados === 1 ? 'envio gravado na planilha não está sendo lido' : 'envios gravados na planilha não estão sendo lidos'}</b>
+      (a data de emissão não foi reconhecida). ${d.admin ? 'O Diagnóstico mostra a linha.' : 'Avise o administrador do GSL.'}</span>
+      ${d.admin ? '<button type="button" class="cg-btn cg-btn-claro" onclick="cgAbrirDiagnostico()">Diagnóstico</button>' : ''}</div>`);
+  }
+  return out.join('');
+}
+
+/*
+ * 08/12 — DIAGNOSTICO DA SITUACAO DE CARGA (so o administrador; o servidor confere de novo). Mostra o que a
+ * planilha tem, o que a tela le e por que, e testa o leitor de PDF neste computador. "Copiar" leva tudo em
+ * texto, para mandar ao suporte.
+ */
+let CG_DIAG = null;
+async function cgAbrirDiagnostico() {
+  abrirJanela('Diagnóstico da Situação de Carga', '<p class="cg-lendo"><span class="cg-gira" aria-hidden="true"></span><span>Conferindo a planilha…</span></p>',
+    '<button class="botao secundario" onclick="fecharJanela()">Fechar</button>');
+  // Computador que barra a conversa com o Google: o diagnostico vai pela pagina (volta no mostrarResultadoAcao).
+  if (CANAL_BARRADO && podeGravarPelaPagina() && !(await canalLivre())) {
+    try { await agir('diagnosticoCarga', {}); } catch (e) { cgMostrarDiagnostico(null, e); }
+    return;
+  }
+  try {
+    const r = await executarAcaoSrv('diagnosticoCarga', {});
+    if (r && r.ok === false) throw new Error(r.erro || 'o servidor recusou');
+    cgMostrarDiagnostico(r, null);
+  } catch (e) { cgMostrarDiagnostico(null, e); }
+}
+function cgDiagValor(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'sim' : 'não';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+function cgMostrarDiagnostico(r, erro) {
+  const rodape = '<button class="botao secundario" onclick="fecharJanela()">Fechar</button>' +
+    '<button class="botao secundario" onclick="cgCopiarDiagnostico()">Copiar</button><button class="botao" onclick="cgTestarLeitor()">Testar leitor de PDF</button>';
+  if (erro || !r) {
+    CG_DIAG = { erro: explicarErro(erro) };
+    abrirJanela('Diagnóstico da Situação de Carga', `<div class="cg-diag"><p class="cg-erro">O diagnóstico não veio do servidor: ${esc(explicarErro(erro))}</p>
+      <div id="cg-diag-leitor"></div></div>`, rodape);
+    return;
+  }
+  if (r.semAcesso) {
+    abrirJanela('Diagnóstico da Situação de Carga', '<p>Só o administrador do GSL vê o diagnóstico.</p>', '<button class="botao" onclick="fecharJanela()">Fechar</button>');
+    return;
+  }
+  const d = r.diag || r;
+  CG_DIAG = d;
+  const t = (rot, val, ruim) => `<tr${ruim ? ' class="ruim"' : ''}><th>${esc(rot)}</th><td>${esc(cgDiagValor(val))}</td></tr>`;
+  const secao = (titulo, linhas) => `<h4>${esc(titulo)}</h4><table class="cg-diag-tab">${linhas.join('')}</table>`;
+  const aba = d.aba || {}, tela = d.tela || {}, ger = d.geracao || {}, fu = d.fusos || {}, ban = d.banco || {}, er = d.erros || {};
+  const partes = [];
+  const ign = tela.ignorados > 0, vazia = !tela.lidos && aba.vivas > 0;
+  partes.push(`<p class="cg-diag-veredito ${ign || vazia || aba.erro || tela.erro ? 'ruim' : 'bom'}">${
+    aba.erro ? 'A aba CARGA_SNAPSHOTS não abriu: ' + esc(aba.erro)
+    : vazia ? 'A planilha tem envios, mas a leitura da tela não reconhece nenhum.'
+    : ign ? tela.ignorados + ' envio(s) da planilha não são lidos pela tela.'
+    : tela.lidos ? 'A tela lê ' + tela.lidos + ' envio(s); o último é ' + esc(tela.ultimo.id) + ' (' + esc(cgDataBr(tela.ultimo.emitido, true)) + ', ' + tela.ultimo.cargas + ' cargas).'
+    : 'Nenhum envio gravado na planilha desta filial.'}</p>`);
+  partes.push(secao('Banco e filial', [t('Filial', d.filial && (d.filial.nome + ' (' + d.filial.codigo + ')')), t('Planilha', ban.nome || ban.erro, !!ban.erro),
+    t('É o banco mestre', ban.mestre), t('Versão', d.build + ' · Carga.gs ' + d.buildCarga, d.build !== d.buildCarga)]));
+  partes.push(secao('Fusos', [t('Do projeto (Apps Script)', fu.script), t('Usado pelo GSL', fu.gsl, fu.gsl && fu.padrao && fu.gsl !== fu.padrao), t('Da planilha', ban.fuso, ban.fuso && fu.gsl && ban.fuso !== fu.gsl)]));
+  partes.push(secao('Aba CARGA_SNAPSHOTS', aba.erro ? [t('Erro', aba.erro, true)] : [t('Linhas (com as excluídas)', aba.linhas), t('Vivas / excluídas', aba.vivas + ' / ' + aba.excluidas),
+    t('Grade', aba.maxLinhas + ' linhas × ' + aba.maxColunas + ' colunas'), t('Colunas que faltam', (aba.faltam || []).join(', ') || 'nenhuma', (aba.faltam || []).length),
+    t('Formato de EMITIDO_EM (última linha)', aba.formatoEmitido, aba.formatoEmitido && aba.formatoEmitido !== '@'), t('Formato de CARGAS', aba.formatoCargas, aba.formatoCargas && aba.formatoCargas !== '@')]));
+  (aba.ultimas || []).forEach((u, i) => {
+    partes.push(secao((i ? 'Linha anterior' : 'Última linha') + ' (linha ' + u.linha + ')', [t('ID', u.id), t('Excluído', u.excluido),
+      t('EMITIDO_EM bruto', u.emitidoBruto + ' (' + u.emitidoTipo + ')', u.emitidoTipo !== 'String'), t('EMITIDO_EM lido', u.emitidoLido || 'NÃO RECONHECIDO', !u.emitidoLido),
+      t('ENVIADO_EM bruto', u.enviadoBruto + ' (' + u.enviadoTipo + ')', u.enviadoTipo !== 'String'), t('Enviado por', u.por),
+      t('Tamanho das células', 'CARGAS ' + u.tamanhos.CARGAS + ' · CARGAS_2 ' + u.tamanhos.CARGAS_2 + ' · CARGAS_3 ' + u.tamanhos.CARGAS_3 + ' · RESUMO ' + u.tamanhos.RESUMO + ' caracteres',
+        u.tamanhos.CARGAS > 50000 || u.tamanhos.CARGAS_2 > 50000 || u.tamanhos.CARGAS_3 > 50000),
+      t('Cargas lidas', (u.cargasLidas == null ? '—' : u.cargasLidas) + (u.total ? ' de ' + u.total : '') + (u.drive ? ' (do Drive)' : '') + (u.erroCargas ? ' · ' + u.erroCargas : ''),
+        !!u.erroCargas || (u.total && String(u.cargasLidas) !== String(u.total)))]));
+  });
+  partes.push(secao('O que a tela lê', tela.erro ? [t('Erro', tela.erro, true)] : [t('Linhas vivas', tela.brutos), t('Reconhecidas', tela.lidos, vazia),
+    t('Ignoradas (emissão não reconhecida)', tela.ignorados, ign), t('Envio atual', tela.ultimo ? tela.ultimo.id + ' · ' + cgDataBr(tela.ultimo.emitido, true) : '—')]));
+  partes.push(secao('Cópias e gerações', [t('Geração das telas', ger.dados), t('Geração da tabela', ger.tabela), t('Cópia da tabela no cache', ger.copiaNoCache == null ? 'nenhuma' : ger.copiaNoCache + ' linha(s)',
+    ger.copiaNoCache != null && tela.brutos != null && ger.copiaNoCache !== tela.brutos),
+    t('Propriedades do script', ger.propriedades ? ger.propriedades.n + ' chaves, ' + ger.propriedades.kb + ' KB de 500 KB' : '—', ger.propriedades && ger.propriedades.kb > 420),
+    t('Fila do sincronizador', d.buffer ? (d.buffer.p + ' alteração(ões) em ' + d.buffer.t + ' tabela(s)' + (d.buffer.a ? '' : ' · desligado')) : '—')]));
+  const errosSrv = (er.servidor || []).map((x) => t(x.em.replace('T', ' ') + ' · ' + x.onde + (x.quem ? ' · ' + x.quem : ''), x.erro, true));
+  if (er.geracao) errosSrv.push(t('Geração não publicada (' + String(er.geracao.em || '').replace('T', ' ') + ')', er.geracao.erro + ' · ' + (er.geracao.tabelas || []).join(', '), true));
+  (er.medidor || []).forEach((x) => errosSrv.push(t(x.em.replace('T', ' ') + ' · ' + x.nome + ' (' + x.via + ')', x.erro || 'falhou', true)));
+  partes.push(secao('Últimos erros do servidor', errosSrv.length ? errosSrv : [t('Nenhum', 'nas últimas 6 horas')]));
+  partes.push(secao('Leitor de PDF no projeto', (d.leitor || []).map((l) => t(l.qual === 'leitor' ? 'LeitorPdf.html' : 'LeitorPdfTrabalhador.html',
+    l.erro ? l.erro : 'versão ' + l.versao + ' · carimbo ' + l.carimbo + ' · ' + Math.round(l.b64 / 1024) + ' KB', !!l.erro || !l.ok))));
+  abrirJanela('Diagnóstico da Situação de Carga', `<div class="cg-diag"><p class="dica">Conferido em ${esc(cgDataBr(d.quando, true))}. Linha vermelha = o que está fora do esperado.</p>
+    ${partes.join('')}<h4>Leitor de PDF neste computador</h4><div id="cg-diag-leitor"><p class="dica">Clique em "Testar leitor de PDF".</p></div></div>`, rodape);
+}
+function cgCopiarDiagnostico() {
+  const texto = JSON.stringify({ diagnostico: CG_DIAG, leitor: CG_DIAG_LEITOR, navegador: navigator.userAgent }, null, 1);
+  const pronto = () => avisar('Diagnóstico copiado. Cole no e-mail ou na conversa com o suporte.');
+  const reserva = () => {
+    const a = document.createElement('textarea');
+    a.value = texto; a.style.position = 'fixed'; a.style.opacity = '0';
+    document.body.appendChild(a); a.select();
+    try { document.execCommand('copy'); pronto(); } catch (e) { avisar('Não consegui copiar: selecione o texto da janela e copie.', true); }
+    a.remove();
+  };
+  try { navigator.clipboard.writeText(texto).then(pronto, reserva); } catch (e) { reserva(); }
+}
+/* Um PDF minimo (uma linha de texto), montado aqui: confere o leitor de ponta a ponta sem arquivo nenhum. */
+function cgPdfDeTeste() {
+  const conteudo = 'BT /F1 18 Tf 20 40 Td (GSL 08 12 OK) Tj ET';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    '<< /Length ' + conteudo.length + ' >>\nstream\n' + conteudo + '\nendstream', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let pdf = '%PDF-1.4\n';
+  const pos = [];
+  objs.forEach((o, i) => { pos.push(pdf.length); pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+  const xref = pdf.length;
+  pdf += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + pos.map((p) => String(p).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return new TextEncoder().encode(pdf);
+}
+let CG_DIAG_LEITOR = null;
+async function cgTestarLeitor() {
+  const caixa = el('cg-diag-leitor');
+  const linhas = [];
+  const mostrar = (fim) => {
+    CG_DIAG_LEITOR = linhas;
+    if (caixa) caixa.innerHTML = `<table class="cg-diag-tab">${linhas.map((l) => `<tr${l[2] ? ' class="ruim"' : ''}><th>${esc(l[0])}</th><td>${esc(l[1])}</td></tr>`).join('')}</table>` +
+      (fim ? '' : '<p class="cg-lendo"><span class="cg-gira" aria-hidden="true"></span><span>Testando…</span></p>');
+  };
+  mostrar(false);
+  linhas.push(['Conversa com o Google', CANAL_BARRADO ? 'barrada neste computador (gravações vão pela página)' : 'livre', CANAL_BARRADO]);
+  linhas.push(['Navegador', (navigator.userAgent.match(/Chrome\/[\d.]+/) || [navigator.userAgent.slice(0, 60)])[0] + (typeof DecompressionStream === 'function' ? '' : ' · sem DecompressionStream'), typeof DecompressionStream !== 'function']);
+  mostrar(false);
+  // 1. o servidor manda o leitor (a mesma acao que a janela "Enviar situacao" usa)
+  let t0 = performance.now();
+  try {
+    const r = await executarAcaoSrv('leitorPdf', { qual: 'leitor' });
+    if (!r || r.ok === false || !r.b64) throw new Error((r && r.erro) || 'o servidor não mandou o leitor');
+    const ms = Math.round(performance.now() - t0);
+    linhas.push(['Servidor (LeitorPdf.html)', Math.round(r.b64.length / 1024) + ' KB em ' + ms + ' ms · versão ' + r.versao + ' · carimbo ' + r.carimbo, r.versao !== CG_PDFJS_VERSAO]);
+    t0 = performance.now();
+    const txt = await cgDescomprimir(r.b64);
+    linhas.push(['Descompressão', txt.length + ' caracteres em ' + Math.round(performance.now() - t0) + ' ms' + (r.bytes && Math.abs(txt.length - r.bytes) > r.bytes * 0.02 ? ' (esperava ~' + r.bytes + ')' : ''),
+      r.bytes && Math.abs(txt.length - r.bytes) > r.bytes * 0.02]);
+  } catch (e) { linhas.push(['Servidor (LeitorPdf.html)', 'falhou: ' + explicarErro(e), true]); }
+  mostrar(false);
+  // 2. o leitor nesta pagina (guardado, do servidor ou da cdnjs) e um PDF de teste lido de ponta a ponta
+  t0 = performance.now();
+  try {
+    const ja = !!(window.pdfjsLib && window.pdfjsWorker);
+    const lib = await cgCarregarPdfJs();
+    linhas.push(['Leitor nesta página', ja ? 'já estava carregado' : 'carregado (' + (CG_PDFJS_ORIGEM || '?') + ') em ' + Math.round(performance.now() - t0) + ' ms', false]);
+    t0 = performance.now();
+    const doc = await lib.getDocument({ data: cgPdfDeTeste(), disableFontFace: true, isEvalSupported: false, verbosity: 0 }).promise;
+    const pg = await doc.getPage(1);
+    const tc = await pg.getTextContent();
+    const texto = tc.items.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim();
+    linhas.push(['PDF de teste', (/GSL 08 12 OK/.test(texto) ? 'lido' : 'veio diferente') + ': "' + texto + '" em ' + Math.round(performance.now() - t0) + ' ms', !/GSL 08 12 OK/.test(texto)]);
+  } catch (e) {
+    linhas.push(['Leitor nesta página', 'falhou: ' + ((e && e.message) || e) + (e && e.motivos && e.motivos.length ? ' · ' + e.motivos.join(' · ') : ''), true]);
+  }
+  mostrar(true);
 }
 
 

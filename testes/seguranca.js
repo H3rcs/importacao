@@ -129,7 +129,9 @@ const bloqueadas = [
   // 28/11: o Agente Sincronizador (BufferCarga.gs) — a descida da fila e as pecas internas do buffer
   ['acaoSincronizarBufferCarga', FALSO], ['sincronizarBufferCarga_', { forcar: true }], ['bufListar_', 'CARGA_EQUIPE'],
   ['bufInserir_', 'CARGA_EQUIPE', { PESSOA: 'C1' }, 'x'], ['bufStatusCarga_'], ['bufResumoCurto_'], ['bufDuranteMigracao_', null],
-  ['listar', 'CARGA_EQUIPE'], ['inserir', 'CARGA_EQUIPE', { PESSOA: 'C1', NOME: 'x' }, 'x'], ['excluir', 'CARGA_CARREGAMENTO', 'x', 'x']
+  ['listar', 'CARGA_EQUIPE'], ['inserir', 'CARGA_EQUIPE', { PESSOA: 'C1', NOME: 'x' }, 'x'], ['excluir', 'CARGA_CARREGAMENTO', 'x', 'x'],
+  // 08/12: o Diagnostico da Situacao de Carga e as pecas novas (tabelas so texto, conferencia do envio)
+  ['acaoDiagnosticoCarga', FALSO], ['cgConferirEnvio_', 'x', 1], ['textoDaCelula_', 'DATA', null], ['descartarCopiaDaTabela_', 'CARGA_SNAPSHOTS']
 ];
 const emailsAntesDosAtaques = m.emails.length;
 bloqueadas.forEach(([fn, ...a]) => {

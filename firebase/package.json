@@ -4,7 +4,10 @@
   "description": "GSL: regras do Firestore, testes com o Firebase Local Emulator Suite e SDK web embutido",
   "scripts": {
     "emulador": "firebase emulators:start --only firestore,auth --project demo-gsl",
-    "test": "firebase emulators:exec --only firestore,auth --project demo-gsl \"node testes/regras.test.js && node testes/carga-cliente.test.js\""
+    "test": "firebase emulators:exec --only firestore,auth --project demo-gsl \"node testes/regras.test.js && node testes/carga-cliente.test.js && node ../testes/firebase.js ../GSL && node ../testes/firebase-e2e.js ../GSL\"",
+    "regras": "firebase emulators:exec --only firestore --project demo-gsl \"node testes/regras.test.js\"",
+    "sdk": "node ../ferramentas/embutir-firebase.js",
+    "deploy-regras": "firebase deploy --only firestore:rules"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

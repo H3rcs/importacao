@@ -3319,7 +3319,8 @@ async function rodar() {
     criarPin(s, GERAL, COORD, '1234');
     const c = { t: dono.token, f: dono.filial.codigo };
     const ontem = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
-    [['Lâmpadas do flow', '2026-12-01'], ['Atrasada', ontem]].forEach(([acao, prazo]) =>
+    const futuro = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);   // 09/12: era 2026-12-01 fixo (venceu)
+    [['Lâmpadas do flow', futuro], ['Atrasada', ontem]].forEach(([acao, prazo]) =>
       afirmar(s.chamar(DONO, 'executarAcao', c, 'salvarAcao', { acao, prazo, turno: 'A', responsaveisEmails: [COORD] }).ok, 'acao criada'));
     // primeiro pela reserva (2 em aberto), depois pelo canal normal (que conclui uma)
     for (const bloqueio of [true, false]) {

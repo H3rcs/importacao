@@ -218,6 +218,7 @@ function fbInfoTela_() {
 
 /* tokenFirebase (leitura da carga): o token personalizado da pessoa, com os niveis dela. */
 function acaoTokenFirebase(usuario) {
+  exigirPorta_();
   if (!fbAtivoCarga_()) return { ok: false, erro: 'O Firebase não está ligado nesta instalação do GSL.' };
   const claims = fbClaims_(usuario);
   return { ok: true, token: fbTokenPersonalizado_(usuario, claims), uid: fbUid_(usuario.email), validoAte: Date.now() + 3600 * 1000,
@@ -602,6 +603,7 @@ function fbGeracaoCarga_() {
  * filial) e confere se a tela le o que foi gravado. Rodar de novo nao duplica nada.
  */
 function acaoAposEnvioCarga(usuario, params) {
+  exigirPorta_();
   if (!fbAtivoCarga_()) throw new Error('O Firebase não está ligado.');
   const id = String((params && params.id) || '');
   let r = null;

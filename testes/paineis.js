@@ -2045,12 +2045,13 @@ caso('bolinha do menu: o numero de cada modulo e o "Em aberto" do plano — por 
   const m = mundo(); const adm = entrar(m, DONO, '4321');
   acao(m, adm, 'salvarUsuario', { email: SUP_B, nome: 'Sup Limpeza', perfil: 'SUPERVISOR', turno: '', filiais: '*', papel: 'Supervisor' });
   const ontem = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
-  acao(m, adm, 'salvarAcao', { acao: 'Da Maria', prazo: '2026-12-01', turno: 'A', responsaveisEmails: [COORD] });
+  const futuro = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);   // 09/12: era 2026-12-01 fixo (venceu)
+  acao(m, adm, 'salvarAcao', { acao: 'Da Maria', prazo: futuro, turno: 'A', responsaveisEmails: [COORD] });
   acao(m, adm, 'salvarAcao', { acao: 'Atrasada conjunta', prazo: ontem, turno: 'A', responsaveisEmails: [COORD, GERENTE] });
-  acao(m, adm, 'salvarAcao', { acao: 'Do gerente', prazo: '2026-12-01', turno: 'A', responsaveisEmails: [GERENTE] });
+  acao(m, adm, 'salvarAcao', { acao: 'Do gerente', prazo: futuro, turno: 'A', responsaveisEmails: [GERENTE] });
   const idCancelada = acao(m, adm, 'salvarAcao', { acao: 'Cancelada', prazo: ontem, turno: 'A', responsaveisEmails: [COORD, DONO] }).id;
   acao(m, adm, 'cancelarAcao', { id: idCancelada, motivo: 'x' });
-  acao(m, adm, 'salvarAcaoLimpeza', { acao: 'Doca', prazo: '2026-12-01', turno: 'B', responsaveisEmails: [SUP_B], zona: 'Z3' });
+  acao(m, adm, 'salvarAcaoLimpeza', { acao: 'Doca', prazo: futuro, turno: 'B', responsaveisEmails: [SUP_B], zona: 'Z3' });
   const bolinha = (s) => acao(m, s, 'pendencias').pendencias;
   const confere = (s, quem) => {
     const b = bolinha(s), telas = JSON.parse(chamar(m, s.email, 'retomarSessao', { t: s.t, f: s.f }).valor).telas.map((t) => t.id);

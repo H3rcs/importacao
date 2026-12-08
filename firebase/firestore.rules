@@ -1,6 +1,137 @@
 rules_version = '2';
+
+// GSL Bartofil — regras do Cloud Firestore (fase 1: Situacao de Carga, 09/12).
+//
+// Quem entra: so quem o GSL deixou entrar. Depois do PIN, o Apps Script assina um token personalizado com
+// as claims gsl = 1, email e nv = { FILIAL: { carga: 0 | 1 | 2 } } (0 = Oculto, 1 = Ver, 2 = Ver e editar,
+// a mesma conta da matriz de acesso do GSL, filial por filial). Nada aqui confia no que a tela diz sobre
+// a pessoa: o nivel vem do token, que so o servidor assina.
+//
+// Dados: filiais/{FILIAL}/carga/{TABELA} (o documento da tabela: g, em, por, ultimo) e
+// filiais/{FILIAL}/carga/{TABELA}/linhas/{ID} (uma linha da aba CARGA_*), mais os pedacos das cargas de um
+// envio em .../CARGA_SNAPSHOTS/linhas/{ID}/partes/{n}.
+//
+// Ler: Ver na Situacao de Carga da filial. Gravar: Ver e editar, e so o que a tela grava direto (equipe,
+// falta, estado do equipamento, envio do PDF), com cada campo conferido. Toda gravacao de linha leva junto
+// o documento da tabela (g + 1, em = hora do servidor). Apagar: nunca (exclusao logica, EXCLUIDO = SIM).
+// O resto (sequencia, boxes, carregamento, passagem, cadastros...) so o servidor grava (conta de servico,
+// que nao passa por estas regras). Outra filial: nada.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{x=**} { allow read, write: if false; }
+
+    function logado() { return request.auth != null && request.auth.token.gsl == 1; }
+    function nivel(f) { return logado() ? request.auth.token.nv.get(f, {}).get('carga', 0) : 0; }
+    function podeVer(f) { return nivel(f) >= 1; }
+    function podeEditar(f) { return nivel(f) >= 2; }
+    function quem() { return request.auth.token.email; }
+
+    function tabelaDaCarga(t) {
+      return t in ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA',
+        'CARGA_PASSAGEM', 'CARGA_BOXES', 'CARGA_CARREGAMENTO', 'CARGA_PESSOAS', 'CARGA_ALOCACOES', 'CARGA_CADASTRO'];
+    }
+    function tabelaDaTela(t) { return t in ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_PRESENCA']; }
+    function caminhoMeta(f, t) { return /databases/$(database)/documents/filiais/$(f)/carga/$(t); }
+    function caminhoLinha(f, t, id) { return /databases/$(database)/documents/filiais/$(f)/carga/$(t)/linhas/$(id); }
+    // a linha so grava junto com o documento da tabela (o g que a tela de reserva pergunta)
+    function metaSobe(f, t) { return getAfter(caminhoMeta(f, t)).data.em == request.time; }
+
+    function texto(d, k, max) { return d.get(k, null) is string && d[k].size() <= max; }
+    function iso(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'); }
+    function chavePessoa(k) { return k is string && k.matches('^[CRN][A-Za-z0-9_#-]{1,80}$'); }
+    function carimbos(d) {
+      return texto(d, 'CRIADO_EM', 19) && texto(d, 'CRIADO_POR', 120) && texto(d, 'ATUALIZADO_EM', 19)
+        && d.get('ATUALIZADO_POR', '') == quem() && d.get('EXCLUIDO', '') in ['SIM', 'NAO'] && d.get('_ord', null) is number;
+    }
+    function controle() { return ['ID', 'CRIADO_EM', 'CRIADO_POR', 'ATUALIZADO_EM', 'ATUALIZADO_POR', 'EXCLUIDO', '_ord']; }
+
+    // CARGA_EQUIPE: o id e a pessoa (uma linha por pessoa); deposito, papel, andar e rua da lista do GSL
+    function equipeValida(id, d) {
+      return d.keys().hasOnly(controle().concat(['PESSOA', 'NOME', 'FUNCAO', 'EQUIPE', 'DEPOSITO', 'PAPEL', 'ANDAR', 'DESDE', 'RUA']))
+        && chavePessoa(id) && d.get('ID', '') == id && d.get('PESSOA', '') == id
+        && texto(d, 'NOME', 80) && d.NOME.size() > 0 && texto(d, 'FUNCAO', 60) && texto(d, 'EQUIPE', 30)
+        && d.get('DEPOSITO', '') in ['GRANDEZA', 'MIUDEZA', 'BLOCADO', 'PESAVEIS', 'NOBRE', 'NOBRE_GRANDEZA']
+        && d.get('PAPEL', '') in ['SEPARADOR', 'CONFERENTE']
+        && d.get('ANDAR', null) in ['', '1', '2', '3', '4']
+        && texto(d, 'RUA', 2) && d.RUA.matches('^[0-9]{0,2}$')
+        && (d.get('DESDE', null) == '' || iso(d.get('DESDE', null)))
+        && carimbos(d);
+    }
+    // CARGA_PRESENCA: o id e DATA_PESSOA (a falta do dia do turno da pessoa)
+    function presencaValida(id, d) {
+      return d.keys().hasOnly(controle().concat(['DATA', 'PESSOA', 'NOME', 'EQUIPE', 'STATUS', 'OBSERVACAO', 'POR_NOME']))
+        && texto(d, 'DATA', 10) && d.DATA.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && chavePessoa(d.get('PESSOA', null))
+        && d.get('ID', '') == id && id == d.DATA + '_' + d.PESSOA
+        && texto(d, 'NOME', 80) && texto(d, 'EQUIPE', 30) && texto(d, 'OBSERVACAO', 200) && texto(d, 'POR_NOME', 80)
+        && (d.get('STATUS', '') == 'FALTA' || (request.method == 'update' && d.EXCLUIDO == 'SIM' && texto(d, 'STATUS', 20)))
+        && carimbos(d);
+    }
+    // CARGA_EQUIPAMENTOS: so o estado de um equipamento que ja existe (o pool e criado pelo servidor)
+    function equipamentoValido(antes, d) {
+      return d.diff(antes).affectedKeys().hasOnly(['ESTADO', 'DEPOSITO', 'OBSERVACAO', 'ATUALIZADO_EM', 'ATUALIZADO_POR'])
+        && antes.get('EXCLUIDO', '') == 'NAO'
+        && d.get('ESTADO', '') in ['LIVRE', 'USO', 'MANUTENCAO']
+        && !(d.ESTADO == 'USO' && antes.get('TIPO', '') in ['PALETEIRA', 'CHECKOUT'])
+        && texto(d, 'OBSERVACAO', 120) && texto(d, 'DEPOSITO', 24) && texto(d, 'ATUALIZADO_EM', 19) && d.ATUALIZADO_POR == quem();
+    }
+    // CARGA_SNAPSHOTS: um envio novo, que passa a ser o ultimo (o documento da tabela aponta para ele)
+    function envioValido(f, id, d) {
+      let meta = getAfter(caminhoMeta(f, 'CARGA_SNAPSHOTS')).data;
+      return d.keys().hasOnly(controle().concat(['EMITIDO_EM', 'ENVIADO_EM', 'ENVIADO_POR', 'ENVIADO_NOME', 'ARQUIVO', 'PAGINAS',
+          'TOTAL_CARGAS', 'NAO_LIDAS', 'ASSINATURA', 'DEPOSITOS', 'RESUMO', 'CARGAS', 'CARGAS_2', 'CARGAS_3']))
+        && d.get('ID', '') == id && id.matches('^[A-Z0-9-]{4,40}$')
+        && iso(d.get('EMITIDO_EM', null)) && iso(d.get('ENVIADO_EM', null)) && d.get('ENVIADO_POR', '') == quem()
+        && texto(d, 'ENVIADO_NOME', 80) && texto(d, 'ARQUIVO', 120)
+        && texto(d, 'PAGINAS', 2) && texto(d, 'TOTAL_CARGAS', 4) && d.TOTAL_CARGAS.matches('^[0-9]{1,4}$') && texto(d, 'NAO_LIDAS', 5)
+        && texto(d, 'ASSINATURA', 32) && d.ASSINATURA.matches('^[0-9a-f]{32}$')
+        && texto(d, 'DEPOSITOS', 4000) && texto(d, 'RESUMO', 200000)
+        && texto(d, 'CARGAS', 6) && d.CARGAS.matches('^FB:[0-9]{1,2}$') && d.get('CARGAS_2', null) == '' && d.get('CARGAS_3', null) == ''
+        && d.EXCLUIDO == 'NAO' && carimbos(d)
+        && meta.ultimo.id == id && meta.ultimo.emitido == d.EMITIDO_EM && meta.ultimo.assinatura == d.ASSINATURA;
+    }
+    // O documento da tabela: g sobe 1, em = agora, por = quem grava. Na CARGA_SNAPSHOTS o "ultimo" so muda
+    // para um envio NOVO desta mesma gravacao, emitido DEPOIS do ultimo (o PDF mais velho ou repetido e recusado).
+    function metaValida(f, t) {
+      let d = request.resource.data;
+      let antes = resource == null ? {} : resource.data;
+      let mudou = d.diff(antes).affectedKeys();
+      return d.keys().hasOnly(['g', 'em', 'por', 'ultimo'])
+        && d.g == antes.get('g', 0) + 1 && d.em == request.time && d.por == quem()
+        && (!mudou.hasAny(['ultimo']) || (t == 'CARGA_SNAPSHOTS'
+          && d.ultimo.keys().hasOnly(['id', 'emitido', 'assinatura']) && iso(d.ultimo.emitido)
+          && d.ultimo.emitido > antes.get('ultimo', { 'emitido': '' }).get('emitido', '')
+          && !exists(caminhoLinha(f, t, d.ultimo.id)) && existsAfter(caminhoLinha(f, t, d.ultimo.id))));
+    }
+
+    match /filiais/{f}/carga/{t} {
+      allow read: if podeVer(f) && tabelaDaCarga(t);
+      allow create, update: if podeEditar(f) && tabelaDaTela(t) && metaValida(f, t);
+      allow delete: if false;
+
+      match /linhas/{id} {
+        allow read: if podeVer(f) && tabelaDaCarga(t);
+        allow create: if podeEditar(f) && metaSobe(f, t) && (
+          (t == 'CARGA_EQUIPE' && equipeValida(id, request.resource.data))
+          || (t == 'CARGA_PRESENCA' && presencaValida(id, request.resource.data))
+          || (t == 'CARGA_SNAPSHOTS' && envioValido(f, id, request.resource.data)));
+        allow update: if podeEditar(f) && metaSobe(f, t) && (
+          (t == 'CARGA_EQUIPE' && equipeValida(id, request.resource.data))
+          || (t == 'CARGA_PRESENCA' && presencaValida(id, request.resource.data))
+          || (t == 'CARGA_EQUIPAMENTOS' && equipamentoValido(resource.data, request.resource.data)));
+        allow delete: if false;
+
+        // os pedacos das cargas: so junto com o envio novo, por quem enviou
+        match /partes/{n} {
+          allow read: if podeVer(f) && t == 'CARGA_SNAPSHOTS';
+          allow create: if podeEditar(f) && t == 'CARGA_SNAPSHOTS' && n.matches('^[0-9]{1,2}$')
+            && request.resource.data.keys().hasOnly(['t']) && request.resource.data.t is string && request.resource.data.t.size() <= 300000
+            && !exists(caminhoLinha(f, t, id)) && getAfter(caminhoLinha(f, t, id)).data.ENVIADO_POR == quem()
+            && int(n) < int(getAfter(caminhoLinha(f, t, id)).data.CARGAS.split(':')[1]);
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    // o resto do banco (os proximos modulos do GSL) fica fechado ate cada um ter as suas regras
+    match /{documento=**} { allow read, write: if false; }
   }
 }

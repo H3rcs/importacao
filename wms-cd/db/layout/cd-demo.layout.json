@@ -1,0 +1,150 @@
+{
+  "$comment": "Layout PEQUENO, no mesmo formato do real, usado só pelos testes automatizados (rápido). A demonstração usa cd-fsa.layout.json.",
+  "warehouse": {
+    "code": "CD-DEMO-01",
+    "name": "CD Teste",
+    "timezone": "America/Bahia"
+  },
+  "building": {
+    "length_m": 60,
+    "width_m": 50,
+    "ceiling_height_m": 10
+  },
+  "addressing": {
+    "pattern": "ZONA-RUA-PREDIO-NIVEL-APTO",
+    "example": "A-07-10-02-01"
+  },
+  "rack": {
+    "bay_first_number": 10,
+    "bays_per_aisle": 14,
+    "odd_side": "left",
+    "even_side": "right",
+    "levels": 4,
+    "positions_per_level": 2,
+    "picking_levels": [
+      1
+    ],
+    "bay_width_m": 2.7,
+    "rack_depth_m": 1.1,
+    "level_height_m": 1.8,
+    "aisle_width_m": 3.4,
+    "pick_path": "S_SHAPE",
+    "picking_split": {
+      "$comment": "Apanha (nível de picking) dividida por prédio: INTEIRA = 1 posição, MEIA = 2, TERCO = 3. 'rules' tem prioridade; o que não casar com nenhuma regra usa 'simulated_mix' (sorteio determinístico) até chegarem os dados reais.",
+      "rules": [],
+      "rule_example": {
+        "aisles": {
+          "from": 7,
+          "to": 10
+        },
+        "bays": {
+          "from": 10,
+          "to": 49
+        },
+        "split": "TERCO"
+      },
+      "simulated_mix": {
+        "INTEIRA": 0.5,
+        "MEIA": 0.3,
+        "TERCO": 0.2
+      },
+      "estimated": true
+    }
+  },
+  "rack_blocks": [
+    {
+      "prefix": "A",
+      "zone": "NOBRE_GRANDEZA",
+      "label": "Nobre Grandeza",
+      "aisles": [
+        1
+      ],
+      "segregation": "QUIMICO_INFLAMAVEL"
+    },
+    {
+      "prefix": "A",
+      "zone": "MIUDEZA",
+      "label": "Miudeza",
+      "aisles": {
+        "from": 3,
+        "to": 4
+      },
+      "simulated_mix": {
+        "TERCO": 0.65,
+        "MEIA": 0.25,
+        "INTEIRA": 0.1
+      }
+    },
+    {
+      "prefix": "A",
+      "zone": "GRANDEZA",
+      "label": "Grandeza",
+      "aisles": [
+        5,
+        6
+      ]
+    },
+    {
+      "prefix": "A",
+      "zone": "BLOCADO",
+      "label": "Blocado (prateleira)",
+      "aisles": [
+        7
+      ]
+    }
+  ],
+  "flow_rack": {
+    "zone": "NOBRE",
+    "label": "Flowrack",
+    "occupies_aisles": [
+      2,
+      2
+    ],
+    "floors": 2,
+    "corridors": [
+      "A",
+      "B"
+    ],
+    "channels_per_corridor": 6,
+    "boxes_deep": 7,
+    "prefix": "F"
+  },
+  "blocado": {
+    "zone": "BLOCADO",
+    "prefix": "B",
+    "label": "Blocado",
+    "positions_per_rua": 4,
+    "stack_height": 2,
+    "aisles": [
+      8,
+      9
+    ]
+  },
+  "docks": {
+    "receiving": 2,
+    "receiving_prefix": "DOCA-REC",
+    "shipping": 6,
+    "shipping_prefix": "DOCA-EXP",
+    "wall": "south"
+  },
+  "areas": [
+    {
+      "code": "PACK-01",
+      "usage": "PACKING_STATION",
+      "label": "Conferência 1"
+    },
+    {
+      "code": "AVARIA-01",
+      "usage": "QC_HOLD",
+      "label": "Avaria / Bloqueio"
+    },
+    {
+      "code": "REENTREGA-01",
+      "usage": "STAGING_REDELIVERY",
+      "label": "Reentrega"
+    }
+  ],
+  "seed": {
+    "bulk_occupancy": 0.62
+  }
+}

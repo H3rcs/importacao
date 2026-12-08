@@ -5,7 +5,7 @@ Gera um .glb por modelo. Convenções:
   - metros; frente do modelo para +Y no Blender (vira -Z na torre, igual aos modelos antigos);
   - cada peça já sai com a cor gravada nos vértices (COLOR_0), poucos materiais por modelo;
   - partes que se mexem viram nós com nome: Garfos, MastroInterno;
-  - o operador tem esqueleto e animações: Andar, Parado, Empurrar, Carregar, Sentado, Plataforma.
+  - o operador (uniforme Bartofil: camisa azul, calça cinza) tem esqueleto e animações: Andar, Parado, Empurrar, Carregar, Sentado, Plataforma.
 """
 import math
 import os
@@ -236,7 +236,7 @@ def previa(nome, alvo=(0, 0, 0.9), dist=4.0, az=35, el=15, frame=None):
 
 
 # ======================================================================= operador
-COR = dict(pele='#b07c5a', camisa='#3b4250', calca='#283247', botina='#2c2119', cinto='#1d1b19',
+COR = dict(pele='#b07c5a', camisa='#111785', calca='#73777e', botina='#2c2119', cinto='#1d1b19',
            colete='#fac800', refletivo='#d8dde2', capacete='#f4f4ef', cabelo='#1e1915')
 
 OSSOS = {  # nome: (cabeça, cauda, pai, raio para o peso)
@@ -302,7 +302,7 @@ def regiao_corpo(c):
         return 'botina'
     if z > 1.49:
         return 'pele'
-    braco = x > 0.168 and z > 0.78 and (z < 1.36 or x > 0.2)
+    braco = x > 0.222 if z < 0.97 else x > 0.168 and (z < 1.36 or x > 0.2)   # perto da coxa só a mão conta como braço
     if braco:
         return 'camisa' if z > 1.27 else 'pele'
     if z < 0.965:
@@ -320,35 +320,15 @@ def operador():
     # corpo: cada face pintada conforme a região (botina, calça, cinto, camisa, pele)
     bm = corpo_skin()
     col = bm.loops.layers.float_color.new('Col')
-    for f in bm.faces:
-        cor = lin(COR[regiao_corpo(f.calc_center_median())])
+    for f in bm.faces:   # cor por vértice: a divisa camisa/pele/calça fica reta, sem dente
         for lp in f.loops:
-            lp[col] = cor
+            lp[col] = lin(COR[regiao_corpo(lp.vert.co)])
         f.smooth = True
     for e in bm.edges:
         e.smooth = True
     me = bpy.data.meshes.new('tmp'); bm.to_mesh(me); bm.free(); p.bm.from_mesh(me); bpy.data.meshes.remove(me)
 
-    # colete: casca do tronco 1,4 cm para fora, com duas faixas refletivas e alças sobre os ombros
-    bm = corpo_skin()
-    fora = [f for f in bm.faces if not (0.975 < f.calc_center_median().z < 1.455 and abs(f.calc_center_median().x) < 0.172)]
-    bmesh.ops.delete(bm, geom=fora, context='FACES')
-    for v in bm.verts:
-        v.co += v.normal * 0.02
-    colete_faces = list(bm.faces)
-    me = bpy.data.meshes.new('tmp'); bm.to_mesh(me); bm.free()
-    bm = bmesh.new(); bm.from_mesh(me); bpy.data.meshes.remove(me)
-    col = bm.loops.layers.float_color.new('Col')
-    marca = bm.verts.layers.float.new('colete')
-    for f in bm.faces:
-        z = f.calc_center_median().z
-        ref = 1.055 < z < 1.095 or 1.165 < z < 1.205
-        for lp in f.loops:
-            lp[col] = lin(COR['refletivo'] if ref else COR['colete'])
-            lp.vert[marca] = 0.0 if ref else 1.0
-        f.smooth = True
-    me = bpy.data.meshes.new('tmp'); bm.to_mesh(me); bm.free(); p.bm.from_mesh(me); bpy.data.meshes.remove(me)
-    del colete_faces
+    # uniforme da Bartofil: camisa azul e calça cinza, sem colete nem faixa refletiva
 
     # cabeça, orelhas, nariz, nuca de cabelo, capacete com aba
     esfera(p, 1.0, (0, 0.012, 1.665), 'Corpo', COR['pele'], escala=(0.088, 0.104, 0.118), seg=24, aneis=16)
@@ -365,10 +345,6 @@ def operador():
     caixa(p, (0.03, 0.2, 0.018), (0, 0.0, 1.806), 'Corpo', COR['capacete'], bevel=0.007)   # friso do casco
 
     obj = p.objeto()
-    # fita do colete no topo da malha: vira o atributo _COLETE (a torre troca a cor do colete por função)
-    attr = obj.data.attributes.get('colete')
-    if attr:
-        attr.name = '_COLETE'
 
     # esqueleto
     arm_data = bpy.data.armatures.new('Esqueleto')

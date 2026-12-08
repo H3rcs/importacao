@@ -144,7 +144,7 @@ export function buildMaterials() {
   MAT.forklift = std({ color: '#f07c16', roughness: 0.35, metalness: 0.25 });   // empilhadeiras e jets do CD são laranja
   MAT.steel = std({ color: '#5b616b', roughness: 0.5, metalness: 0.7 });
   MAT.skin = std({ color: '#b98260', roughness: 0.8 });
-  MAT.jeans = std({ color: '#2c3a55', roughness: 0.9 });
+  MAT.jeans = std({ color: '#73777e', roughness: 0.9 });   // calça cinza do uniforme
   MAT.shoe = std({ color: '#222', roughness: 0.9 });
   MAT.helmet = std({ color: '#f5f5f0', roughness: 0.3 });
   MAT.cartGray = std({ color: '#8e98a6', roughness: 0.4, metalness: 0.6 });
@@ -414,7 +414,7 @@ export function animar(p, nome, vel = 1) {
   u.acoes[nome].timeScale = vel;
 }
 export function makePerson(vestColor = '#fac800', anim = 'Parado') {
-  if (!GLB.operador) return personSimples(vestColor);
+  if (!GLB.operador) return personSimples('#111785');   // uniforme Bartofil (camisa azul)
   const g = SkeletonUtils.clone(GLB.operador.scene);
   g.traverse((m) => { if (m.isSkinnedMesh) { m.geometry = geoColete(m.geometry, vestColor); m.frustumCulled = false; } });
   const mixer = new THREE.AnimationMixer(g);

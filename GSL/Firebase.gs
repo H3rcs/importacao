@@ -669,10 +669,11 @@ function fbMigrarFilial_(f, aplicar, quem) {
     let juntadas = 0, drive = 0, maior = 0;
     linhas.forEach(function (r0, i) {
       const r = {};
-      Object.keys(r0).forEach(function (k) { if (k.charAt(0) !== '_' && k) r[k] = typeof cgIso_ === 'function' && /_EM$|^DATA$/.test(k) ? textoDaCelula_(k, r0[k]) : r0[k]; });
+      Object.keys(r0).forEach(function (k) { if (k.charAt(0) !== '_' && k) r[k] = r0[k]; });
       Object.keys(r).forEach(function (k) { r[k] = fbTexto_(r[k]); });
+      r.EXCLUIDO = marcado(r.EXCLUIDO) ? 'SIM' : 'NAO';     // a escuta da tela filtra por EXCLUIDO = NAO (o '' antigo vira NAO)
       if (!r.ID) r.ID = gerarId(t);
-      const id = FB_CHAVE[t] ? fbIdDoRegistro_(t, r) : fbIdDoRegistro_(t, r);
+      const id = fbIdDoRegistro_(t, r);
       if (FB_CHAVE[t]) r.ID = id;
       if (docs[id]) {
         juntadas++;

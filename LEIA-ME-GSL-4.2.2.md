@@ -1,6 +1,6 @@
 # GSL 4.2.2 — o que mudou e como publicar
 
-O código-fonte está na pasta `GSL/`. O `GSL-v4.2.2.zip` tem o projeto inteiro até o pedido de 13/10. Os arquivos que mudaram em 14/10 estão listados no pedido de 14/10 e foram enviados à parte, no `GSL-ferias-14-10-v2.zip` (a aba Férias refeita; substitui o `GSL-ferias-14-10.zip`). Os de 19/10 estão no pedido de 19/10 e no `GSL-19-10.zip`; os de 20/10, no pedido de 20/10 e no `GSL-20-10.zip`; os de 21/10, no pedido de 21/10 e no `GSL-21-10.zip`. **A entrega de 26/11 (GSL 4.3) traz o projeto inteiro no `GSL-4.3-26-11.zip`** — veja a seção dela, logo abaixo. **A entrega de 27/11** (desempenho, login, leitor de PDF, envio da situação de carga) vai por cima dela, e **a de 28/11** (Agente Sincronizador da Situação de Carga) vai por cima da de 27/11: as seções delas, logo abaixo, listam os arquivos para colar. A `4.2.2` parte da `4.2.1` que você enviou. Ela corrige o que impedia o sistema de abrir e tudo o que duas rodadas de revisão completa encontraram:
+O código-fonte está na pasta `GSL/`. O `GSL-v4.2.2.zip` tem o projeto inteiro até o pedido de 13/10. Os arquivos que mudaram em 14/10 estão listados no pedido de 14/10 e foram enviados à parte, no `GSL-ferias-14-10-v2.zip` (a aba Férias refeita; substitui o `GSL-ferias-14-10.zip`). Os de 19/10 estão no pedido de 19/10 e no `GSL-19-10.zip`; os de 20/10, no pedido de 20/10 e no `GSL-20-10.zip`; os de 21/10, no pedido de 21/10 e no `GSL-21-10.zip`. **A entrega de 26/11 (GSL 4.3) traz o projeto inteiro no `GSL-4.3-26-11.zip`** — veja a seção dela, logo abaixo. **A entrega de 27/11** (desempenho, login, leitor de PDF, envio da situação de carga) vai por cima dela, e **a de 28/11** (Agente Sincronizador da Situação de Carga) vai por cima da de 27/11 (depois vêm a de 08/12, correção do envio, e **a de 09/12, a Situação de Carga pronta para o Firebase**, desligada até o projeto existir): as seções delas, logo abaixo, listam os arquivos para colar. A `4.2.2` parte da `4.2.1` que você enviou. Ela corrige o que impedia o sistema de abrir e tudo o que duas rodadas de revisão completa encontraram:
 - 1ª rodada: 57 achados; 55 confirmados e corrigidos.
 - 2ª rodada (sobre as próprias correções e sobre os painéis): 39 achados; 37 confirmados e corrigidos.
 
@@ -35,6 +35,40 @@ Havia ainda outras quatro coisas que prendiam a pessoa na entrada, principalment
   - **Exportar Excel** gera um `.xlsx` com duas abas: Leituras e Resumo por nobreak.
   - **Exportar PDF** abre o relatório pronto (A4 deitado) e a janela de impressão. Escolha "Salvar como PDF". O relatório exporta o que está filtrado na tela. Se nada abrir, libere pop-ups para o site.
 - **Trocar PIN:** botão **Trocar PIN**, abaixo do seu nome no menu lateral. Pede o PIN atual e o novo duas vezes. Quem esqueceu o PIN pede ao administrador: **Pessoas e acessos › Zerar PIN**.
+
+## Entrega de 09/12 (Situação de Carga no Firebase — desligada até o projeto existir)
+
+Esta entrega vai **por cima da de 08/12**. Ela traz a Situação de Carga pronta para o **Firebase (Cloud Firestore)**, o primeiro módulo do GSL a sair da planilha. **Enquanto a propriedade `FIREBASE_CARGA_ATIVO` não for `SIM`, nada muda**: tudo continua na planilha e no Agente Sincronizador, como em 08/12. O banco não muda de versão (continua na 8.16) e nenhum dado é apagado.
+
+### O que muda quando ligar
+- **Ao vivo de verdade.** Cada tela aberta recebe a mudança do Firebase na hora (no teste, a alocação salva num computador apareceu no outro entre 0,2 s e 0,8 s; antes, até 6 s). A pergunta de 6 em 6 s ao servidor para.
+- **Salvar a alocação, marcar falta, mudar paleteira/check-out/carrinho e enviar o PDF** gravam direto no Firebase, sem esperar o Apps Script. As contas do envio (resumo, ritmo, acompanhamento) são as mesmas do servidor (há um teste que confere uma contra a outra).
+- O resto da Situação de Carga continua pelo servidor do GSL, que agora grava no Firebase.
+- **Mesmo link, mesma entrada (usuário + PIN), mesma matriz de acesso.** Quem só **vê** não grava e quem não tem a filial não lê — conferido pelo próprio Firebase (regras), não só pela tela.
+- **As abas `CARGA_*` viram cópia**, atualizada a cada 15 minutos (relatórios e BI continuam lendo). Não edite essas abas à mão depois de ligar.
+- Selo no cabeçalho: **"Ao vivo · Firebase"**; se um computador não alcançar o Firebase, **"Firebase fora · pelo servidor"** e a tela funciona como antes.
+
+### Como ligar
+Siga o guia **`docs/firebase-setup.md`** (para o gerente e a TI): criar o projeto na conta da Bartofil (Firestore em `southamerica-east1`), registrar o app da Web, gerar a chave da conta de serviço e colar nas **Propriedades do script** (`FIREBASE_CONFIG` e `FIREBASE_SA_JSON` — a chave **nunca** por e-mail ou chat), publicar as regras (`firebase/firestore.rules`), liberar na rede `firestore.googleapis.com`, `identitytoolkit.googleapis.com` e `securetoken.googleapis.com`, e então, na Situação de Carga → **Diagnóstico** (administrador): **Simular migração** → **Migrar e ligar o Firebase**.
+
+**Desligar:** Diagnóstico → **Exportar cópia para a planilha agora** e `FIREBASE_CARGA_ATIVO` = `NAO`. Para religar depois, rode **Migrar e ligar** de novo.
+
+### Arquivos para colar no Apps Script
+**Substituir** (abra cada um no Apps Script, apague o conteúdo e cole o novo da pasta `GSL/`):
+- `Banco.gs`
+- `Carga.gs`
+- `Codigo.gs`
+- `App.html`
+- `Carga.html`
+- `CargaEstilo.html`
+
+**Criar:**
+- `Firebase` (Script) — conteúdo de `Firebase.gs`
+- `FirebaseSdk` (HTML) — conteúdo de `FirebaseSdk.html` (o SDK do Firebase comprimido: uma linha comprida de letras e números; cole inteiro)
+
+Depois: **Implantar › Gerenciar implantações › editar (lápis) › Versão: Nova versão › Implantar**, mantendo **"Executar como: Eu"** e **"Quem pode acessar: Qualquer pessoa em Bartofil"**. O endereço `/exec` continua o mesmo.
+
+Se aparecer a faixa **"Atualização incompleta do GSL"**, ela diz qual arquivo ficou para trás (os desta entrega têm o carimbo `2026.12.09`; `BufferCarga.gs` continua com `2026.12.08`; `Instalacao.gs` e `CargaVeiculos.html` com `2026.11.28`; `Emails.gs`, `Desempenho.gs`, `Estilo.html`, `Index.html` e os leitores de PDF com `2026.11.27`; os outros com `2026.11.26`). O `FirebaseSdk` só é conferido com a chave ligada.
 
 ## Entrega de 08/12 (correção do envio da situação de carga)
 

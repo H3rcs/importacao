@@ -685,7 +685,7 @@ const SCALE = { empilhadeira: 1.0, jet: 1.05 };   // máquinas no tamanho real: 
 let simVel = 1;                    // velocidade da operação (0 = pausada); as animações acompanham
 function makeOp(o) {
   let g, kind = 'pessoa', forks = null, mastro = null, load = null, cart = null, jack = null, legs = [], pessoa = null;
-  const glb = hasModels(), recuo = glb ? 1.45 : 1.0;   // a paleteira de verdade tem o timão comprido: fica mais à frente
+  const glb = hasModels(), recuo = glb ? 1.32 : 1.0;   // a paleteira de verdade tem o timão comprido: fica mais à frente
   if (o.papel === 'FORKLIFT') {
     kind = 'empilhadeira';
     g = makeForklift(); forks = g.userData.forks; mastro = g.userData.mastro ?? null; pessoa = g.userData.pessoa ?? null;

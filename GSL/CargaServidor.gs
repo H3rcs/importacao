@@ -532,7 +532,7 @@ function cgMaterializar_(pool, quem) {
 /* GERACAO (a tela pergunta de tempos em tempos)                        */
 /* ------------------------------------------------------------------ */
 
-const CG_TABELAS_VIVAS = ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA', 'CARGA_PASSAGEM', 'CARGA_OCORRENCIAS',
+const CG_TABELAS_VIVAS = ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA', 'CARGA_PASSAGEM', 'CARGA_OCORRENCIAS', 'CARGA_IRREGULARIDADES',
   'CARGA_BOXES', 'CARGA_CARREGAMENTO', 'CARGA_PESSOAS', 'CARGA_ALOCACOES', 'CARGA_CADASTRO'];
 function cgGeracao_() {
   // 09/12: com o Firebase ligado, a geracao e o g de cada tabela no Firestore (Firebase.gs) — a tela que nao abriu o SDK pergunta isto.
@@ -616,6 +616,7 @@ function dadosCarga(usuario, params) {
   const base = {
     g: cgGeracao_(),
     podeEditar: podeEditar(usuario, 'carga'),
+    podeSequencia: cgPodeSequencia_(usuario),   // 14/12: a ordem da Sequencia e do coordenador
     depositos: CG_DEPOSITOS.map(function (d) { return { id: d.id, nome: d.nome, equip: d.equip, andares: d.andares || 0 }; }),
     andares: CG_ANDARES,
     filial: filialAtual().nome,
@@ -644,6 +645,8 @@ function dadosCarga(usuario, params) {
     cadastro: cgCadastro_(),
     // 12/12: as ocorrencias do turno
     ocorrencias: cgOcorrenciasDaTela_(),
+    // 14/12: irregularidade de deposito (a tela fica vermelha enquanto houver uma aberta)
+    irregularidades: cgIrregularidadesDaTela_(),
     pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; }),
     // 28/11: o Agente Sincronizador (BufferCarga.gs) — o selo "Planilha em dia" / "N alteracoes na fila".
     buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null,
@@ -957,14 +960,20 @@ function cgEnviarSituacao_(usuario, params) {
     const id = inserir('CARGA_SNAPSHOTS', campos, quem);
     cgArquivarAntigos_(snaps, quem);
     if (!entrouNoHistorico) cgMesclarSequencia_(cargas, emitido, quem);   // o relatorio velho nao mexe na fila de agora
-    return { id: id, resumo: resumo, drive: campos.CARGAS.indexOf('DRIVE:') === 0 };
+    return { id: id, resumo: resumo, drive: campos.CARGAS.indexOf('DRIVE:') === 0,
+      anteriores: entrouNoHistorico ? [] : anteriores, emitidoAntes: ultimo ? cgIso_(ultimo.EMITIDO_EM) : '' };
   });
   const r = salvo.resumo;
+  // 14/12: irregularidade de deposito (loja trabalhada com 24 h parada). Nunca derruba o envio.
+  let irregs = [];
+  try { irregs = cgDetectarIrregularidade_(cargas, salvo.anteriores, emitido, salvo.emitidoAntes, usuario); }
+  catch (e) { cgGuardarErro_('irregularidadeDeposito', e, usuario); }
   let recado = 'Situação de ' + cgBr_(emitido) + ' salva: ' + cargas.length + (cargas.length === 1 ? ' carga' : ' cargas') +
     (r.h24Pend ? ', ' + r.h24Pend + ' de 24 horas por terminar' : '') + '.';
   if (lidas.recusadas.length) recado += ' ' + lidas.recusadas.length + ' linha(s) ficaram de fora.';
   if (substituido) recado += ' Substituiu o envio anterior com a mesma emissão.';
   if (entrouNoHistorico) recado += ' Ela é mais velha que a atual: entrou só no histórico.';
+  if (irregs.length) recado += ' ATENÇÃO: irregularidade de depósito em ' + irregs.map(function (x) { return cgNomeDep_(x.dep); }).join(', ') + ' (carga feita fora da ordem da sequência).';
   // 08/12: o servidor confere, depois de soltar a trava, se a tela vai ler o que acabou de gravar.
   const conferencia = cgConferirEnvio_(salvo.id, cargas.length);
   if (!conferencia.lidoPelaTela) cgGuardarErro_('enviarSituacaoCarga', new Error('gravado mas a tela não lê: ' + conferencia.motivo), usuario);
@@ -1159,6 +1168,8 @@ function acaoDiagnosticoCarga(usuario) {
   });
   d.buffer = tenta(function () { return typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null; });
   d.firebase = tenta(function () { return typeof fbDiagnostico_ === 'function' ? fbDiagnostico_() : null; });
+  // 14/12: o Agente Sincronizador (fila, copia de seguranca, descidas recentes)
+  d.agente = tenta(function () { return typeof bufDiagnostico_ === 'function' ? bufDiagnostico_() : null; });
   d.leitor = ['leitor', 'trabalhador'].map(function (q) {
     return tenta(function () {
       const x = cgLeitorPdfDoArquivo_(CG_LEITOR_PDF[q]);
@@ -1719,7 +1730,16 @@ function cgGravarOrdem_(ordem, quem) {
  *   topo24   as cargas de 24 horas por terminar sobem para o topo (na ordem em que estao)
  *   limpar   tira da fila as prontas e as que sairam do relatorio
  */
+/*
+ * 14/12 — A ORDEM DA SEQUENCIA E DO COORDENADOR (ela vira regra: trabalhar fora dela gera irregularidade de
+ * deposito). Mexe nela quem e COORDENADOR, GERENTE ou ADMIN e pode editar a Situacao de Carga; o supervisor ve.
+ */
+function cgPodeSequencia_(usuario) {
+  if (!usuario || !podeEditar(usuario, 'carga')) return false;
+  return ['COORDENADOR', 'GERENTE', 'ADMIN'].indexOf(String(usuario.perfil || '').toUpperCase().trim()) !== -1;
+}
 function acaoSequenciaCarga(usuario, params) {
+  if (!cgPodeSequencia_(usuario)) throw new Error('A ordem da sequência é definida pelo coordenador do turno (ou pela gerência).');
   const p = params || {};
   const op = String(p.op || '');
   if (['mover', 'topo24', 'limpar'].indexOf(op) === -1) throw new Error('Operação desconhecida na sequência.');
@@ -2254,7 +2274,8 @@ function cgPatio_(carregamentos, gravados, cargas, nBoxes, lojas, agora) {
   abertos.concat(carregadas).concat(daLoja).forEach(function (x) {
     if (porCarga[x.n] && porCarga[x.n].etapa !== 'CARREGADA') return;
     porCarga[x.n] = { id: x.id, box: x.box, etapa: x.etapa, situacao: x.situacao, situacaoCat: x.situacaoCat, veiculo: x.veiculo, tipo: x.tipo,
-      chegada: x.chegada, noBox: x.noBox, carregadaEm: x.carregadaEm, loja: x.loja || '', virtual: x.virtual ? 1 : 0 };
+      chegada: x.chegada, noBox: x.noBox, carregadaEm: x.carregadaEm, loja: x.loja || '', virtual: x.virtual ? 1 : 0,
+      retirada: /^RETIRADA/.test(String(x.descricao || '')) ? 1 : 0 };   // 14/12: carga da loja que o cliente retirou
   });
   // a loja de cada carga do relatorio (a tela marca "Loja" na lista, na sequencia e no box)
   const lojaPorCarga = {};
@@ -2346,17 +2367,40 @@ function cgHist_(x, quem, texto, agora) {
 function acaoCarregamentoCarga(usuario, params) {
   const p = params || {};
   const op = String(p.op || '');
-  if (['salvar', 'box', 'chegou', 'carregando', 'carregada', 'situacao', 'reabrir', 'excluir'].indexOf(op) === -1) throw new Error('Operação desconhecida no carregamento.');
+  if (['salvar', 'box', 'chegou', 'carregando', 'carregada', 'retirada', 'situacao', 'reabrir', 'excluir'].indexOf(op) === -1) throw new Error('Operação desconhecida no carregamento.');
   const quem = usuario.email, nomeQuem = cgTexto_(usuario.nome || quem, 60);
   let recado = '', idFinal = String(p.id || '');
   // 28/11: as cargas do PDF (CARGA_SNAPSHOTS, fora do buffer) sao lidas ANTES da trava, da copia do cache: dentro
   // dela a leitura ia a planilha (5 idas ao Google) so para achar o numero completo da carga.
-  const cargasPdf = op === 'salvar' ? cgCargasDoUltimo_() : null;
+  const cargasPdf = op === 'salvar' || op === 'retirada' ? cgCargasDoUltimo_() : null;
   comTrava(function () {
     const agora = cgAgoraIso_();
     const todos = cgCarregamentos_();
     const nBoxes = cgNBoxes_(), gravados = cgBoxesGravados_();
     const atual = idFinal ? todos.filter(function (x) { return x.id === idFinal; })[0] : null;
+    /*
+     * 14/12 — RETIRADA PELO CLIENTE (carga da loja). { id } de um registro do patio, ou { carga } da carga da loja
+     * que so existe no relatorio (sem registro): nasce ja CARREGADA, no box da loja, com a descricao de retirada.
+     */
+    if (op === 'retirada') {
+      const desc = 'RETIRADA PELO CLIENTE NA LOJA';
+      if (atual) {
+        if (atual.etapa === 'CARREGADA') throw new Error('A carga ' + atual.n + ' já foi concluída.');
+        gravar({ ETAPA: 'CARREGADA', CARREGADA_EM: agora, CARREGADA_POR: quem, DESCRICAO: desc }, 'retirada pelo cliente na loja' + (atual.box ? ' (box ' + atual.box + ' liberado)' : ''));
+        recado = 'Carga ' + atual.n + ' retirada pelo cliente: concluída.';
+        return;
+      }
+      const res = cgResolverCarga_(p.carga, cargasPdf);
+      if (!res.n) throw new Error(res.erro);
+      const aberta = todos.filter(function (x) { return x.n === res.n && x.etapa !== 'CARREGADA'; })[0];
+      if (aberta) throw new Error('A carga ' + res.n + ' já está no pátio: use o botão dela.');
+      const c = cargasPdf.filter(function (x) { return x.n === res.n; })[0];
+      const box = Number(String((c && c.bx) || '').replace(/\D+/g, '')) || 0;
+      idFinal = inserir('CARGA_CARREGAMENTO', { CARGA: res.n, BOX: box && box <= nBoxes ? String(box) : '', ETAPA: 'CARREGADA', CARREGADA_EM: agora, CARREGADA_POR: quem,
+        DESCRICAO: desc, HISTORICO: cgHist_(null, nomeQuem, 'retirada pelo cliente na loja', agora) }, quem);
+      recado = 'Carga ' + res.n + ' retirada pelo cliente: concluída.';
+      return;
+    }
     if (op !== 'salvar' && !atual) throw new Error('Este carregamento não existe mais. Atualize a tela.');
     const conferirBox = function (b) {
       if (!b) return 0;
@@ -3494,4 +3538,243 @@ function cgResumoOcorrencias_(dias) {
   return { dias: dias, total: lista.length, abertas: lista.length - resolvidas.length, resolvidas: resolvidas.length,
     mediaMin: tempos.length ? Math.round(tempos.reduce(function (a, b) { return a + b; }, 0) / tempos.length) : 0,
     porTurno: porTurno, porTipo: porTipo, lista: lista.slice(0, 60), agora: agora };
+}
+
+
+/* ------------------------------------------------------------------ */
+/* IRREGULARIDADE DE DEPOSITO (14/12)                                   */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Pedido: "passar as cargas fora da ordem que esta na tela de Sequencia gera irregularidade de deposito; a ordem
+ * e definida pelo coordenador". Entre dois envios do PDF, em cada deposito:
+ *   - as cargas com lote faltando ali (no envio anterior), na ORDEM DA SEQUENCIA, sao a fila do deposito;
+ *   - as primeiras CARGA_SEQ_EM_CURSO dessa fila podem andar juntas (o mesmo "em curso" da tela de Sequencia);
+ *   - uma carga DEPOIS delas que andou (>= CARGA_IRREG_MIN_LOTES lotes) enquanto uma das liberadas ficou PARADA
+ *     e irregularidade: a carga foi feita fora da ordem.
+ * So vale com a Sequencia em uso (o coordenador ja mexeu nela); fila nunca mexida segue o relatorio e nao vigia.
+ * Para cada deposito assim: grava (CARGA_IRREGULARIDADES), cria a atividade de explicacao no Calendario para o
+ * coordenador do turno (os dois, perto da troca), avisa por e-mail e a Situacao de Carga fica VERMELHA ate um
+ * administrador aprovar.
+ */
+function cgIrregAtivo_() { return !/^(NAO|N|NÃO|0|DESLIGADO)$/i.test(String(parametro('CARGA_IRREG_ATIVO', 'SIM')).trim()); }
+
+/* Lotes feitos de uma carga num deposito (separacao + conferencia). X = pronto (infinito); null = nada ali. */
+function cgLotesFeitos_(c, dep) {
+  const par = (c && c.s && c.s[dep]) || null;
+  if (!par) return null;
+  let n = 0, tem = false;
+  for (let i = 0; i < par.length; i++) {
+    const p = cgPartes_(par[i]);
+    if (p.nada || p.vazia) continue;
+    tem = true;
+    if (p.x) return Infinity;
+    n += p.a;
+  }
+  return tem ? n : null;
+}
+/* A carga tem lote faltando neste deposito? */
+function cgPendenteNoDep_(c, dep) {
+  const par = (c && c.s && c.s[dep]) || null;
+  if (!par) return false;
+  return par.some(function (v) { const p = cgPartes_(v); return !(p.nada || p.vazia || p.x || p.completa); });
+}
+
+/*
+ * PURA: { dep: { fora: [{ n, pos }], puladas: [{ n, pos }] } } entre dois envios.
+ * ordem: os numeros das cargas na ordem da Sequencia; emCurso: quantas da frente podem andar juntas.
+ */
+function cgIrregularidadesEntre_(cargas, anteriores, ordem, emCurso, minLotes) {
+  const antes = {}, agora = {}, pos = {};
+  (anteriores || []).forEach(function (c) { antes[c.n] = c; });
+  cargas.forEach(function (c) { agora[c.n] = c; });
+  ordem.forEach(function (n, i) { if (pos[n] === undefined) pos[n] = i + 1; });
+  const deps = {};
+  cargas.forEach(function (c) { Object.keys(c.s || {}).forEach(function (d) { deps[d] = 1; }); });
+  const saida = {};
+  Object.keys(deps).forEach(function (d) {
+    // a fila do deposito: as cargas da sequencia com lote faltando ali no envio anterior (e ainda no relatorio)
+    const fila = ordem.filter(function (n) { return antes[n] && agora[n] && cgPendenteNoDep_(antes[n], d); });
+    if (fila.length <= emCurso) return;
+    const andou = function (n) {
+      const x0 = cgLotesFeitos_(antes[n], d), x1 = cgLotesFeitos_(agora[n], d);
+      return x0 !== null && x1 !== null && x1 - x0 >= minLotes;
+    };
+    const parou = function (n) {
+      const x0 = cgLotesFeitos_(antes[n], d), x1 = cgLotesFeitos_(agora[n], d);
+      return x0 !== null && x1 !== null && x1 <= x0 && cgPendenteNoDep_(agora[n], d);
+    };
+    const liberadas = fila.slice(0, emCurso), depois = fila.slice(emCurso);
+    const puladas = liberadas.filter(parou);
+    if (!puladas.length) return;
+    const fora = depois.filter(andou);
+    if (!fora.length) return;
+    saida[d] = { fora: fora.map(function (n) { return { n: n, pos: pos[n] }; }), puladas: puladas.map(function (n) { return { n: n, pos: pos[n] }; }) };
+  });
+  return saida;
+}
+
+/* Os turnos que respondem: os que estao trabalhando e, perto da troca, o que acabou de sair ou vai entrar. */
+function cgTurnosDaIrregularidade_(agora) {
+  const turnos = cgTurnos_(), min = cgMinDoDia_(agora);
+  const troca = Math.max(0, Number(parametro('CARGA_IRREG_TROCA_MIN', '30')) || 30);
+  const h = cgTurnosNoHorario_(turnos, min);
+  const ids = {};
+  h.ativos.forEach(function (t) { if (t !== 'ADM') ids[t] = 1; });
+  turnos.forEach(function (t) {
+    const vaiEntrar = (t.ini - min + 1440) % 1440, saiu = (min - t.fim + 1440) % 1440;
+    if (vaiEntrar <= troca || saiu <= troca) ids[t.id] = 1;
+  });
+  if (!Object.keys(ids).length) {
+    // fora de qualquer turno (madrugada de sabado, por exemplo): o mais perto
+    const perto = turnos.slice().sort(function (a, b) { return ((a.ini - min + 1440) % 1440) - ((b.ini - min + 1440) % 1440); })[0];
+    if (perto) ids[perto.id] = 1;
+  }
+  return Object.keys(ids).sort();
+}
+
+/* O dia do fim do turno (prazo da atividade): o turno que passa da meia-noite termina no dia seguinte. */
+function cgDiaDoFimDoTurno_(idTurno, agora) {
+  const t = cgTurnos_().filter(function (x) { return x.id === idTurno; })[0];
+  const hoje = agora.slice(0, 10), min = cgMinDoDia_(agora);
+  if (t && t.cruza && min >= t.ini) return cgDiaMais_(hoje, 1);
+  return hoje;
+}
+
+/* Uma atividade avulsa no Calendario para o coordenador do turno (o mesmo caminho do "Nova atividade"). */
+function cgCriarAtividadeIrreg_(turno, texto, setor, agora, quem) {
+  const data = paraData(cgDiaDoFimDoTurno_(turno, agora));
+  const semana = semanaISO(data);
+  const raiz = prefixoIdMes_(data.getFullYear(), data.getMonth()) + '-' + semana + '-' + SIGLA_AVULSA + '-' + turno + '-IRR';
+  const nova = comTrava(function () {
+    const existentes = {};
+    listar('ATIVIDADES', true).forEach(function (x) { existentes[String(x.ID)] = true; });
+    let id = raiz, n = 2;
+    while (existentes[id]) { id = raiz + '-' + n; n++; }
+    const pessoa = coordenadoresPorTurno()[turno] || { nome: '', email: '' };
+    const registro = {
+      ID: id, COMPETENCIA: competenciaDe(data), SEMANA: semana, PRAZO: paraISO(data),
+      ATIVIDADE: texto, TIPO: SIGLA_AVULSA, TURNO: turno,
+      COORDENADOR: pessoa.nome, COORDENADOR_EMAIL: pessoa.email, SETOR: setor,
+      ANEXOS: '', ENTREGUE_EM: '', VALIDACAO: '', MOTIVO: '', STATUS: statusDe(data, '', '')
+    };
+    inserir('ATIVIDADES', registro, quem);
+    return registro;
+  });
+  // o aviso por e-mail sai um so, forte, para todos os envolvidos (cgAvisarIrregularidade_)
+  return nova.ID;
+}
+
+function cgDetectarIrregularidade_(cargas, anteriores, emitido, emitidoAntes, usuario) {
+  if (!anteriores || !anteriores.length || !cgIrregAtivo_()) return [];
+  const minLotes = Math.max(1, Number(parametro('CARGA_IRREG_MIN_LOTES', '1')) || 1);
+  const linhas = cgSequenciaLinhas_();
+  if (!linhas.length) return [];                                   // Sequencia nunca mexida pelo coordenador: nao vigia
+  const ordem = cgOrdemAtual_(linhas, cargas).map(function (o) { return o.n; });
+  const achadas = cgIrregularidadesEntre_(cargas, anteriores, ordem, cgNEmCurso_(), minLotes);
+  const deps = Object.keys(achadas);
+  if (!deps.length) return [];
+  // o mesmo envio (reenviado com "Enviar mesmo assim") nao gera de novo
+  const ja = {};
+  listar('CARGA_IRREGULARIDADES').forEach(function (r) { ja[cgIso_(r.EMITIDO_EM) + '|' + r.DEPOSITO] = 1; });
+  const agora = cgAgoraIso_(), quem = usuario.email;
+  const turnos = cgTurnosDaIrregularidade_(agora);
+  const saida = [];
+  deps.forEach(function (d) {
+    if (ja[emitido + '|' + d]) return;
+    const x = achadas[d], nomeDep = cgNomeDep_(d);
+    const quando = agora.slice(8, 10) + '/' + agora.slice(5, 7) + ' às ' + agora.slice(11, 16);
+    const lista = function (v) { return v.map(function (y) { return y.n + ' (' + y.pos + 'ª na sequência)'; }).join(', '); };
+    const texto = 'IRREGULARIDADE DE DEPÓSITO — ' + nomeDep + ' (' + quando + '): explique por que ' + (x.fora.length === 1 ? 'a carga ' : 'as cargas ') + lista(x.fora) +
+      (x.fora.length === 1 ? ' foi separada/conferida' : ' foram separadas/conferidas') + ' fora da ordem da sequência enquanto ' +
+      (x.puladas.length === 1 ? 'a carga ' : 'as cargas ') + lista(x.puladas) + (x.puladas.length === 1 ? ' ficou parada.' : ' ficaram paradas.');
+    const ids = [];
+    turnos.forEach(function (t) {
+      try { ids.push(cgCriarAtividadeIrreg_(t, texto, nomeDep, agora, quem)); }
+      catch (e) { cgGuardarErro_('irregularidadeAtividade', e, usuario); }
+    });
+    comTrava(function () {
+      inserir('CARGA_IRREGULARIDADES', { DETECTADA_EM: agora, EMITIDO_EM: emitido, EMITIDO_ANTES: emitidoAntes || '', DEPOSITO: d, TURNOS: turnos.join(','),
+        CARGAS_FORA: x.fora.map(function (y) { return y.n + ':' + y.pos; }).join(','), CARGAS_PULADAS: x.puladas.map(function (y) { return y.n + ':' + y.pos; }).join(','), DETALHE: texto, ATIVIDADES: ids.join(','), STATUS: 'ABERTA' }, quem);
+    });
+    try { registrarLog(quem, 'IRREGULARIDADE', 'CARGA_IRREGULARIDADES', d, texto); } catch (e) {}
+    try { cgAvisarIrregularidade_({ dep: d, nomeDep: nomeDep, fora: x.fora, puladas: x.puladas, quando: quando, turnos: turnos, texto: texto }); }
+    catch (e) { cgGuardarErro_('irregularidadeEmail', e, usuario); }
+    saida.push({ dep: d, fora: x.fora, puladas: x.puladas, atividades: ids });
+  });
+  esquecerLeituras();
+  return saida;
+}
+
+/*
+ * As irregularidades ABERTAS para a tela. Uma aberta deixa de contar quando todas as atividades dela foram
+ * APROVADAS (ou canceladas pela gerencia) — mesmo antes de a linha virar RESOLVIDA (cgFecharIrregularidades_).
+ */
+function cgIrregularidadesDaTela_() {
+  let linhas;
+  try { linhas = listar('CARGA_IRREGULARIDADES').filter(function (r) { return String(r.STATUS || 'ABERTA') === 'ABERTA'; }); }
+  catch (e) { return []; }   // banco sem a tabela (antes da 8.18)
+  if (!linhas.length) return [];
+  const ativ = {};
+  try { listar('ATIVIDADES', true).forEach(function (a) { ativ[String(a.ID)] = a; }); } catch (e) {}
+  const saida = [];
+  linhas.forEach(function (r) {
+    const ids = String(r.ATIVIDADES || '').split(',').map(function (s) { return s.trim(); }).filter(String);
+    const lista = ids.map(function (id) {
+      const a = ativ[id] || {};
+      const v = String(a.VALIDACAO || '').trim();
+      return { id: id, turno: String(a.TURNO || ''), coord: String(a.COORDENADOR || ''), validacao: v,
+        estado: v === 'Aprovado' ? 'aprovada' : (v === 'Cancelada' ? 'cancelada' : (v === 'Reprovado' ? 'reprovada' : (String(a.ENTREGUE_EM || '').trim() ? 'explicada' : 'aguardando'))) };
+    });
+    const fechada = lista.length && lista.every(function (x) { return x.estado === 'aprovada' || x.estado === 'cancelada'; });
+    if (fechada) return;
+    saida.push({ id: r.ID, em: cgIso_(r.DETECTADA_EM) || '', emitido: cgIso_(r.EMITIDO_EM) || '', dep: String(r.DEPOSITO || ''), depNome: cgNomeDep_(String(r.DEPOSITO || '')),
+      turnos: String(r.TURNOS || ''), fora: cgListaNPos_(r.CARGAS_FORA), puladas: cgListaNPos_(r.CARGAS_PULADAS),
+      atividades: lista });
+  });
+  return saida.sort(function (a, b) { return String(a.em).localeCompare(String(b.em)); });
+}
+
+/* "762610:7,762611:9" -> [{ n, pos }] */
+function cgListaNPos_(texto) {
+  return String(texto || '').split(',').filter(String).map(function (x) { const p = x.split(':'); return { n: p[0], pos: Number(p[1]) || 0 }; });
+}
+/* Depois de uma validacao no Calendario: a irregularidade com todas as atividades aprovadas vira RESOLVIDA (a tela sai do vermelho na hora). */
+function cgFecharIrregularidades_(quem) {
+  let abertas;
+  try { abertas = listar('CARGA_IRREGULARIDADES').filter(function (r) { return String(r.STATUS || 'ABERTA') === 'ABERTA'; }); }
+  catch (e) { return 0; }
+  if (!abertas.length) return 0;
+  const naTela = {};
+  cgIrregularidadesDaTela_().forEach(function (x) { naTela[String(x.id)] = 1; });
+  const fechar = abertas.filter(function (r) { return !naTela[String(r.ID)]; });
+  if (!fechar.length) return 0;
+  const agora = cgAgoraIso_();
+  comTrava(function () {
+    atualizarVarios('CARGA_IRREGULARIDADES', fechar.map(function (r) { return { id: r.ID, linha: r._linha, campos: { STATUS: 'RESOLVIDA', RESOLVIDA_EM: agora, RESOLVIDA_POR: quem } }; }), quem);
+  });
+  esquecerLeituras();
+  return fechar.length;
+}
+
+/*
+ * O AVISO POR E-MAIL da irregularidade: para os coordenadores dos turnos envolvidos, com a gerencia e os
+ * administradores em copia (os que aprovam a explicacao). Vermelho, para nao passar batido.
+ */
+function cgAvisarIrregularidade_(x) {
+  const coords = coordenadoresPorTurno();
+  const para = [], nomes = [];
+  x.turnos.forEach(function (t) { const c = coords[t]; if (c && c.email) { para.push(c.email); nomes.push((c.nome || c.email) + ' (turno ' + t + ')'); } });
+  const gestao = emailsDaGestao();
+  const destino = para.length ? para : gestao;
+  if (!destino.length) return;
+  const lista = function (v) { return v.map(function (y) { return y.n + ' (' + y.pos + 'ª)'; }).join(', '); };
+  const corpo = '<div style="background:#b3141b;color:#fff;padding:14px 16px;border-radius:6px;font-size:16px;font-weight:bold">⚠ IRREGULARIDADE DE DEPÓSITO — ' + htmlSeguro(x.nomeDep) + '</div>' +
+    '<p>A Situação de Carga encontrou, no depósito <b>' + htmlSeguro(x.nomeDep) + '</b>, carga feita <b>fora da ordem da Sequência</b> definida pelo coordenador, enquanto uma carga que vinha antes dela ficou parada.</p>' +
+    '<table style="border-collapse:collapse">' + linha('Quando', x.quando) + linha('Depósito', x.nomeDep) +
+    linha('Feita(s) fora da ordem', lista(x.fora)) + linha('Pulada(s), ficou parada', lista(x.puladas)) +
+    linha('Turno(s)', x.turnos.join(' e ')) + linha('Coordenador(es)', nomes.join(', ') || '—') + '</table>' +
+    caixa('O que fazer', 'O coordenador do turno explica o que aconteceu na atividade criada no Calendário (prazo: fim do turno).\nA Situação de Carga fica VERMELHA até um administrador aprovar a explicação.', '#b3141b', '#fdecec') +
+    rodapeLink('calendario');
+  enviar(destino, '⚠ IRREGULARIDADE DE DEPÓSITO — ' + x.nomeDep + ' (' + x.quando + ')', corpo, para.length ? gestao : []);
 }

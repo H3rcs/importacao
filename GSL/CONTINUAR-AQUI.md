@@ -48,3 +48,19 @@ Pedido: "esse negócio de ficar desconectando não vai dar certo, principalmente
 - `App.html`: o relógio da tela acompanha (fecha 10 min antes do servidor e avisa 20 min antes). Mensagem da tela de entrada fala em 12 horas.
 - `App.html`: `telaDeTv()` — com o **Modo TV** ligado na Situação de Carga, a tela conta como "em uso" o tempo todo e renova a sessão sozinha a cada 10 min: **a TV nunca desconecta**.
 - O botão Sair continua encerrando na hora (para computador compartilhado).
+
+## 14/12 — EM TESTE (ainda não implantado na Bartofil; testar à noite no GSL de teste)
+Arquivos: App.html, Banco.gs, BufferCarga.gs, Calendario.gs, Carga.html, CargaEstilo.html, CargaServidor.gs, Codigo.gs, Instalacao.gs.
+- **Agente no GSL inteiro** (BufferCarga.gs): toda tabela do ESQUEMA menos AGENTE_FORA (LOG, SESSOES, CARGA_SNAPSHOTS,
+  importações do RH, ACESSOS/PERFIS/FILIAIS/PARAMETROS). Válvula: propriedade AGENTE_TABELAS_FORA. Toda tabela do agente é
+  "só texto" (Banco.gs tabelaSoTexto_). Desempenho: caderninho no cache (só as linhas mudadas), cópia de segurança gzip,
+  aquecimento das tabelas (bufAquecerTodas_ no aquecerCache), painel "Agente Sincronizador" no Diagnóstico.
+  Testado num simulador (fora do Google): /home/claude/agente — aleatorio.js compara agente x gravação direta com falhas.
+- **Retirada pelo cliente** (carga da loja pronta): botão "✓ Cliente retirou" (op 'retirada' em acaoCarregamentoCarga).
+- **Irregularidade de depósito** (esquema 8.18, tabela CARGA_IRREGULARIDADES): entre dois envios do PDF, no mesmo depósito,
+  carga DEPOIS das CARGA_SEQ_EM_CURSO primeiras da fila (ordem da Sequência) andou enquanto uma das primeiras ficou parada.
+  Cria atividade no Calendário (ID ...-AV-<turno>-IRR) para o coordenador do turno (os dois perto da troca), e-mail vermelho,
+  e a tela fica VERMELHA (html.gsl-irregular / .cg-irregular) até um ADMIN aprovar (acaoValidar só aceita ADMIN nessas).
+  A ordem da Sequência agora só é mexida por COORDENADOR, GERENTE ou ADMIN (cgPodeSequencia_).
+  Parâmetros: CARGA_IRREG_ATIVO, CARGA_IRREG_MIN_LOTES, CARGA_IRREG_TROCA_MIN.
+- **Gargalo** = depósito com mais lotes faltando (já está no git).

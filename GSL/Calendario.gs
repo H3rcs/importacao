@@ -1538,6 +1538,10 @@ function acaoValidar(usuario, params) {
   // Ler, decidir e gravar dentro da trava: a linha lida e a atual, e o
   // MOTIVO novo e montado sobre o MOTIVO de agora (com as notas de
   // remarcacao que houver).
+  // 14/12: a atividade de IRREGULARIDADE DE DEPOSITO (Situacao de Carga) so um administrador aprova.
+  if (validacao === 'Aprovado' && /-IRR(-\d+)?$/.test(String(params.id || '')) && String(usuario.perfil || '').toUpperCase() !== 'ADMIN') {
+    throw new Error('Esta atividade é de irregularidade de depósito: só um administrador aprova.');
+  }
   const depois = comTrava(function () {
     const antes = obter('ATIVIDADES', params.id);
     if (!antes) throw new Error('Atividade não encontrada.');
@@ -1561,6 +1565,10 @@ function acaoValidar(usuario, params) {
     return comCampos_(antes, campos);
   });
 
+  // 14/12: irregularidade de deposito com tudo aprovado sai do vermelho na Situacao de Carga
+  if (/-IRR(-\d+)?$/.test(String(params.id || '')) && typeof cgFecharIrregularidades_ === 'function') {
+    try { cgFecharIrregularidades_(usuario.email); } catch (e) { /* a tela confere sozinha na proxima leitura */ }
+  }
   if (validacao === '') return { ok: true, reaberta: true };
 
   let avisoEmail = '';

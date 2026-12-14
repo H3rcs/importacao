@@ -18,7 +18,7 @@
  * Uma leitura so por execucao, guardada aqui.
  */
 var _props = null;
-const BUILD_BANCO = '2026.12.09';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_BANCO = '2026.12.14';   // carimbo da entrega — ver APP.build no Codigo.gs
 
 function prop(chave, padrao) {
   // 4.2.2: as propriedades guardam o SEGREDO_PIN e os IDs do banco. Sem esta
@@ -287,7 +287,15 @@ const CACHE_SO_FORA_DA_TRAVA = {
  *   - na ESCRITA (inserir, inserirVarios, atualizar, atualizarVarios, excluir e a descida do buffer), o bloco
  *     escrito vira texto (@) ANTES dos valores — linha nova alem da grade tambem.
  */
-function tabelaSoTexto_(tabela) { return /^CARGA_/.test(String(tabela || '').toUpperCase()); }
+/*
+ * 14/12: com o agente cuidando do GSL inteiro, toda tabela dele e "so texto" (a mesma regra da Situacao de Carga):
+ * o que a tela le do agente e o que leria da planilha sao identicos. As tabelas ja nasciam em texto (@) na
+ * instalacao; o que faltava era a linha nova alem da grade (appendRow) e as Date de bancos antigos.
+ */
+function tabelaSoTexto_(tabela) {
+  const t = String(tabela || '').toUpperCase();
+  return /^CARGA_/.test(t) || (typeof bufRegra_ === 'function' && bufRegra_(t));
+}
 const COLUNAS_SO_DIA = { DATA: 1, DIA: 1 };
 const COLUNAS_CARIMBO = { CRIADO_EM: 1, ATUALIZADO_EM: 1 };   // agoraTexto(): dd/MM/yyyy HH:mm:ss
 function ehDataDaPlanilha_(v) { return Object.prototype.toString.call(v) === '[object Date]'; }
@@ -296,6 +304,9 @@ function textoDaCelula_(coluna, v) {
   if (!ehDataDaPlanilha_(v)) return v;
   if (isNaN(v.getTime())) return '';
   const c = String(coluna || '').trim().toUpperCase();
+  // 14/12: Date de meia-noite (celula antiga que o Sheets converteu de "2026-12-14") volta como o dia, sem hora.
+  if (!COLUNAS_CARIMBO[c] && Utilities.formatDate(v, fuso(), 'HH:mm:ss') === '00:00:00' && c.indexOf('CARGA') === -1 &&
+      !/(_EM|DESDE|_ATE|HORA)$/.test(c)) return Utilities.formatDate(v, fuso(), 'yyyy-MM-dd');
   const padrao = COLUNAS_SO_DIA[c] ? 'yyyy-MM-dd' : (COLUNAS_CARIMBO[c] ? 'dd/MM/yyyy HH:mm:ss' : "yyyy-MM-dd'T'HH:mm:ss");
   return Utilities.formatDate(v, fuso(), padrao);
 }
@@ -836,7 +847,7 @@ function registrarLog(quem, acao, tabela, registro, detalhe) {
     balde.push([agoraTexto(), quem, acao, tabela, registro, detalhe || '']);
 
     // 28/11: nas tabelas do buffer da Situacao de Carga o balde desce a cada 50 (e a cada descida do buffer).
-    const lote = (typeof BUF_TABELAS !== 'undefined' && BUF_TABELAS[String(tabela || '').toUpperCase()]) ? BUF_LOTE_LOG : LOTE_LOG;
+    const lote = (typeof bufNaLista_ === 'function' && bufNaLista_(tabela)) ? BUF_LOTE_LOG : LOTE_LOG;
     if (balde.length >= lote) {
       cache.remove(CHAVE_LOG);
       const aba = abaDe('LOG');   // era abaDe('LOG') duas vezes na mesma linha

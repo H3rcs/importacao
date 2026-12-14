@@ -229,6 +229,15 @@ const ESQUEMA = {
    * fez. STATUS: ABERTA · RESOLVIDA. TURNO: o turno da hora em que abriu. O resumo (problema, quem resolveu, o que
    * fez e quanto tempo levou) aparece para o gerente no painel da Apresentacao.
    */
+  /*
+   * 8.18 — IRREGULARIDADE DE DEPOSITO (14/12). Entre dois envios do PDF, no mesmo deposito, uma carga foi
+   * separada/conferida FORA DA ORDEM da Sequencia (definida pelo coordenador) enquanto uma carga antes dela, com
+   * lotes faltando ali, ficou parada. A Situacao de Carga fica vermelha ate as atividades de explicacao
+   * (Calendario, uma por coordenador do turno) serem APROVADAS por um administrador.
+   * STATUS: ABERTA · RESOLVIDA. ATIVIDADES: os IDs das atividades, separados por virgula.
+   */
+  CARGA_IRREGULARIDADES: ['DETECTADA_EM', 'EMITIDO_EM', 'EMITIDO_ANTES', 'DEPOSITO', 'TURNOS', 'CARGAS_FORA', 'CARGAS_PULADAS',
+                          'DETALHE', 'ATIVIDADES', 'STATUS', 'RESOLVIDA_EM', 'RESOLVIDA_POR'],
   CARGA_OCORRENCIAS: ['ABERTA_EM', 'ABERTA_POR', 'ABERTA_NOME', 'TURNO', 'TIPO', 'DEPOSITO', 'PESSOA', 'DESCRICAO', 'STATUS',
                       'RESOLVIDA_EM', 'RESOLVIDA_POR', 'RESOLVIDA_NOME', 'SOLUCAO'],
   CARGA_PASSAGEM:  ['DATA', 'TURNO_SAI', 'TURNO_ENTRA', 'RESUMO', 'CONFIRMADO_POR', 'CONFIRMADO_NOME', 'CONFIRMADO_EM',
@@ -393,7 +402,7 @@ function escreverCabecalho(aba, colunas) {
  * referencia vazias sao semeadas. Nenhuma dessas correcoes deveria
  * depender de alguem rodar funcao no editor.
  */
-const VERSAO_ESQUEMA = '8.17';   // 8.17: hora extra na alocacao (CARGA_EQUIPE.HORA_EXTRA_ATE), ocorrencias do turno (CARGA_OCORRENCIAS) e envio forcado (CARGA_SNAPSHOTS.OBSERVACAO) · 8.0: filiais, nobreaks, limpeza e quadro · 8.1: estoque de TI e modulos por pessoa · 8.2: entrada por e-mail e PIN · 8.3: tela Relatos de erro · 8.4: estoque de TI com estoque ideal · 8.5: limpeza por lote e perfil SUPERVISOR · 8.6: comentarios nas acoes · 8.7: autor e tipo no historico das acoes · 8.8: limpeza com estoque e Plano de Acao (fotos nas acoes) · 8.9: modulo Jovem Aprendiz · 8.10: marcar pessoa nos comentarios das acoes (MENCOES e MARCADOS) · 8.11: programacao das ferias do Quadro do CD (FERIAS_PROG) · 8.12: matriz de acesso em tres faixas (TELA_<id> = OCULTO/VER/EDITAR, ACESSOS.AJUSTES, ATIVIDADES.ENTREGUE_POR) · 8.13: situacoes e parecer do gerente no Plano de Acao (ACOES.PRIORIDADE, PARECER, TRATATIVA, AUTOR, DESTINATARIO, LEGENDAS...) · 8.14: Situacao de Carga (CARGA_SNAPSHOTS, CARGA_EQUIPE, CARGA_EQUIPAMENTOS) · 8.15: Situacao de Carga fase 2 (CARGA_SEQUENCIA, CARGA_PRESENCA, CARGA_PASSAGEM, CARGA_BOXES, CARGA_CARREGAMENTO, CARGA_EQUIPE.RUA, check-outs; paleteiras seguem os separadores) · 8.16: Situacao de Carga fase 3 (escala 5x2: CARGA_PESSOAS com o subturno; CARGA_ALOCACOES, a alocacao automatica na entrada e na saida do turno; CARGA_CADASTRO; CARGA_CARREGAMENTO.DESCRICAO; check-outs por deposito) (a proxima e 8.18: as versoes sao comparadas parte por parte, ver numeroDaVersao_)
+const VERSAO_ESQUEMA = '8.18';   // 8.18: irregularidade de deposito (CARGA_IRREGULARIDADES) · 8.17: hora extra na alocacao (CARGA_EQUIPE.HORA_EXTRA_ATE), ocorrencias do turno (CARGA_OCORRENCIAS) e envio forcado (CARGA_SNAPSHOTS.OBSERVACAO) · 8.0: filiais, nobreaks, limpeza e quadro · 8.1: estoque de TI e modulos por pessoa · 8.2: entrada por e-mail e PIN · 8.3: tela Relatos de erro · 8.4: estoque de TI com estoque ideal · 8.5: limpeza por lote e perfil SUPERVISOR · 8.6: comentarios nas acoes · 8.7: autor e tipo no historico das acoes · 8.8: limpeza com estoque e Plano de Acao (fotos nas acoes) · 8.9: modulo Jovem Aprendiz · 8.10: marcar pessoa nos comentarios das acoes (MENCOES e MARCADOS) · 8.11: programacao das ferias do Quadro do CD (FERIAS_PROG) · 8.12: matriz de acesso em tres faixas (TELA_<id> = OCULTO/VER/EDITAR, ACESSOS.AJUSTES, ATIVIDADES.ENTREGUE_POR) · 8.13: situacoes e parecer do gerente no Plano de Acao (ACOES.PRIORIDADE, PARECER, TRATATIVA, AUTOR, DESTINATARIO, LEGENDAS...) · 8.14: Situacao de Carga (CARGA_SNAPSHOTS, CARGA_EQUIPE, CARGA_EQUIPAMENTOS) · 8.15: Situacao de Carga fase 2 (CARGA_SEQUENCIA, CARGA_PRESENCA, CARGA_PASSAGEM, CARGA_BOXES, CARGA_CARREGAMENTO, CARGA_EQUIPE.RUA, check-outs; paleteiras seguem os separadores) · 8.16: Situacao de Carga fase 3 (escala 5x2: CARGA_PESSOAS com o subturno; CARGA_ALOCACOES, a alocacao automatica na entrada e na saida do turno; CARGA_CADASTRO; CARGA_CARREGAMENTO.DESCRICAO; check-outs por deposito) (a proxima e 8.19: as versoes sao comparadas parte por parte, ver numeroDaVersao_)
 
 function garantirEsquema() {
   // A checagem completa le o cabecalho de todas as abas. Rodar isso a
@@ -626,6 +635,9 @@ const PARAMETROS_NOVOS = [
   ['CARGA_TURNO_ADM', 'Situação de Carga: horário ADM (Recebimento do Turno A e equipe ADM, segunda a sexta), como 08:00-17:48', '08:00-17:48'],
   ['CARGA_BOXES', 'Situação de Carga: quantos boxes (docas) o CD tem', '26'],
   ['CARGA_BOXES_ORDEM', 'Situação de Carga: a ordem das docas na fila, da esquerda para a direita, como no CD (ex.: 26-1)', '26-1'],
+  ['CARGA_IRREG_ATIVO', 'Situação de Carga: vigiar a irregularidade de depósito (carga trabalhada fora da ordem da Sequência, com carga anterior parada no mesmo depósito) — SIM ou NAO', 'SIM'],
+  ['CARGA_IRREG_MIN_LOTES', 'Situação de Carga: quantos lotes a carga fora da ordem precisa andar (separação + conferência) entre dois envios para contar como irregularidade', '1'],
+  ['CARGA_IRREG_TROCA_MIN', 'Situação de Carga: minutos perto da troca de turno em que a irregularidade gera atividade para os dois coordenadores', '30'],
   ['CARGA_BOXES_LOJA', 'Situação de Carga: boxes reservados para as cargas das lojas (box = loja; ex.: 1-2 = Feira de Santana; 3 = Vitória da Conquista; ou nenhum)', '1-2 = Feira de Santana; 3 = Vitória da Conquista'],
   ['CARGA_BOX_PERMANENCIA_MIN', 'Situação de Carga: minutos que um veículo pode ficar encostado no box antes do alerta', '120'],
   ['CARGA_SITUACOES_BOX', 'Situação de Carga: as situações do carregamento (separadas por ponto e vírgula)', CG_SITUACOES_PADRAO_TXT],

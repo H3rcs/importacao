@@ -710,7 +710,10 @@ function cgDesenhar() {
   const d = CG.dados;
   const abas = cgAbas();
   const t0 = performance.now();
-  const html = `<div class="cg${CG.tv ? ' cg-modo-tv' : ''}${CG.hist ? ' cg-em-historico' : ''}" id="cg">
+  // 14/12: IRREGULARIDADE DE DEPOSITO aberta = a tela inteira (e o GSL em volta) fica vermelha
+  const irregular = cgIrregAbertas().length > 0 && !CG.hist;
+  document.documentElement.classList.toggle('gsl-irregular', irregular);
+  const html = `<div class="cg${CG.tv ? ' cg-modo-tv' : ''}${CG.hist ? ' cg-em-historico' : ''}${irregular ? ' cg-irregular' : ''}" id="cg">
     ${cgHeroHtml()}
     ${CG.hist ? '' : cgBarraEdicaoHtml()}
     ${CG.hist ? cgFaixaHistoricoHtml() : cgFaixaIdadeHtml() + cgFaixasDoTurnoHtml()}
@@ -863,12 +866,13 @@ function cgHeroHtml() {
     <div class="cg-hero-topo">
       <div>
         <div class="cg-sobre">Situação de carga · ${esc(d.filial || '')}${CG.tv ? ` · <span class="cg-relogio" id="cg-relogio">${cgHoraAgora()}</span>` : ''}${cgSeloBufferHtml()}</div>
-        <h2 class="cg-hero-titulo"><span class="cg-num">${cgN(res.total)}</span> ${res.total === 1 ? 'carga' : 'cargas'} em processo</h2>
+        ${cgIrregAbertas().length && !CG.hist ? `<h2 class="cg-hero-titulo cg-irreg-titulo">⚠ Irregularidade de depósito</h2>` : `<h2 class="cg-hero-titulo"><span class="cg-num">${cgN(res.total)}</span> ${res.total === 1 ? 'carga' : 'cargas'} em processo</h2>`}
         <p class="cg-hero-sub">Emitida em ${esc(cgDataBr(s.emitido, true))} · enviada por ${esc(s.por || '—')} ${esc(cgDiaHora(s.enviado))}
           ${CG.hist ? '<span class="cg-fresco velho">histórico</span>' : `<span class="cg-fresco ${idade > 60 ? 'velho' : 'novo'}" id="cg-fresco">${cgIdadeTexto(idade)}</span>`}</p>
       </div>
       ${botoes}
     </div>
+    ${cgIrregularidadeHtml()}
     ${cgAvisosEnvioHtml()}
     <div class="cg-kpis">
       ${kpi('Prontas para expedir', `<span class="cg-num">${cgN(res.prontas)}</span><small>de ${cgN(res.total)}</small>`, barra(res.total ? res.prontas / res.total * 100 : 0, 'verde'))}
@@ -1077,7 +1081,7 @@ function cgLinhasHtml(lista, depsCols, idDep) {
     return `<div class="cg-tr${c.h ? ' h24' : ''} est-${e.estado}" role="row" data-carga="${esc(c.n)}">
       <span class="cg-td-carga" role="cell"><span class="cg-td-linha1"><b class="cg-num">${esc(c.n)}</b>${c.h ? '<i class="cg-24">24 h</i>' : ''}</span>
         <span class="cg-td-nome">${cgNomeQuebravel(c.nm || '—')}</span>
-        <small>${esc(c.v || 'sem veículo')}${c.bx ? ' · box <b>' + esc(c.bx) + '</b>' : ''}${cgChipPatio(c.n)}${!idDep && e.gargalo ? ` · <span class="cg-gargalo-txt">gargalo: ${esc(cgNomeDep(e.gargalo))}</span>` : ''}${parada >= 60 ? ` · <span class="cg-parada">parada há ${cgDuracao(parada)}</span>` : ''}</small></span>
+        <small>${esc(c.v || 'sem veículo')}${c.bx ? ' · box <b>' + esc(c.bx) + '</b>' : ''}${cgChipPatio(c.n)}${cgBotaoRetiradaHtml(c, e)}${!idDep && e.gargalo ? ` · <span class="cg-gargalo-txt">gargalo: ${esc(cgNomeDep(e.gargalo))}</span>` : ''}${parada >= 60 ? ` · <span class="cg-parada">parada há ${cgDuracao(parada)}</span>` : ''}</small></span>
       ${depsCols.map((x) => { const par = (c.s && c.s[x.id]) || ['', '']; const g = !idDep && e.gargalo === x.id; return `<span class="cg-td-dep${par[0] === '-' && par[1] === '-' ? ' sem' : ''}${g ? ' gargalo' : ''}" role="cell" data-dep="${esc(CG_CURTO[x.id] || x.nome)}"${g ? ' title="Gargalo desta carga"' : ''}>${par[0] === '-' && par[1] === '-' ? '<span class="cg-cel nada" title="nada deste depósito nesta carga">–</span>' : cgCelHtml(par[0], 'sep') + cgCelHtml(par[1], 'conf')}</span>`; }).join('')}
       <span class="cg-td-prog" role="cell"><span class="cg-trilho"><i class="${e.estado === 'pronta' ? 'verde' : 'azul'}" style="width:${e.pct.toFixed(1)}%"></i></span><b class="cg-num">${Math.round(e.pct)}%</b></span>
     </div>`;
@@ -1666,7 +1670,7 @@ async function cgAoVivo(acao, params, aplicar, desfazer, recado) {
     if (r && r.ok === false) throw new Error(r.erro || 'Não foi possível gravar.');
     if (r && r.equipe) CG.dados.equipe = r.equipe;
     if (r && r.equipamentos) CG.dados.equipamentos = r.equipamentos;
-    ['sequencia', 'patio', 'faltas', 'passagens', 'subturnos', 'cadastro', 'automaticas', 'ocorrencias'].forEach((k) => { if (r && r[k]) CG.dados[k] = r[k]; });
+    ['sequencia', 'patio', 'faltas', 'passagens', 'subturnos', 'cadastro', 'automaticas', 'ocorrencias', 'irregularidades'].forEach((k) => { if (r && r[k]) CG.dados[k] = r[k]; });
     if (cgEditando() && r && (r.equipe || r.faltas)) cgReaplicarEdicao({ equipe: CG.dados.equipe || [], faltas: CG.dados.faltas || [] });
     if (r && r.g) { CG.g = r.g; CG.dados.g = r.g; CG_VIVO.conhecer(r.g); }
     if (r && r.buf) CG.buf = { a: r.buf.a, p: Number(r.buf.p) || 0 };
@@ -2172,6 +2176,7 @@ function cgMostrarDiagnostico(r, erro) {
   partes.push(secao('Leitor de PDF no projeto', (d.leitor || []).map((l) => t(l.qual === 'leitor' ? 'LeitorPdf.html' : 'LeitorPdfTrabalhador.html',
     l.erro ? l.erro : 'versão ' + l.versao + ' · carimbo ' + l.carimbo + ' · ' + Math.round(l.b64 / 1024) + ' KB', !!l.erro || !l.ok))));
   if (d.firebase && !d.firebase.erro) partes.splice(1, 0, cgFbDiagHtml(d.firebase));      /* 09/12 */
+  if (d.agente && !d.agente.erro) partes.splice(1, 0, cgAgenteDiagHtml(d.agente));         /* 14/12 */
   abrirJanela('Diagnóstico da Situação de Carga', `<div class="cg-diag"><p class="dica">Conferido em ${esc(cgDataBr(d.quando, true))}. Linha vermelha = o que está fora do esperado.</p>
     ${partes.join('')}<h4>Leitor de PDF neste computador</h4><div id="cg-diag-leitor"><p class="dica">Clique em "Testar leitor de PDF".</p></div></div>`, rodape);
 }
@@ -2507,8 +2512,8 @@ const CG_SEQ_FLAG = {
 };
 const CG_SEQ_ESTADO = { naoIniciada: 'não iniciada', andamento: 'em andamento', pronta: 'pronta', saiu: 'saiu do relatório', sem: 'sem lotes' };
 function cgSequenciaHtml() {
-  const d = CG.dados, q = d.sequencia, pode = d.podeEditar;
-  if (!q || !q.itens.length) return `<div class="cg-vazio"><div class="cg-vazio-ico">${CG_SVG.caminhao}</div><h3>A sequência aparece com a situação de carga</h3><p>Assim que o PDF chegar, as cargas entram aqui na ordem do relatório e o supervisor organiza a fila.</p></div>`;
+  const d = CG.dados, q = d.sequencia, pode = d.podeSequencia;   /* 14/12: so o coordenador (ou a gerencia) mexe na ordem */
+  if (!q || !q.itens.length) return `<div class="cg-vazio"><div class="cg-vazio-ico">${CG_SVG.caminhao}</div><h3>A sequência aparece com a situação de carga</h3><p>Assim que o PDF chegar, as cargas entram aqui na ordem do relatório e o coordenador organiza a fila.</p></div>`;
   const a = q.alertas;
   const ultimoCurso = q.itens.map((x) => x.flags.indexOf('emCurso') !== -1).lastIndexOf(true);
   const kpi = (n, rot, cls) => `<div class="cg-seq-kpi ${cls || ''}"><b class="cg-num">${n}</b><span>${rot}</span></div>`;
@@ -2524,7 +2529,8 @@ function cgSequenciaHtml() {
         <button type="button" class="cg-btn cg-btn-claro" ${a.prioridade ? '' : 'disabled'} onclick="cgSeqOp('topo24')">⤒ Trazer prioridades (24 h) para o topo</button>
         <button type="button" class="cg-btn cg-btn-claro" ${q.prontas || q.sairam ? '' : 'disabled'} onclick="cgSeqOp('limpar')">Tirar da fila as prontas e as que saíram</button>
         <span class="cg-nota">Arraste pela alça ou use ↑ ↓ e "posição". As ${q.nEmCurso} primeiras por fazer devem estar em andamento (Turnos › Ajustes).</span></div>` :
-        `<p class="cg-nota">As ${q.nEmCurso} primeiras por fazer devem estar em andamento. "Fora de sequência": uma carga mais para trás andando com uma anterior ainda sem começar.</p>`}
+        `<p class="cg-nota">A ordem é definida pelo coordenador do turno. As ${q.nEmCurso} primeiras por fazer devem estar em andamento. "Fora de sequência": uma carga mais para trás andando com uma anterior ainda sem começar.</p>`}
+      <p class="cg-nota cg-seq-regra">⚠ Esta ordem é regra: em cada depósito, fazer uma carga depois das ${q.nEmCurso} primeiras da fila enquanto uma delas fica parada gera <b>irregularidade de depósito</b> (a Situação de Carga fica vermelha até um administrador aprovar a explicação do coordenador).</p>
     </section>
     <ol class="cg-seq-lista${pode ? ' editavel' : ''}" id="cg-seq-lista" aria-label="Sequência das cargas">
       ${q.itens.map((x, i) => cgSeqItemHtml(x, i, q.itens.length) + (i === ultimoCurso && i < q.itens.length - 1 ? '<li class="cg-seq-corte" aria-hidden="true"><span>próximas da fila</span></li>' : '')).join('')}
@@ -2532,7 +2538,7 @@ function cgSequenciaHtml() {
 }
 function cgIsoDoBr(t) { const m = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/.exec(String(t || '')); return m ? m[3] + '-' + m[2] + '-' + m[1] + 'T' + m[4] + ':' + m[5] : String(t || ''); }
 function cgSeqItemHtml(x, i, total) {
-  const pode = CG.dados.podeEditar, pat = cgPatioDe(x.n);
+  const pode = CG.dados.podeSequencia, pat = cgPatioDe(x.n);
   const flags = x.flags.filter((f) => CG_SEQ_FLAG[f]).map((f) => `<span class="cg-seq-flag f-${CG_SEQ_FLAG[f][1]}"${f === 'fora' && x.antesDe ? ` title="Andando antes da ${esc(x.antesDe)}, que ainda não começou"` : ''}>${CG_SEQ_FLAG[f][0]}${f === 'fora' && x.antesDe ? ' (antes da ' + esc(x.antesDe) + ')' : ''}</span>`).join('');
   const pct = x.pct == null ? 0 : x.pct;
   return `<li class="cg-seq-item est-${x.estado}${x.flags.indexOf('emCurso') !== -1 ? ' em-curso' : ''}${x.flags.indexOf('fora') !== -1 ? ' fora' : ''}${x.h ? ' h24' : ''}" data-n="${esc(x.n)}"
@@ -2733,7 +2739,7 @@ function cgChipPatio(n) {
   if (!x) return tag ? ' ·' + tag : '';
   // 12/12: carga de loja fica no box da loja (o mesmo do relatorio): repetir "box 1" so poluia a linha.
   if (tag && x.etapa !== 'CARREGADA') return ' ·' + tag;
-  return ` · <span class="cg-chip-patio et-${x.etapa.toLowerCase()}">${x.etapa === 'CARREGADA' ? 'carregada' : (x.box ? 'box ' + x.box : 'no pátio')}${x.situacao && x.etapa !== 'CARREGADA' ? ' · ' + esc(x.situacao) : ''}</span>${tag}`;
+  return ` · <span class="cg-chip-patio et-${x.etapa.toLowerCase()}">${x.etapa === 'CARREGADA' ? (x.retirada ? 'retirada pelo cliente' : 'carregada') : (x.box ? 'box ' + x.box : 'no pátio')}${x.situacao && x.etapa !== 'CARREGADA' ? ' · ' + esc(x.situacao) : ''}</span>${tag}`;
 }
 /* Os alertas do servidor (o tempo do veiculo encostado nao gera mais aviso: 26/11). */
 function cgAlertasPatio() {
@@ -2820,7 +2826,25 @@ function cgDocaHtml(b) {
 function cgPctBaixo(p) { return p == null ? '—' : (p >= 100 ? 100 : Math.floor(p)) + '%'; }
 function cgBarraMini(rot, p, cls) { return `<span class="cg-bm"><small>${rot}</small><span class="cg-trilho"><i class="${cls}" style="width:${Math.max(0, Math.min(100, p || 0)).toFixed(0)}%"></i></span><b class="cg-num">${cgPctBaixo(p)}</b></span>`; }
 /* A carga da loja que o relatorio ja poe no box da loja (sem registro): Carregada cria o registro ja carregado. */
-function cgLojaCarregada(n, box) { return cgAoVivo('carregamentoCarga', { op: 'salvar', carga: n, box: box, carregada: 'SIM' }, () => {}, () => {}); }
+/*
+ * 14/12 — CARGA DA LOJA RETIRADA PELO CLIENTE. A carga da loja nao e expedida: o cliente vem buscar. Pronta, um
+ * clique ("Cliente retirou") fecha o ciclo dela: fica CARREGADA com a descricao "RETIRADA PELO CLIENTE NA LOJA"
+ * (libera o box da loja e sai das pendencias). "Reabrir" no menu da carga desfaz.
+ */
+const CG_RETIRADA = 'RETIRADA PELO CLIENTE NA LOJA';
+function cgLojaCarregada(n, box) { return cgLojaRetirada(n); }
+function cgLojaRetirada(n) {
+  const x = cgPatioDe(n);
+  const params = x && x.id && !x.virtual && x.etapa !== 'CARREGADA' ? { op: 'retirada', id: x.id } : { op: 'retirada', carga: n };
+  return cgAoVivo('carregamentoCarga', params, () => {}, () => {});
+}
+/* O botao da linha (lista de cargas): so na carga da loja, pronta e ainda nao retirada. */
+function cgBotaoRetiradaHtml(c, e) {
+  if (!CG.dados.podeEditar || CG.hist || !cgLojaDe(c.n) || e.estado !== 'pronta') return '';
+  const x = cgPatioDe(c.n);
+  if (x && x.etapa === 'CARREGADA') return '';
+  return ` <button type="button" class="cg-btn-retirada" onclick="event.stopPropagation(); cgLojaRetirada(${jsArg(c.n)})" title="O cliente veio buscar: a carga sai das pendências">✓ Cliente retirou</button>`;
+}
 function cgCargaDaLojaHtml(x) {
   const pode = CG.dados.podeEditar && !CG.hist, p = x.pdf;
   return `<div class="cg-doca-carga loja" data-n="${esc(x.n)}">
@@ -2829,7 +2853,7 @@ function cgCargaDaLojaHtml(x) {
     ${p && p.nm ? `<small class="cg-doca-gargalo">${esc(p.nm)}</small>` : ''}
     ${p ? `<span class="cg-doca-barras">${cgBarraMini('sep', p.sep, 'azul')}${cgBarraMini('conf', p.conf, 'cor-conf')}</span>
       <small class="cg-doca-gargalo">${p.estado === 'pronta' ? '✓ pronta' : (p.gargalo ? 'gargalo: ' + esc(cgNomeDep(p.gargalo)) : esc(CG_SEQ_ESTADO[p.estado] || ''))} · Loja ${esc(x.loja)}</small>` : ''}
-    ${pode ? `<span class="cg-doca-acoes"><button type="button" class="ok" onclick="cgLojaCarregada(${jsArg(x.n)}, ${x.box})">Carregada</button>
+    ${pode ? `<span class="cg-doca-acoes"><button type="button" class="ok" onclick="cgLojaCarregada(${jsArg(x.n)}, ${x.box})">${p && p.estado === 'pronta' ? '✓ Cliente retirou' : 'Carregada'}</button>
       <button type="button" onclick="cgFormCarregamento('', { carga: ${jsArg(x.n)}, box: ${x.box} })">Registrar</button></span>` : ''}
   </div>`;
 }
@@ -5070,6 +5094,21 @@ function cgFbSair() {
 }
 
 /* ---------------- DIAGNOSTICO (administrador): migrar e exportar ---------------- */
+/* 14/12: o Agente Sincronizador no Diagnostico (o que esta na fila, o tamanho da copia e as ultimas descidas). */
+function cgAgenteDiagHtml(a) {
+  const t = (rot, val, ruim) => `<tr${ruim ? ' class="ruim"' : ''}><th>${esc(rot)}</th><td>${esc(cgDiagValor(val))}</td></tr>`;
+  const hora = (ms) => ms ? new Date(Number(ms)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+  const espera = a.filaDesde ? Math.round((Date.now() - Number(a.filaDesde)) / 60000) : 0;
+  const linhas = [t('Ligado', a.ligado ? 'sim' : 'não (tudo direto na planilha)', !a.ligado),
+    t('Tabelas no agente', a.tabelas + (a.foraPorValvula ? ' · fora pela chave AGENTE_TABELAS_FORA: ' + a.foraPorValvula : '')),
+    t('Na fila agora', a.fila + (a.fila === 1 ? ' alteração' : ' alterações') + (a.tabelasNaFila ? ' em ' + a.tabelasNaFila + (a.tabelasNaFila === 1 ? ' tabela' : ' tabelas') + ' · esperando há ' + espera + ' min' : ''), espera > 15),
+    t('Cópia de segurança', a.copiaKB + ' KB de ' + a.limiteKB + ' KB (cheia, desce na hora)', a.copiaKB > a.limiteKB * 0.8),
+    t('Última descida', hora(a.ultimaDescida)),
+    t('Descidas recentes', a.descidas ? a.descidasComFila + ' com alterações · média ' + a.mediaMs + ' ms · a mais lenta ' + a.maiorMs + ' ms' : 'nenhuma nas últimas 6 h'),
+    t('Erros nas descidas recentes', a.errosRecentes, a.errosRecentes > 0)];
+  const hist = (a.historico || []).filter((x) => x.linhas).map((x) => `<tr><th>${esc(hora(x.em))}</th><td>${esc(x.linhas + ' linhas · ' + x.tabelas + ' tabelas · ' + x.ms + ' ms' + (x.erros ? ' · ' + x.erros + ' erro(s)' : ''))}</td></tr>`).join('');
+  return `<h4>Agente Sincronizador</h4><table class="cg-diag-tab">${linhas.join('')}</table>${hist ? '<h4>Últimas descidas com alterações</h4><table class="cg-diag-tab">' + hist + '</table>' : ''}`;
+}
 function cgFbDiagHtml(fb) {
   if (!fb) return '';
   const t = (rot, val, ruim) => `<tr${ruim ? ' class="ruim"' : ''}><th>${esc(rot)}</th><td>${esc(cgDiagValor(val))}</td></tr>`;
@@ -5252,4 +5291,28 @@ setInterval(() => {
     if (agora !== CG_HE_VISTOS) { CG_HE_VISTOS = agora; cgDesenhar(); }
   } catch (e) {}
 }, 30000);
+
+/* ---------------- IRREGULARIDADE DE DEPOSITO (14/12) ---------------- */
+/*
+ * Entre dois envios do PDF, no mesmo deposito, carga feita FORA DA ORDEM da Sequencia enquanto uma anterior ficou parada.
+ * Enquanto houver uma aberta, a Situacao de Carga fica VERMELHA (tudo o que era azul, o cabecalho do GSL e a
+ * barra lateral tambem, e no Modo TV), o titulo vira "Irregularidade de deposito" e aparece o quadro abaixo.
+ * Sai do vermelho quando um administrador APROVA a explicacao do coordenador no Calendario.
+ */
+function cgIrregAbertas() { return (CG.dados && CG.dados.irregularidades) || []; }
+const CG_IRREG_ESTADO = { aguardando: 'aguardando a explicação do coordenador', explicada: 'explicação enviada, falta um administrador aprovar',
+  reprovada: 'explicação reprovada, o coordenador explica de novo', aprovada: 'aprovada', cancelada: 'cancelada' };
+function cgIrregularidadeHtml() {
+  const lista = cgIrregAbertas();
+  if (!lista.length || CG.hist) return '';
+  const dia = (iso) => String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7) + ' às ' + String(iso || '').slice(11, 16);
+  return `<div class="cg-irreg" role="alert">
+    <p class="cg-irreg-sub">${lista.length === 1 ? 'Este depósito fez' : 'Estes depósitos fizeram'} carga fora da ordem da Sequência (definida pelo coordenador) enquanto uma carga anterior ficou parada. A tela volta ao normal quando um administrador aprovar a explicação no Calendário.</p>
+    ${lista.map((x) => `<div class="cg-irreg-item">
+      <b class="cg-irreg-dep">${esc(x.depNome)}</b><span class="cg-irreg-quando">${esc(dia(x.em))}</span>
+      <span class="cg-irreg-cargas">Feita fora da ordem: <b class="cg-num">${esc(x.fora.map((y) => y.n + ' (' + y.pos + 'ª)').join(', '))}</b> · ficou parada: <b class="cg-num">${esc(x.puladas.map((y) => y.n + ' (' + y.pos + 'ª)').join(', '))}</b></span>
+      <span class="cg-irreg-ativ">${(x.atividades || []).map((a) => `<i class="cg-irreg-est est-${esc(a.estado)}">Turno ${esc(a.turno)}${a.coord ? ' · ' + esc(a.coord) : ''}: ${esc(CG_IRREG_ESTADO[a.estado] || a.estado)}</i>`).join('') || '<i class="cg-irreg-est">sem atividade criada (sem coordenador cadastrado no turno)</i>'}</span>
+    </div>`).join('')}
+  </div>`;
+}
 </script>

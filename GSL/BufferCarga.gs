@@ -6,6 +6,9 @@
  * so entao a tela recebia a resposta. O Firebase e barrado pelo firewall e
  * servidor local nao passa na governanca: tudo fica dentro do GSL.
  *
+ * 14/12: O AGENTE CUIDA DO GSL INTEIRO — toda tabela do ESQUEMA menos AGENTE_FORA (ver abaixo). O texto daqui
+ * fala da Situacao de Carga porque o agente nasceu nela; a regra vale igual para todas.
+ *
  * O QUE MUDA. As 10 tabelas leves da Situacao de Carga (BUF_TABELAS) passam a
  * ser gravadas primeiro na memoria do servidor:
  *
@@ -45,12 +48,80 @@
  * DESLIGAR. Propriedade do script BUFFER_CARGA_ATIVO = NAO: a fila desce na
  * proxima chamada e dai em diante tudo vai direto para a planilha (como antes).
  */
-const BUILD_BUFFER_CARGA = '2026.12.08';   // carimbo da entrega — ver APP.build no Codigo.gs
+const BUILD_BUFFER_CARGA = '2026.12.14';   // carimbo da entrega — ver APP.build no Codigo.gs
 
-const BUF_TABELAS = {
-  CARGA_EQUIPE: 1, CARGA_EQUIPAMENTOS: 1, CARGA_SEQUENCIA: 1, CARGA_PRESENCA: 1, CARGA_PASSAGEM: 1,
-  CARGA_BOXES: 1, CARGA_CARREGAMENTO: 1, CARGA_PESSOAS: 1, CARGA_ALOCACOES: 1, CARGA_CADASTRO: 1
+/*
+ * 14/12 — O AGENTE CUIDA DO GSL INTEIRO (pedido: "vai ficar tudo dentro do agente"). Antes eram so as 10 tabelas
+ * leves da Situacao de Carga; agora e toda tabela do ESQUEMA, menos as de AGENTE_FORA:
+ *   - LOG e SESSOES: o LOG ja tem o balde dele; sessao nao e dado de tela.
+ *   - CARGA_SNAPSHOTS: o relatorio inteiro numa linha (celulas enormes) — nao cabe na copia de seguranca.
+ *   - FATO_ASSIDUIDADE, AGR_COLAB, COLABORADORES, DE_PARA, ARQUIVOS_RH: importacoes em massa do RH (milhares de
+ *     linhas de uma vez, lidas so pelos paineis) — vao direto, de uma vez, como sempre.
+ *   - ACESSOS, PERFIS, FILIAIS, PARAMETROS: a entrada no sistema e a configuracao (lidas antes de tudo, quase
+ *     nunca gravadas) — ficam na planilha, sem intermediario.
+ * Tabela que passar de ~2 MB sai do agente sozinha (bufGravarCache_ devolve 'grande') e volta a ir direto.
+ * VALVULA DE SEGURANCA: a propriedade do script AGENTE_TABELAS_FORA (ex.: "ACOES, COMENTARIOS") tira tabelas do
+ * agente sem mexer no codigo — a fila delas desce antes (bufUsaTabela_).
+ */
+const AGENTE_FORA = {
+  LOG: 1, SESSOES: 1, CARGA_SNAPSHOTS: 1,
+  FATO_ASSIDUIDADE: 1, AGR_COLAB: 1, COLABORADORES: 1, DE_PARA: 1, ARQUIVOS_RH: 1,
+  ACESSOS: 1, PERFIS: 1, FILIAIS: 1, PARAMETROS: 1
 };
+var _bufForaProp = null;   // AGENTE_TABELAS_FORA lida nesta execucao
+/*
+ * 14/12 — MEDICAO DO AGENTE (para o Diagnostico). Durante a execucao so soma na memoria (custo zero); quem
+ * grava o resumo no cache e a descida (gatilho de 5 min ou o Sincronizar): as ultimas 30 descidas, com tempo,
+ * linhas, tabelas, erros e o tamanho da fila. O tempo de cada clique ja e medido pelo Desempenho.gs.
+ */
+var _bufMet = {};
+function bufMedir_(nome, valor) { const m = _bufMet[nome] || (_bufMet[nome] = { n: 0, soma: 0, max: 0 }); m.n++; m.soma += Number(valor) || 0; m.max = Math.max(m.max, Number(valor) || 0); }
+function bufRegistrarDescida_(r, filaAntes) {
+  try {
+    const cache = CacheService.getScriptCache();
+    let h = [];
+    try { h = JSON.parse(cache.get('buf_met') || '[]') || []; } catch (e) { h = []; }
+    h.push({ em: Date.now(), ms: r.ms, tabelas: r.tabelas, linhas: r.linhas, erros: r.erros.length, fila: filaAntes,
+      falhas: (_bufMet.falha && _bufMet.falha.n) || 0 });
+    if (h.length > 30) h = h.slice(h.length - 30);
+    cache.put('buf_met', JSON.stringify(h), BUF_TTL);
+  } catch (e) { /* medicao nunca atrapalha */ }
+}
+/* O que o Diagnostico mostra. */
+function bufDiagnostico_() {
+  const st = bufStatusCarga_();
+  let h = [];
+  try { h = JSON.parse(CacheService.getScriptCache().get('buf_met') || '[]') || []; } catch (e) { h = []; }
+  const com = h.filter(function (x) { return x.linhas; });
+  const media = com.length ? Math.round(com.reduce(function (a, x) { return a + x.ms; }, 0) / com.length) : 0;
+  let foraProp = '';
+  try { foraProp = String(PropertiesService.getScriptProperties().getProperty('AGENTE_TABELAS_FORA') || ''); } catch (e) {}
+  let bytes = 0;
+  try { bytes = bufTamanhoProps_(''); } catch (e) {}
+  return { ligado: !!st.a, fila: st.p, tabelasNaFila: st.t, filaDesde: st.d, ultimaDescida: st.u,
+    tabelas: bufTabelas_().length, foraPorValvula: foraProp, copiaKB: Math.round(bytes / 102.4) / 10, limiteKB: Math.round(BUF_LIMITE_TOTAL / 1024),
+    descidas: h.length, descidasComFila: com.length, mediaMs: media, maiorMs: com.reduce(function (a, x) { return Math.max(a, x.ms); }, 0),
+    errosRecentes: h.reduce(function (a, x) { return a + (x.erros || 0); }, 0), historico: h.slice(-8) };
+}
+
+/* A regra fixa (sem a valvula): a tabela e do tipo que o agente guarda. O Banco.gs usa para o "so texto". */
+function bufRegra_(tabela) { const t = String(tabela || '').toUpperCase(); return !!t && !AGENTE_FORA[t] && typeof ESQUEMA !== 'undefined' && !!ESQUEMA[t]; }
+/* true = a tabela e do agente (pela regra; ligado ou nao). */
+function bufNaLista_(tabela) {
+  const t = String(tabela || '').toUpperCase();
+  if (!t || AGENTE_FORA[t] || typeof ESQUEMA === 'undefined' || !ESQUEMA[t]) return false;
+  if (_bufForaProp === null) {
+    _bufForaProp = {};
+    try {
+      String(PropertiesService.getScriptProperties().getProperty('AGENTE_TABELAS_FORA') || '').toUpperCase().split(/[\s,;]+/)
+        .forEach(function (x) { if (x) _bufForaProp[x] = 1; });
+    } catch (e) { /* sem a propriedade: so a regra */ }
+  }
+  return !_bufForaProp[t];
+}
+/* Todas as tabelas do agente (para descartar as copias de uma vez). */
+function bufTabelas_() { return typeof ESQUEMA === 'undefined' ? [] : Object.keys(ESQUEMA).filter(bufNaLista_); }
+
 const BUF_TTL = 21600;                    // 6 h, o maximo do CacheService
 const BUF_FATIA_PROP = 8000;              // bytes por propriedade (o limite e 9 KB por valor)
 const BUF_FATIA_CACHE = 90000;            // bytes por valor do cache (o limite e 100 KB)
@@ -89,8 +160,11 @@ function bufAtivo_() {
  */
 function bufUsaTabela_(tabela) {
   const t = String(tabela || '').toUpperCase();
-  if (!BUF_TABELAS[t]) return false;
-  if (bufAtivo_()) return true;
+  // Tabela que nunca e do agente (LOG, ACESSOS, importacoes do RH...): nem olha a fila (zero custo).
+  if (AGENTE_FORA[t] || typeof ESQUEMA === 'undefined' || !ESQUEMA[t]) return false;
+  const naLista = bufNaLista_(t);
+  if (naLista && bufAtivo_()) return true;
+  // Fora do agente (desligado, valvula AGENTE_TABELAS_FORA): se ainda tem fila desta tabela, ela desce antes.
   if (_bufDesligando) return false;
   const pk = bufChaveProp_(t);
   if (!bufSujas_()[pk]) return false;
@@ -243,9 +317,9 @@ function bufDesserializar_(texto, tabela, k) {
 
 /* null = nao esta no cache · { grande: true } = tabela grande demais para o buffer · estado */
 function bufLerCache_(k, tabela) {
-  const ch = 'buf_tb|' + k, cg = 'buf_g|' + k;
+  const ch = 'buf_tb|' + k, cg = 'buf_g|' + k, cj = 'buf_j|' + k;
   let r = {};
-  try { r = CacheService.getScriptCache().getAll([ch, cg]) || {}; } catch (e) { return null; }
+  try { r = CacheService.getScriptCache().getAll([ch, cg, cj]) || {}; } catch (e) { return null; }
   if (r[cg]) return { grande: true, k: k, t: tabela };
   const cab = r[ch];
   if (!cab) return null;
@@ -267,17 +341,81 @@ function bufLerCache_(k, tabela) {
   try {
     const st = bufDesserializar_(texto, tabela, k);
     if (versao && st.v !== versao) return null;
+    st.base = st.v;
+    st.jr = {};
+    st.cb = st.c.slice();
+    if (r[cj]) return bufAplicarCaderno_(st, r[cj]);
     return st;
   } catch (e) { return null; }
+}
+
+/*
+ * 14/12 — O CADERNINHO (desempenho). Antes, cada gravacao regravava a TABELA INTEIRA no cache (ATIVIDADES com
+ * 1.500 linhas: ~400 KB em 8 pedacos a cada clique). Agora a tabela fica la (a "base") e cada gravacao escreve so
+ * as linhas que mudaram num valor pequeno ao lado: buf_j|<chave> = { b: versao da base, v: versao atual,
+ * c: colunas, r: { indice: [linha, mexida, valores] } }. Quem le junta as duas coisas (uma ida so ao cache).
+ * Caderninho grande (> 60 KB), colunas diferentes ou descida para a planilha: a base e regravada inteira e o
+ * caderninho recomeca. Caderninho de outra base (sobra velha) e ignorado.
+ */
+const BUF_CADERNO_MAX = 60000;
+function bufAplicarCaderno_(st, texto) {
+  const j = JSON.parse(texto);
+  if (!j || j.b !== st.base) return st;                          // sobra de uma base anterior: nao vale
+  if (JSON.stringify(j.c) !== JSON.stringify(st.c)) return null;   // colunas mudaram: remonta
+  const idx = Object.keys(j.r || {}).map(Number).sort(function (a, b) { return a - b; });
+  for (let n = 0; n < idx.length; n++) {
+    const i = idx[n], x = j.r[i];
+    if (i > st.l.length) return null;                             // buraco: algo se perdeu, remonta
+    const v = {};
+    st.c.forEach(function (c, ci) { if (c) v[c] = (x[2] && x[2][ci] !== undefined && x[2][ci] !== null) ? x[2][ci] : ''; });
+    let m = null;
+    if (x[1] === 1) m = '*';
+    else if (Array.isArray(x[1]) && x[1].length) { m = {}; x[1].forEach(function (ci) { if (st.c[ci]) m[st.c[ci]] = 1; }); }
+    st.l[i] = { v: v, l: Number(x[0]) || 0, m: m };
+  }
+  st.v = String(j.v || st.v);
+  st.jr = j.r || {};
+  return st;
+}
+/* A linha i do estado no formato do caderninho (o mesmo do bufSerializar_). */
+function bufTupla_(st, i) {
+  const idx = {};
+  st.c.forEach(function (c, ci) { if (c && idx[c] === undefined) idx[c] = ci; });
+  const x = st.l[i];
+  const suja = bufSuja_(x);
+  const m = !suja ? 0 : (x.m === '*' ? 1 : Object.keys(x.m).map(function (c) { return idx[c]; }).filter(function (ci) { return ci !== undefined; }));
+  return [x.l || 0, m, st.c.map(function (c) { return c && x.v[c] !== undefined ? x.v[c] : ''; })];
 }
 
 /* true · false (o cache recusou: a copia velha sai, ninguem le dado velho) · 'grande' */
 function bufGravarCache_(st) {
   const k = st.k, ch = 'buf_tb|' + k;
   const cache = CacheService.getScriptCache();
+  const mud = st._mud;
+  delete st._mud;
+  // 14/12: so as linhas que mudaram, quando a base desta tabela ja esta no cache
+  if (mud && st.base && st.jr && st.cb && JSON.stringify(st.cb) === JSON.stringify(st.c)) {
+    try {
+      const jr = Object.assign({}, st.jr);
+      Object.keys(mud).forEach(function (i) { if (st.l[i]) jr[i] = bufTupla_(st, Number(i)); });
+      const texto = JSON.stringify({ b: st.base, v: st.v, c: st.c, r: jr });
+      if (bufBytes_(texto) <= BUF_CADERNO_MAX) {
+        cache.put('buf_j|' + k, texto, BUF_TTL);
+        st.jr = jr;
+        bufMedir_('cad', bufBytes_(texto));
+        return true;
+      }
+    } catch (e) {
+      // o caderninho nao entrou: a base velha nao pode ser lida sozinha (estaria atrasada)
+      try { cache.remove(ch); } catch (x) { /* vence sozinha */ }
+      console.error('GSL agente: o cache recusou o caderninho de ' + k + ': ' + ((e && e.message) || e));
+      return false;
+    }
+  }
   try {
     const texto = bufSerializar_(st, false);
-    if (bufBytes_(texto) <= BUF_FATIA_CACHE) { cache.put(ch, texto, BUF_TTL); return true; }
+    bufMedir_('base', bufBytes_(texto));
+    if (bufBytes_(texto) <= BUF_FATIA_CACHE) { cache.put(ch, texto, BUF_TTL); bufNovaBase_(st, cache); return true; }
     const pedacos = bufFatiar_(texto, BUF_FATIA_CACHE);
     if (pedacos.length > BUF_MAX_FATIAS_CACHE) {
       cache.remove(ch);
@@ -288,12 +426,52 @@ function bufGravarCache_(st) {
     pedacos.forEach(function (p, i) { mapa[ch + '|' + st.v + ':' + i] = p; });
     cache.putAll(mapa, BUF_TTL);
     cache.put(ch, 'P|' + st.v + '|' + pedacos.length, BUF_TTL);   // o cabecalho por ultimo: so aponta para fatias que ja estao la
+    bufNovaBase_(st, cache);
     return true;
   } catch (e) {
     try { cache.remove(ch); } catch (x) { /* o cabecalho velho venceria sozinho */ }
     console.error('GSL buffer: o cache recusou ' + k + ': ' + ((e && e.message) || e));
     return false;
   }
+}
+
+/* A base acabou de ser regravada: o caderninho recomeca (o velho fica sem valer: a base dele e outra). */
+function bufNovaBase_(st, cache) {
+  st.base = st.v;
+  st.jr = {};
+  st.cb = st.c.slice();
+  try { cache.put('buf_w|' + st.k, String(Date.now()), BUF_TTL); } catch (e) { /* so serve para o aquecimento */ }
+}
+
+/*
+ * 14/12 — TABELAS SEMPRE QUENTES (gatilho de aquecimento, ~15 min, em cada filial). O cache apaga tudo 6 h
+ * depois da ultima regravacao da base: quem chegasse depois pagava a leitura da planilha (a parte lenta).
+ * Aqui: tabela fora do cache e carregada; base com mais de 4 h, ou com caderninho, e regravada inteira (o prazo
+ * recomeca e o caderninho e consolidado). Devolve quantas tabelas mexeu.
+ */
+const BUF_RENOVAR_MS = 4 * 3600 * 1000;
+function bufAquecerTodas_() {
+  if (!bufAtivo_()) return 0;
+  let n = 0;
+  bufTabelas_().forEach(function (t) {
+    try {
+      const k = bufChaveTabela_(t);
+      const st = bufLerCache_(k, t);
+      if (st && st.grande) return;
+      let w = 0;
+      try { w = Number(CacheService.getScriptCache().get('buf_w|' + k) || 0); } catch (e) { w = 0; }
+      const velha = !w || Date.now() - w > BUF_RENOVAR_MS;
+      const caderno = st && st.jr && Object.keys(st.jr).length;
+      if (st && !velha && !caderno) return;
+      comTrava(function () {
+        delete _bufMem[k];
+        const atual = bufEstadoNaTrava_(t);            // fora do cache: carrega (e grava a base)
+        if (atual && !atual.grande && (velha || caderno) && st) { delete atual._mud; bufGravarCache_(atual); }
+      });
+      n++;
+    } catch (e) { /* uma tabela que falha nao derruba o resto */ }
+  });
+  return n;
 }
 
 /* Gravacao direta na planilha (buffer desligado, migracao, ID fora do buffer): a copia desta tabela sai. */
@@ -303,7 +481,7 @@ function bufDescartarCopia_(tabela) {
   try { CacheService.getScriptCache().remove('buf_tb|' + k); } catch (e) { /* vence sozinha */ }
 }
 function bufDescartarCopias_() {
-  const ks = Object.keys(BUF_TABELAS).map(bufChaveTabela_);
+  const ks = bufTabelas_().map(bufChaveTabela_);
   ks.forEach(function (k) { delete _bufMem[k]; });
   _bufCopias = {};
   try {
@@ -314,7 +492,7 @@ function bufDescartarCopias_() {
 /* limparCache(tabela) de quem gravou na planilha sem passar pelo buffer: a copia do buffer nao vale mais. */
 function bufAoGravarDireto_(tabela) {
   const t = String(tabela || '').toUpperCase();
-  if (BUF_TABELAS[t] && !_bufGravando) bufDescartarCopia_(t);
+  if (bufNaLista_(t) && !_bufGravando) bufDescartarCopia_(t);
 }
 
 /* limparCache() sem tabela ("Atualizar dados", instalacao, migracao): a fila desce e as copias saem (relidas da planilha). */
@@ -379,8 +557,11 @@ function bufLerCopiaProps_(pk, s, tabela, k) {
     texto += p;
   }
   try {
-    const d = bufDesserializar_(texto, tabela, k);
-    return d.v === String(s.v) ? d : null;
+    const d = bufDesserializar_(bufDescompactar_(texto), tabela, k);
+    // 14/12: versao diferente da fila (uma gravacao no meio do caminho) ainda e dado mais novo que a planilha:
+    // vale aplicar. Jogar fora (como antes) perdia a fila inteira da tabela.
+    if (d.v !== String(s.v)) console.warn('GSL agente: copia de seguranca de ' + pk + ' em outra versao; aplicada assim mesmo');
+    return d;
   } catch (e) { return null; }
 }
 
@@ -571,8 +752,10 @@ function bufMudar_(tabela, fn) {
   return comTrava(function () {
     const st = bufEstadoNaTrava_(tabela);
     if (!st || st.grande) return undefined;
-    const novo = { k: st.k, t: st.t, v: st.v, supera: '', c: st.c.slice(), l: st.l.slice() };
+    const novo = { k: st.k, t: st.t, v: st.v, supera: '', c: st.c.slice(), l: st.l.slice(),
+      base: st.base, jr: st.jr, cb: st.cb, _mud: st._mud ? Object.assign({}, st._mud) : undefined };
     const copiadas = {};
+    const tamanhoAntes = st.l.length;
     const copiar = function (i) {
       if (copiadas[i]) return novo.l[i];
       const x = novo.l[i];
@@ -585,22 +768,24 @@ function bufMudar_(tabela, fn) {
     if (!r || r.fora) return undefined;
     if (r.nada) return r.valor;
     novo.v = bufVersao_();
+    // as linhas mexidas nesta gravacao (para o caderninho): as copiadas e as novas no fim
+    novo._mud = novo._mud || {};
+    Object.keys(copiadas).forEach(function (i) { novo._mud[i] = 1; });
+    for (let i = tamanhoAntes; i < novo.l.length; i++) novo._mud[i] = 1;
     if (_travaAberta > 1) {
       // dentro de outra trava: a copia de seguranca e o cache saem juntos no fim dela (bufGravarPendentes_)
       _bufPendentes[st.k] = novo;
-      _bufGravando = true;
-      try { limparCache(tabela); } finally { _bufGravando = false; }
       _bufMem[st.k] = novo;
-      if (r.log) registrarLog.apply(null, r.log);
+      bufDepoisDeGuardar_(tabela, r.log);
       return r.valor;
     }
     let salvo;
     try { salvo = bufPersistir_(novo); }
     catch (e) { delete _bufMem[st.k]; throw e; }
-    _bufGravando = true;
-    try { limparCache(tabela); } finally { _bufGravando = false; }
+    // 14/12: daqui para baixo o dado JA esta guardado (copia de seguranca gravada). Nada aqui pode virar erro
+    // para a tela: "deu erro" com o dado salvo faz a pessoa repetir — e repetir um inserir duplica a linha.
     _bufMem[st.k] = salvo;
-    if (r.log) registrarLog.apply(null, r.log);
+    bufDepoisDeGuardar_(tabela, r.log);
     return r.valor;
   });
 }
@@ -609,9 +794,45 @@ function bufMudar_(tabela, fn) {
  * A copia de seguranca (so as linhas mexidas) e o cache. Fila grande demais, propriedades fora do ar ou a
  * loja cheia: a tabela desce para a planilha agora (a gravacao continua valendo; so nao e instantanea).
  */
+/*
+ * Depois de guardar: as telas sao avisadas (geracao nova) e o LOG anota. Uma falha passageira do Google aqui
+ * (cache ou propriedades fora por um instante) tenta de novo uma vez; se ainda falhar, so registra no console —
+ * o dado ja esta salvo e a proxima gravacao (ou a descida) avisa as telas de novo.
+ */
+function bufDepoisDeGuardar_(tabela, log) {
+  const memo = _bufMem[bufChaveTabela_(tabela)];
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    _bufGravando = true;
+    try { limparCache(tabela); break; }
+    catch (e) {
+      if (tentativa) console.error('GSL agente: ' + tabela + ' salva, mas o aviso as telas falhou: ' + ((e && e.message) || e));
+      else try { Utilities.sleep(200); } catch (x) {}
+    } finally { _bufGravando = false; }
+  }
+  if (memo) _bufMem[bufChaveTabela_(tabela)] = memo;   // o limparCache derruba a memoria da execucao: a verdade e esta
+  if (log) { try { registrarLog.apply(null, log); } catch (e) { console.error('GSL agente: LOG de ' + tabela + ' falhou: ' + ((e && e.message) || e)); } }
+}
+
+/*
+ * 14/12 — A COPIA DE SEGURANCA COMPACTADA. O texto da fila vai zipado (gzip) em base64, com um "Z" na frente:
+ * cabem ~5x mais alteracoes antes do limite (que obriga a descer na hora, a parte lenta). Copia antiga (texto
+ * puro, comeca com "{") continua sendo lida.
+ */
+function bufCompactar_(texto) {
+  if (bufBytes_(texto) < 1500) return texto;
+  try {
+    const z = 'Z' + Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(texto, 'text/plain')).getBytes());
+    return z.length < bufBytes_(texto) ? z : texto;
+  } catch (e) { return texto; }
+}
+function bufDescompactar_(texto) {
+  if (String(texto).charAt(0) !== 'Z') return texto;
+  return Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(String(texto).slice(1)), 'application/x-gzip')).getDataAsString();
+}
+
 function bufPersistir_(novo) {
   const pk = bufPkDe_(novo);
-  const texto = bufSerializar_(novo, true);
+  const texto = bufCompactar_(bufSerializar_(novo, true));
   const bytes = bufBytes_(texto) + 64;
   let direto = '';
   if (bytes > BUF_LIMITE_TABELA) direto = 'a fila desta tabela passou de ' + Math.round(BUF_LIMITE_TABELA / 1024) + ' KB';
@@ -909,7 +1130,11 @@ function sincronizarBufferCarga_(opcoes) {
   if (feitas.length) { try { descarregarLog(); } catch (e) { /* o LOG desce na proxima */ } }
   let linhas = 0;
   feitas.forEach(function (f) { linhas += f.linhas || 0; });
-  return { ok: !erros.length, tabelas: feitas.length, linhas: linhas, erros: erros, ms: Date.now() - t0 };
+  const r = { ok: !erros.length, tabelas: feitas.length, linhas: linhas, erros: erros, ms: Date.now() - t0 };
+  let filaAntes = 0;
+  pks.forEach(function (pk) { filaAntes += Number(fila[pk] && fila[pk].n) || 0; });
+  bufRegistrarDescida_(r, filaAntes);
+  return r;
 }
 
 /* ------------------------------------------------------------------ */

@@ -2009,6 +2009,7 @@ function abrirModulos() {
   if (paginaAtual === 'carga' && typeof cgPodeSair === 'function' && !cgPodeSair()) return;
   moduloAtual = null;
   paginaAtual = 'modulos'; paramsAtual = {};
+  if (paginaAtual !== 'carga') document.documentElement.classList.remove('gsl-irregular');   /* 14/12: o vermelho e so da Situacao de Carga */
   lembrarTelaDaAba('', {});
   montarMenu(SESSAO.telas || []);
 
@@ -2311,6 +2312,7 @@ async function abrir(idTela, params) {
     return avisar('Esta tela não está liberada para você nesta filial.', true);   // pelo nivel ou pelo painel
   }
   paginaAtual = idTela; paramsAtual = params || {};
+  if (paginaAtual !== 'carga') document.documentElement.classList.remove('gsl-irregular');   /* 14/12: o vermelho e so da Situacao de Carga */
   lembrarTelaDaAba(idTela, paramsAtual);
 
   // Entrar por atalho (um botao da Central, por exemplo) tem que acender o
@@ -2537,6 +2539,7 @@ function conferirFaixaDoMenu(idTela, r) {
 function pintar(idTela, r, silencioso) {
   DADOS = r.dados;
   paginaAtual = idTela;
+  if (paginaAtual !== 'carga') document.documentElement.classList.remove('gsl-irregular');
   ACESSO_DA_TELA[idTela] = r.pode || null;
   conferirFaixaDoMenu(idTela, r);
   if (ACAO_DO_LINK && ACAO_DO_LINK.tela !== idTela) ACAO_DO_LINK = null;     // a pessoa foi para outra tela antes de o plano do link abrir

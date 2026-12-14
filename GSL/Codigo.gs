@@ -54,6 +54,8 @@ function arquivosForaDaVersao_(comHtml) {
   // Cada .gs com o carimbo da entrega em que mudou por ultimo (08/12: o envio da situacao de carga; 28/11: o buffer
   // da carga; 27/11: desempenho; os outros sao de 26/11).
   const ANTES = '2026.11.26', D27 = '2026.11.27', D28 = '2026.11.28', D08 = '2026.12.08', ENTREGA = APP.build;
+  // 14/12: o agente cuida do GSL inteiro (Banco.gs e BufferCarga.gs mudam juntos)
+  const D14 = '2026.12.14';
   const carimbos = {
     'Acoes.gs':     [ANTES, typeof BUILD_ACOES === 'undefined' ? '' : BUILD_ACOES],
     'Estoque.gs':   [ANTES, typeof BUILD_ESTOQUE === 'undefined' ? '' : BUILD_ESTOQUE],
@@ -64,13 +66,13 @@ function arquivosForaDaVersao_(comHtml) {
     'Aprendiz.gs':  [ANTES, typeof BUILD_APRENDIZ === 'undefined' ? '' : BUILD_APRENDIZ],
     'Permissoes.gs':[ANTES, typeof BUILD_PERMISSOES === 'undefined' ? '' : BUILD_PERMISSOES],
     'Auth.gs':      [ANTES, typeof BUILD_AUTH === 'undefined' ? '' : BUILD_AUTH],
-    'Banco.gs':     [ENTREGA, typeof BUILD_BANCO === 'undefined' ? '' : BUILD_BANCO],
+    'Banco.gs':     [D14, typeof BUILD_BANCO === 'undefined' ? '' : BUILD_BANCO],
     'Quadro.gs':    [ANTES, typeof BUILD_QUADRO === 'undefined' ? '' : BUILD_QUADRO],
     'Calendario.gs':[ANTES, typeof BUILD_CALENDARIO === 'undefined' ? '' : BUILD_CALENDARIO],
     'Config.gs':    [ANTES, typeof BUILD_CONFIG === 'undefined' ? '' : BUILD_CONFIG],
     'Carga.gs':     [ENTREGA, typeof BUILD_CARGA === 'undefined' ? '' : BUILD_CARGA],
     'Desempenho.gs':[D27, typeof BUILD_DESEMPENHO === 'undefined' ? '' : BUILD_DESEMPENHO],
-    'BufferCarga.gs':[D08, typeof BUILD_BUFFER_CARGA === 'undefined' ? '' : BUILD_BUFFER_CARGA],
+    'BufferCarga.gs':[D14, typeof BUILD_BUFFER_CARGA === 'undefined' ? '' : BUILD_BUFFER_CARGA],
     // 09/12: a Situacao de Carga no Firebase (o SDK web vem do FirebaseSdk.html, conferido abaixo)
     'Firebase.gs':  [ENTREGA, typeof BUILD_FIREBASE === 'undefined' ? '' : BUILD_FIREBASE]
   };
@@ -1164,6 +1166,8 @@ function aquecerCache(e) {
     TABELAS_AQUECIDAS.forEach(function (t) {
       try { listar(t); tabelas++; } catch (e) { /* tabela que falha nao derruba o resto */ }
     });
+    // 14/12: as tabelas do agente sempre quentes (carregadas e com o prazo do cache renovado)
+    try { if (typeof bufAquecerTodas_ === 'function') tabelas += bufAquecerTodas_(); } catch (e) { /* o aquecimento nunca derruba nada */ }
   });
   return { ok: true, tabelas: tabelas };
 }

@@ -2537,9 +2537,12 @@ function cgSequenciaHtml() {
     </ol>`;
 }
 function cgIsoDoBr(t) { const m = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/.exec(String(t || '')); return m ? m[3] + '-' + m[2] + '-' + m[1] + 'T' + m[4] + ':' + m[5] : String(t || ''); }
+/* 14/12: o "fora de sequencia" diz em que deposito e etapa (a fila e de cada deposito: separacao e conferencia). */
+function cgSeqForaCurto(x) { const a = (x.antes || [])[0]; return a ? 'antes da ' + a.n + ' · ' + a.etapa + ' ' + cgDoDep(a.dep) : 'antes da ' + x.antesDe; }
+function cgSeqForaTxt(x) { return (x.antes || []).map((a) => 'Andando na ' + a.etapa + ' ' + cgDoDep(a.dep) + ' antes da ' + a.n + ', que ainda não começou lá').join(' · ') || ('Andando antes da ' + x.antesDe + ', que ainda não começou'); }
 function cgSeqItemHtml(x, i, total) {
   const pode = CG.dados.podeSequencia, pat = cgPatioDe(x.n);
-  const flags = x.flags.filter((f) => CG_SEQ_FLAG[f]).map((f) => `<span class="cg-seq-flag f-${CG_SEQ_FLAG[f][1]}"${f === 'fora' && x.antesDe ? ` title="Andando antes da ${esc(x.antesDe)}, que ainda não começou"` : ''}>${CG_SEQ_FLAG[f][0]}${f === 'fora' && x.antesDe ? ' (antes da ' + esc(x.antesDe) + ')' : ''}</span>`).join('');
+  const flags = x.flags.filter((f) => CG_SEQ_FLAG[f]).map((f) => `<span class="cg-seq-flag f-${CG_SEQ_FLAG[f][1]}"${f === 'fora' && x.antesDe ? ` title="${esc(cgSeqForaTxt(x))}"` : ''}>${CG_SEQ_FLAG[f][0]}${f === 'fora' && x.antesDe ? ' (' + esc(cgSeqForaCurto(x)) + ')' : ''}</span>`).join('');
   const pct = x.pct == null ? 0 : x.pct;
   return `<li class="cg-seq-item est-${x.estado}${x.flags.indexOf('emCurso') !== -1 ? ' em-curso' : ''}${x.flags.indexOf('fora') !== -1 ? ' fora' : ''}${x.h ? ' h24' : ''}" data-n="${esc(x.n)}"
       ${pode ? `draggable="true" ondragstart="cgSeqArrastar(event, ${jsArg(x.n)})" ondragend="cgSeqFim()" ondragover="cgSeqSobre(event)" ondragleave="cgSeqSaiu(event)" ondrop="cgSeqSoltou(event, ${jsArg(x.n)})"` : ''}>

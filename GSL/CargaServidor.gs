@@ -1689,13 +1689,33 @@ function cgConferirSequencia_(ordem, cargas, nEmCurso) {
   const ativo = function (x) { return !x.saiu && x.estado !== 'pronta' && x.estado !== 'sem'; };
   const ativos = itens.filter(ativo);
   ativos.slice(0, nEmCurso).forEach(function (x) { x.flags.push('emCurso'); if (x.estado === 'naoIniciada') x.flags.push('deveria'); });
-  let primeiraParada = null, haNao24 = false;
+  /*
+   * 14/12 — FORA DE SEQUENCIA POR DEPOSITO E POR ETAPA (pedido: "o Nobre ja separou tudo que tinha e agora esta
+   * dando andamento" — a tela marcava fora de sequencia uma carga que o Nobre fez certinho, porque a anterior da
+   * fila do CD so tinha trabalho em OUTRO deposito). Agora cada deposito tem duas filas, a da SEPARACAO e a da
+   * CONFERENCIA: as cargas com aquela etapa por fazer ali, na ordem da Sequencia. As CARGA_SEQ_EM_CURSO primeiras
+   * de cada fila podem andar juntas; uma carga depois delas que ja comecou aquela etapa, com uma das primeiras sem
+   * comecar, e "fora de sequencia" (e a primeira sem comecar e a "pulada").
+   */
+  ativos.forEach(function (x) { x.antes = []; });
+  Object.keys(CG_DEPOSITOS.reduce(function (m, d) { m[d.id] = 1; return m; }, {})).forEach(function (d) {
+    [0, 1].forEach(function (etapa) {
+      const fila = ativos.filter(function (x) { const c = porN[x.n]; return c && cgEtapaPendente_(c, d, etapa); });
+      if (fila.length <= nEmCurso) return;
+      const parada = fila.slice(0, nEmCurso).filter(function (x) { return cgEtapaFeitos_(porN[x.n], d, etapa) === 0; })[0];
+      if (!parada) return;
+      fila.slice(nEmCurso).forEach(function (x) {
+        if (cgEtapaFeitos_(porN[x.n], d, etapa) > 0) {
+          if (x.flags.indexOf('fora') === -1) { x.flags.push('fora'); x.antesDe = parada.n; }
+          x.antes.push({ n: parada.n, dep: d, etapa: etapa ? 'conferência' : 'separação' });
+          if (parada.flags.indexOf('pulada') === -1) parada.flags.push('pulada');
+        }
+      });
+    });
+  });
+  let haNao24 = false;
   ativos.forEach(function (x) {
-    if (x.estado === 'naoIniciada' && !primeiraParada) primeiraParada = x;
-    if (x.estado === 'andamento' && primeiraParada && x.flags.indexOf('emCurso') === -1) {
-      x.flags.push('fora'); x.antesDe = primeiraParada.n;
-      if (primeiraParada.flags.indexOf('pulada') === -1) primeiraParada.flags.push('pulada');
-    }
+    if (!x.antes.length) delete x.antes;
     if (x.h && haNao24) x.flags.push('prioridade');
     if (!x.h) haNao24 = true;
   });
@@ -3573,6 +3593,21 @@ function cgLotesFeitos_(c, dep) {
   }
   return tem ? n : null;
 }
+/* 14/12: uma ETAPA (0 = separacao, 1 = conferencia) de uma carga num deposito. */
+function cgEtapaPendente_(c, dep, etapa) {
+  const par = (c && c.s && c.s[dep]) || null;
+  if (!par) return false;
+  const p = cgPartes_(par[etapa]);
+  return !(p.nada || p.vazia || p.x || p.completa);
+}
+/* Lotes feitos naquela etapa: X = Infinity; nada ali = null. */
+function cgEtapaFeitos_(c, dep, etapa) {
+  const par = (c && c.s && c.s[dep]) || null;
+  if (!par) return null;
+  const p = cgPartes_(par[etapa]);
+  if (p.nada || p.vazia) return null;
+  return p.x ? Infinity : p.a;
+}
 /* A carga tem lote faltando neste deposito? */
 function cgPendenteNoDep_(c, dep) {
   const par = (c && c.s && c.s[dep]) || null;
@@ -3593,23 +3628,34 @@ function cgIrregularidadesEntre_(cargas, anteriores, ordem, emCurso, minLotes) {
   cargas.forEach(function (c) { Object.keys(c.s || {}).forEach(function (d) { deps[d] = 1; }); });
   const saida = {};
   Object.keys(deps).forEach(function (d) {
-    // a fila do deposito: as cargas da sequencia com lote faltando ali no envio anterior (e ainda no relatorio)
-    const fila = ordem.filter(function (n) { return antes[n] && agora[n] && cgPendenteNoDep_(antes[n], d); });
-    if (fila.length <= emCurso) return;
-    const andou = function (n) {
-      const x0 = cgLotesFeitos_(antes[n], d), x1 = cgLotesFeitos_(agora[n], d);
-      return x0 !== null && x1 !== null && x1 - x0 >= minLotes;
-    };
-    const parou = function (n) {
-      const x0 = cgLotesFeitos_(antes[n], d), x1 = cgLotesFeitos_(agora[n], d);
-      return x0 !== null && x1 !== null && x1 <= x0 && cgPendenteNoDep_(agora[n], d);
-    };
-    const liberadas = fila.slice(0, emCurso), depois = fila.slice(emCurso);
-    const puladas = liberadas.filter(parou);
-    if (!puladas.length) return;
-    const fora = depois.filter(andou);
-    if (!fora.length) return;
-    saida[d] = { fora: fora.map(function (n) { return { n: n, pos: pos[n] }; }), puladas: puladas.map(function (n) { return { n: n, pos: pos[n] }; }) };
+    /*
+     * 14/12: SEPARACAO e CONFERENCIA sao filas diferentes (equipes diferentes): a fila de cada etapa sao as cargas
+     * da sequencia com aquela etapa por fazer ali no envio anterior (e ainda no relatorio). Separar a carga 19
+     * quando as anteriores ja estao todas separadas no deposito NAO e fora de ordem.
+     */
+    const fora = {}, puladas = {};
+    [0, 1].forEach(function (etapa) {
+      const fila = ordem.filter(function (n) { return antes[n] && agora[n] && cgEtapaPendente_(antes[n], d, etapa); });
+      if (fila.length <= emCurso) return;
+      const andou = function (n) {
+        const x0 = cgEtapaFeitos_(antes[n], d, etapa), x1 = cgEtapaFeitos_(agora[n], d, etapa);
+        return x0 !== null && x1 !== null && x1 - x0 >= minLotes;
+      };
+      const parou = function (n) {
+        const x0 = cgEtapaFeitos_(antes[n], d, etapa), x1 = cgEtapaFeitos_(agora[n], d, etapa);
+        return x0 !== null && x1 !== null && x1 <= x0 && cgEtapaPendente_(agora[n], d, etapa);
+      };
+      const p = fila.slice(0, emCurso).filter(parou);
+      if (!p.length) return;
+      const f = fila.slice(emCurso).filter(andou);
+      if (!f.length) return;
+      f.forEach(function (n) { fora[n] = 1; });
+      p.forEach(function (n) { puladas[n] = 1; });
+    });
+    const nf = Object.keys(fora), np = Object.keys(puladas);
+    if (!nf.length) return;
+    const porPos = function (a, b) { return pos[a] - pos[b]; };
+    saida[d] = { fora: nf.sort(porPos).map(function (n) { return { n: n, pos: pos[n] }; }), puladas: np.sort(porPos).map(function (n) { return { n: n, pos: pos[n] }; }) };
   });
   return saida;
 }

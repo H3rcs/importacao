@@ -647,6 +647,7 @@ function dadosCarga(usuario, params) {
     ocorrencias: cgOcorrenciasDaTela_(),
     // 14/12: irregularidade de deposito (a tela fica vermelha enquanto houver uma aberta)
     irregularidades: cgIrregularidadesDaTela_(),
+    irregLog: cgIrregLog_(usuario),   // so para administradores (null para os outros)
     pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; }),
     // 28/11: o Agente Sincronizador (BufferCarga.gs) — o selo "Planilha em dia" / "N alteracoes na fila".
     buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null,
@@ -966,7 +967,7 @@ function cgEnviarSituacao_(usuario, params) {
   const r = salvo.resumo;
   // 14/12: irregularidade de deposito (loja trabalhada com 24 h parada). Nunca derruba o envio.
   let irregs = [];
-  try { irregs = cgDetectarIrregularidade_(cargas, salvo.anteriores, emitido, salvo.emitidoAntes, usuario); }
+  try { irregs = cgDetectarIrregularidade_(cargas, salvo.anteriores, emitido, salvo.emitidoAntes, usuario, salvo.id); }
   catch (e) { cgGuardarErro_('irregularidadeDeposito', e, usuario); }
   let recado = 'Situação de ' + cgBr_(emitido) + ' salva: ' + cargas.length + (cargas.length === 1 ? ' carga' : ' cargas') +
     (r.h24Pend ? ', ' + r.h24Pend + ' de 24 horas por terminar' : '') + '.';
@@ -3688,7 +3689,9 @@ function cgDiaDoFimDoTurno_(idTurno, agora) {
 }
 
 /* Uma atividade avulsa no Calendario para o coordenador do turno (o mesmo caminho do "Nova atividade"). */
-function cgCriarAtividadeIrreg_(turno, texto, setor, agora, quem) {
+/* pessoa: { nome, email } (o coordenador do turno ou um supervisor escolhido pelo administrador). */
+function cgCriarAtividadeIrreg_(turno, texto, setor, agora, quem, pessoaEscolhida) {
+  turno = ['A', 'B', 'C'].indexOf(String(turno)) !== -1 ? String(turno) : cgTurnosDaIrregularidade_(agora)[0] || 'A';
   const data = paraData(cgDiaDoFimDoTurno_(turno, agora));
   const semana = semanaISO(data);
   const raiz = prefixoIdMes_(data.getFullYear(), data.getMonth()) + '-' + semana + '-' + SIGLA_AVULSA + '-' + turno + '-IRR';
@@ -3697,7 +3700,7 @@ function cgCriarAtividadeIrreg_(turno, texto, setor, agora, quem) {
     listar('ATIVIDADES', true).forEach(function (x) { existentes[String(x.ID)] = true; });
     let id = raiz, n = 2;
     while (existentes[id]) { id = raiz + '-' + n; n++; }
-    const pessoa = coordenadoresPorTurno()[turno] || { nome: '', email: '' };
+    const pessoa = pessoaEscolhida || coordenadoresPorTurno()[turno] || { nome: '', email: '' };
     const registro = {
       ID: id, COMPETENCIA: competenciaDe(data), SEMANA: semana, PRAZO: paraISO(data),
       ATIVIDADE: texto, TIPO: SIGLA_AVULSA, TURNO: turno,
@@ -3711,7 +3714,7 @@ function cgCriarAtividadeIrreg_(turno, texto, setor, agora, quem) {
   return nova.ID;
 }
 
-function cgDetectarIrregularidade_(cargas, anteriores, emitido, emitidoAntes, usuario) {
+function cgDetectarIrregularidade_(cargas, anteriores, emitido, emitidoAntes, usuario, snapshotId) {
   if (!anteriores || !anteriores.length || !cgIrregAtivo_()) return [];
   const minLotes = Math.max(1, Number(parametro('CARGA_IRREG_MIN_LOTES', '1')) || 1);
   const linhas = cgSequenciaLinhas_();
@@ -3734,17 +3737,19 @@ function cgDetectarIrregularidade_(cargas, anteriores, emitido, emitidoAntes, us
     const texto = 'IRREGULARIDADE DE DEPÓSITO — ' + nomeDep + ' (' + quando + '): explique por que ' + (x.fora.length === 1 ? 'a carga ' : 'as cargas ') + lista(x.fora) +
       (x.fora.length === 1 ? ' foi separada/conferida' : ' foram separadas/conferidas') + ' fora da ordem da sequência enquanto ' +
       (x.puladas.length === 1 ? 'a carga ' : 'as cargas ') + lista(x.puladas) + (x.puladas.length === 1 ? ' ficou parada.' : ' ficaram paradas.');
+    /*
+     * 14/12 (revisao): a irregularidade NAO manda atividade sozinha. Ela entra no LOG dos administradores (aba
+     * Irregularidades), que analisam e decidem: mandar atividade para o coordenador ou o supervisor, ou dispensar.
+     * Ate a decisao (e, se mandou, ate a aprovacao), a Situacao de Carga fica vermelha.
+     */
     const ids = [];
-    turnos.forEach(function (t) {
-      try { ids.push(cgCriarAtividadeIrreg_(t, texto, nomeDep, agora, quem)); }
-      catch (e) { cgGuardarErro_('irregularidadeAtividade', e, usuario); }
-    });
     comTrava(function () {
       inserir('CARGA_IRREGULARIDADES', { DETECTADA_EM: agora, EMITIDO_EM: emitido, EMITIDO_ANTES: emitidoAntes || '', DEPOSITO: d, TURNOS: turnos.join(','),
-        CARGAS_FORA: x.fora.map(function (y) { return y.n + ':' + y.pos; }).join(','), CARGAS_PULADAS: x.puladas.map(function (y) { return y.n + ':' + y.pos; }).join(','), DETALHE: texto, ATIVIDADES: ids.join(','), STATUS: 'ABERTA' }, quem);
+        CARGAS_FORA: x.fora.map(function (y) { return y.n + ':' + y.pos; }).join(','), CARGAS_PULADAS: x.puladas.map(function (y) { return y.n + ':' + y.pos; }).join(','), DETALHE: texto,
+        ATIVIDADES: '', STATUS: 'ABERTA', SNAPSHOT: String(snapshotId || '') }, quem);
     });
     try { registrarLog(quem, 'IRREGULARIDADE', 'CARGA_IRREGULARIDADES', d, texto); } catch (e) {}
-    try { cgAvisarIrregularidade_({ dep: d, nomeDep: nomeDep, fora: x.fora, puladas: x.puladas, quando: quando, turnos: turnos, texto: texto }); }
+    try { cgAvisarIrregularidade_({ dep: d, nomeDep: nomeDep, fora: x.fora, puladas: x.puladas, quando: quando, turnos: turnos, texto: texto }, null); }
     catch (e) { cgGuardarErro_('irregularidadeEmail', e, usuario); }
     saida.push({ dep: d, fora: x.fora, puladas: x.puladas, atividades: ids });
   });
@@ -3758,7 +3763,7 @@ function cgDetectarIrregularidade_(cargas, anteriores, emitido, emitidoAntes, us
  */
 function cgIrregularidadesDaTela_() {
   let linhas;
-  try { linhas = listar('CARGA_IRREGULARIDADES').filter(function (r) { return String(r.STATUS || 'ABERTA') === 'ABERTA'; }); }
+  try { linhas = listar('CARGA_IRREGULARIDADES').filter(function (r) { const st = String(r.STATUS || 'ABERTA'); return st === 'ABERTA' || st === 'ENVIADA'; }); }
   catch (e) { return []; }   // banco sem a tabela (antes da 8.18)
   if (!linhas.length) return [];
   const ativ = {};
@@ -3772,11 +3777,12 @@ function cgIrregularidadesDaTela_() {
       return { id: id, turno: String(a.TURNO || ''), coord: String(a.COORDENADOR || ''), validacao: v,
         estado: v === 'Aprovado' ? 'aprovada' : (v === 'Cancelada' ? 'cancelada' : (v === 'Reprovado' ? 'reprovada' : (String(a.ENTREGUE_EM || '').trim() ? 'explicada' : 'aguardando'))) };
     });
-    const fechada = lista.length && lista.every(function (x) { return x.estado === 'aprovada' || x.estado === 'cancelada'; });
+    const enviada = String(r.STATUS) === 'ENVIADA';
+    const fechada = enviada && lista.length && lista.every(function (x) { return x.estado === 'aprovada' || x.estado === 'cancelada'; });
     if (fechada) return;
     saida.push({ id: r.ID, em: cgIso_(r.DETECTADA_EM) || '', emitido: cgIso_(r.EMITIDO_EM) || '', dep: String(r.DEPOSITO || ''), depNome: cgNomeDep_(String(r.DEPOSITO || '')),
       turnos: String(r.TURNOS || ''), fora: cgListaNPos_(r.CARGAS_FORA), puladas: cgListaNPos_(r.CARGAS_PULADAS),
-      atividades: lista });
+      atividades: lista, status: enviada ? 'enviada' : 'analise' });
   });
   return saida.sort(function (a, b) { return String(a.em).localeCompare(String(b.em)); });
 }
@@ -3788,7 +3794,7 @@ function cgListaNPos_(texto) {
 /* Depois de uma validacao no Calendario: a irregularidade com todas as atividades aprovadas vira RESOLVIDA (a tela sai do vermelho na hora). */
 function cgFecharIrregularidades_(quem) {
   let abertas;
-  try { abertas = listar('CARGA_IRREGULARIDADES').filter(function (r) { return String(r.STATUS || 'ABERTA') === 'ABERTA'; }); }
+  try { abertas = listar('CARGA_IRREGULARIDADES').filter(function (r) { return String(r.STATUS || '') === 'ENVIADA'; }); }
   catch (e) { return 0; }
   if (!abertas.length) return 0;
   const naTela = {};
@@ -3807,20 +3813,99 @@ function cgFecharIrregularidades_(quem) {
  * O AVISO POR E-MAIL da irregularidade: para os coordenadores dos turnos envolvidos, com a gerencia e os
  * administradores em copia (os que aprovam a explicacao). Vermelho, para nao passar batido.
  */
-function cgAvisarIrregularidade_(x) {
-  const coords = coordenadoresPorTurno();
-  const para = [], nomes = [];
-  x.turnos.forEach(function (t) { const c = coords[t]; if (c && c.email) { para.push(c.email); nomes.push((c.nome || c.email) + ' (turno ' + t + ')'); } });
+function cgAvisarIrregularidade_(x, destinatarios) {
   const gestao = emailsDaGestao();
-  const destino = para.length ? para : gestao;
-  if (!destino.length) return;
   const lista = function (v) { return v.map(function (y) { return y.n + ' (' + y.pos + 'ª)'; }).join(', '); };
+  const analise = !destinatarios;
+  const para = analise ? gestao : destinatarios.map(function (p) { return p.email; }).filter(Boolean);
+  if (!para.length) return;
   const corpo = '<div style="background:#b3141b;color:#fff;padding:14px 16px;border-radius:6px;font-size:16px;font-weight:bold">⚠ IRREGULARIDADE DE DEPÓSITO — ' + htmlSeguro(x.nomeDep) + '</div>' +
     '<p>A Situação de Carga encontrou, no depósito <b>' + htmlSeguro(x.nomeDep) + '</b>, carga feita <b>fora da ordem da Sequência</b> definida pelo coordenador, enquanto uma carga que vinha antes dela ficou parada.</p>' +
     '<table style="border-collapse:collapse">' + linha('Quando', x.quando) + linha('Depósito', x.nomeDep) +
     linha('Feita(s) fora da ordem', lista(x.fora)) + linha('Pulada(s), ficou parada', lista(x.puladas)) +
-    linha('Turno(s)', x.turnos.join(' e ')) + linha('Coordenador(es)', nomes.join(', ') || '—') + '</table>' +
-    caixa('O que fazer', 'O coordenador do turno explica o que aconteceu na atividade criada no Calendário (prazo: fim do turno).\nA Situação de Carga fica VERMELHA até um administrador aprovar a explicação.', '#b3141b', '#fdecec') +
-    rodapeLink('calendario');
-  enviar(destino, '⚠ IRREGULARIDADE DE DEPÓSITO — ' + x.nomeDep + ' (' + x.quando + ')', corpo, para.length ? gestao : []);
+    linha('Turno(s)', x.turnos.join(' e ')) + '</table>' +
+    (analise
+      ? caixa('Para os administradores', 'A irregularidade está no LOG da Situação de Carga (aba Irregularidades).\nAnalise e decida: mandar uma atividade de explicação para o coordenador ou o supervisor, ou dispensar.\nAté a decisão, a Situação de Carga fica VERMELHA.', '#b3141b', '#fdecec')
+      : caixa('O que fazer', 'Explique o que aconteceu na atividade criada para você no Calendário (prazo: fim do turno).\nA Situação de Carga fica VERMELHA até um administrador aprovar a explicação.', '#b3141b', '#fdecec')) +
+    rodapeLink(analise ? 'carga' : 'calendario');
+  enviar(para, '⚠ IRREGULARIDADE DE DEPÓSITO — ' + x.nomeDep + ' (' + x.quando + ')' + (analise ? ' · para analisar' : ''), corpo, analise ? [] : gestao);
+}
+
+/* ------------------------------------------------------------------ */
+/* O LOG DAS IRREGULARIDADES (so administradores)                       */
+/* ------------------------------------------------------------------ */
+
+function cgEhAdmin_(usuario) { return String((usuario && usuario.perfil) || '').toUpperCase().trim() === 'ADMIN'; }
+
+/* As irregularidades dos ultimos 60 dias, mais nova primeiro, e quem pode receber a atividade. */
+function cgIrregLog_(usuario) {
+  if (!cgEhAdmin_(usuario)) return null;
+  let linhas = [];
+  try { linhas = listar('CARGA_IRREGULARIDADES'); } catch (e) { return { lista: [], pessoas: [] }; }
+  const desde = cgMin_(cgAgoraIso_()) - 60 * 1440;
+  const ativ = {};
+  try { listar('ATIVIDADES', true).forEach(function (a) { ativ[String(a.ID)] = a; }); } catch (e) {}
+  const lista = linhas.filter(function (r) { return cgMin_(cgIso_(r.DETECTADA_EM) || '') >= desde; }).map(function (r) {
+    const ids = String(r.ATIVIDADES || '').split(',').map(function (x) { return x.trim(); }).filter(String);
+    return { id: r.ID, em: cgIso_(r.DETECTADA_EM) || '', emitido: cgIso_(r.EMITIDO_EM) || '', emitidoAntes: cgIso_(r.EMITIDO_ANTES) || '',
+      dep: String(r.DEPOSITO || ''), depNome: cgNomeDep_(String(r.DEPOSITO || '')), turnos: String(r.TURNOS || ''),
+      fora: cgListaNPos_(r.CARGAS_FORA), puladas: cgListaNPos_(r.CARGAS_PULADAS), texto: String(r.DETALHE || ''),
+      status: String(r.STATUS || 'ABERTA'), snapshot: String(r.SNAPSHOT || ''), analise: String(r.ANALISE || ''),
+      analisadaPor: String(r.ANALISADA_POR || ''), analisadaEm: cgIso_(r.ANALISADA_EM) || '', destinatarios: String(r.DESTINATARIOS || ''),
+      atividades: ids.map(function (id) { const a = ativ[id] || {}; return { id: id, quem: String(a.COORDENADOR || ''), validacao: String(a.VALIDACAO || ''), entregue: !!String(a.ENTREGUE_EM || '').trim() }; }) };
+  }).sort(function (a, b) { return String(b.em).localeCompare(String(a.em)); }).slice(0, 200);
+  // quem pode receber: coordenadores e supervisores ativos com e-mail
+  const pessoas = pessoasDaFilial().filter(function (p) {
+    const perfil = String(p.PERFIL || '').toUpperCase().trim();
+    return marcado(p.ATIVO) && String(p.EMAIL || '').trim() && (perfil === 'COORDENADOR' || perfil === 'SUPERVISOR');
+  }).map(function (p) {
+    return { email: String(p.EMAIL).toLowerCase().trim(), nome: String(p.NOME || p.EMAIL), perfil: String(p.PERFIL || '').toUpperCase().trim(), turno: turnoDaPessoa(p) };
+  }).sort(function (a, b) { return (a.perfil + a.turno + a.nome).localeCompare(b.perfil + b.turno + b.nome); });
+  return { lista: lista, pessoas: pessoas };
+}
+
+/*
+ * A DECISAO DO ADMINISTRADOR. params:
+ *   { op: 'enviar', id, pessoas: [e-mails], texto }  cria uma atividade de explicacao para cada pessoa escolhida
+ *                                                     (coordenador ou supervisor); a tela fica vermelha ate aprovar
+ *   { op: 'dispensar', id, motivo }                   nao foi irregularidade de verdade: sai do vermelho
+ */
+function acaoIrregularidadeCarga(usuario, params) {
+  if (!cgEhAdmin_(usuario)) throw new Error('Só um administrador analisa a irregularidade de depósito.');
+  const p = params || {}, op = String(p.op || ''), id = String(p.id || '');
+  const r = listar('CARGA_IRREGULARIDADES').filter(function (x) { return String(x.ID) === id; })[0];
+  if (!r) throw new Error('Irregularidade não encontrada. Atualize a tela.');
+  if (String(r.STATUS) !== 'ABERTA') throw new Error('Esta irregularidade já foi analisada' + (r.ANALISADA_POR ? ' por ' + r.ANALISADA_POR : '') + '.');
+  const agora = cgAgoraIso_(), quem = usuario.email;
+  let recado = '';
+  if (op === 'dispensar') {
+    const motivo = cgTexto_(p.motivo, 500);
+    if (!motivo) throw new Error('Escreva por que não é irregularidade.');
+    comTrava(function () {
+      atualizar('CARGA_IRREGULARIDADES', id, { STATUS: 'DISPENSADA', ANALISADA_EM: agora, ANALISADA_POR: quem, ANALISE: motivo, RESOLVIDA_EM: agora, RESOLVIDA_POR: quem }, quem);
+    });
+    recado = 'Irregularidade dispensada.';
+  } else if (op === 'enviar') {
+    const emails = (Array.isArray(p.pessoas) ? p.pessoas : []).map(function (e) { return String(e).toLowerCase().trim(); }).filter(String);
+    if (!emails.length) throw new Error('Escolha para quem vai a atividade (coordenador ou supervisor).');
+    const todas = (cgIrregLog_(usuario) || { pessoas: [] }).pessoas;
+    const escolhidas = emails.map(function (e) { return todas.filter(function (x) { return x.email === e; })[0]; }).filter(Boolean);
+    if (!escolhidas.length) throw new Error('Essas pessoas não estão ativas em "Pessoas e acessos".');
+    const texto = cgTexto_(p.texto, 900) || String(r.DETALHE || '');
+    const nomeDep = cgNomeDep_(String(r.DEPOSITO || ''));
+    const ids = [];
+    escolhidas.forEach(function (x) { ids.push(cgCriarAtividadeIrreg_(x.turno, texto, nomeDep, agora, quem, { nome: x.nome, email: x.email })); });
+    comTrava(function () {
+      atualizar('CARGA_IRREGULARIDADES', id, { STATUS: 'ENVIADA', ATIVIDADES: ids.join(','), ANALISADA_EM: agora, ANALISADA_POR: quem,
+        DESTINATARIOS: escolhidas.map(function (x) { return x.nome + ' <' + x.email + '>'; }).join('; ') }, quem);
+    });
+    try {
+      const em = cgIso_(r.DETECTADA_EM) || agora;
+      cgAvisarIrregularidade_({ dep: r.DEPOSITO, nomeDep: nomeDep, fora: cgListaNPos_(r.CARGAS_FORA), puladas: cgListaNPos_(r.CARGAS_PULADAS),
+        quando: em.slice(8, 10) + '/' + em.slice(5, 7) + ' às ' + em.slice(11, 16), turnos: String(r.TURNOS || '').split(',').filter(String), texto: texto }, escolhidas);
+    } catch (e) { cgGuardarErro_('irregularidadeEmail', e, usuario); }
+    recado = 'Atividade enviada para ' + escolhidas.map(function (x) { return x.nome; }).join(', ') + '.';
+  } else throw new Error('Operação desconhecida.');
+  esquecerLeituras();
+  return { ok: true, irregularidades: cgIrregularidadesDaTela_(), irregLog: cgIrregLog_(usuario), g: cgGeracao_(), recado: recado };
 }

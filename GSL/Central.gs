@@ -383,6 +383,8 @@ function dadosApresentacao(usuario) {
     maisAguardando: Math.max(0, aguardando.length - 15),
     insights: gerarInsights(todas, lidas.janela, aguardando),
     // 12/12 (gerente): o resumo das ocorrencias da Situacao de Carga, logo abaixo das apresentacoes
+    // 14/12 (admin): o log das irregularidades de deposito, para analisar ali mesmo (so vem para ADMIN)
+    irregularidades: (function () { try { return typeof cgIrregLog_ === 'function' ? cgIrregLog_(usuario) : null; } catch (e) { return null; } })(),
     ocorrencias: (function () { try { return typeof cgResumoOcorrencias_ === 'function' ? cgResumoOcorrencias_(7) : null; } catch (e) { return null; } })(),
     // Links das apresentacoes por turno, cadastrados em Configuracao.
     apresentacoes: TURNOS.map(function (t) {

@@ -964,6 +964,7 @@ const ACOES = {
   limparAlocacaoCarga: { tela: 'carga', funcao: 'acaoLimparAlocacaoCarga' },
   horaExtraCarga:      { tela: 'carga', funcao: 'acaoHoraExtraCarga' },
   ocorrenciaCarga:     { tela: 'carga', funcao: 'acaoOcorrenciaCarga' },
+  irregularidadeCarga: { tela: 'carga', funcao: 'acaoIrregularidadeCarga' },
   equipamentoCarga:    { tela: 'carga', funcao: 'acaoEquipamentoCarga' },
   quantidadeEquipamentoCarga: { tela: 'carga', funcao: 'acaoQuantidadeEquipamentoCarga' },
   // situacao de carga, fase 2 (8.15): historico (abrir um envio e comparar), sequencia, falta do dia,

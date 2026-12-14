@@ -470,7 +470,7 @@ function cgFaixasAmarelas(ops, lib, vp) {
  * 28/11 — AGENTE SINCRONIZADOR: o servidor grava na memoria dele e a planilha recebe tudo a cada 5 min
  * (BufferCarga.gs). O selo do cabecalho diz "Planilha em dia" ou "N alteracoes na fila · Sincronizar".
  */
-const BUILD_CARGA_TELA = '2026.12.09';
+const BUILD_CARGA_TELA = '2026.12.14';
 const CG = {
   aba: lerLocal('gsl_carga_aba') || 'cargas', filtro: 'todas', fDep: '', fBox: '', fVeic: '', fGargalo: '', ordem: 'prioridade', busca: '',
   turno: cgTurnoGuardado(), funcao: '', buscaPessoa: '',
@@ -758,6 +758,7 @@ function cgCorpoHtml() {
   if (CG.aba === 'boxes') return cgBoxesHtml();
   if (CG.aba === 'turnos') return cgTurnosHtml();
   if (CG.aba === 'ocorrencias') return cgOcorrenciasHtml();
+  if (CG.aba === 'irregularidades') return cgIrregLogHtml();
   if (CG.aba === 'cargas') return CG.dados.snapshot ? cgTabelaHtml() + cgCargasTravadasHtml() : cgSemSnapshotHtml();
   if (CG.aba !== 'geral') return cgDepositoHtml(CG.aba);
   return cgGeralHtml();
@@ -1670,7 +1671,7 @@ async function cgAoVivo(acao, params, aplicar, desfazer, recado) {
     if (r && r.ok === false) throw new Error(r.erro || 'Não foi possível gravar.');
     if (r && r.equipe) CG.dados.equipe = r.equipe;
     if (r && r.equipamentos) CG.dados.equipamentos = r.equipamentos;
-    ['sequencia', 'patio', 'faltas', 'passagens', 'subturnos', 'cadastro', 'automaticas', 'ocorrencias', 'irregularidades'].forEach((k) => { if (r && r[k]) CG.dados[k] = r[k]; });
+    ['sequencia', 'patio', 'faltas', 'passagens', 'subturnos', 'cadastro', 'automaticas', 'ocorrencias', 'irregularidades', 'irregLog'].forEach((k) => { if (r && r[k]) CG.dados[k] = r[k]; });
     if (cgEditando() && r && (r.equipe || r.faltas)) cgReaplicarEdicao({ equipe: CG.dados.equipe || [], faltas: CG.dados.faltas || [] });
     if (r && r.g) { CG.g = r.g; CG.dados.g = r.g; CG_VIVO.conhecer(r.g); }
     if (r && r.buf) CG.buf = { a: r.buf.a, p: Number(r.buf.p) || 0 };
@@ -2269,7 +2270,7 @@ function cgAbas() {
   const d = CG.dados || {}, deps = (d.depositos || []).filter((x) => CG_GRUPO.indexOf(x.id) === -1).map((x) => [x.id, x.nome]);
   if (CG.hist) return [['cargas', 'Cargas'], ['geral', 'Painel do CD'], ['todos', 'Todos os depósitos']].concat(deps).concat([['historico', 'Histórico']]);
   return [['cargas', 'Cargas'], ['sequencia', 'Sequência'], ['geral', 'Painel do CD'], ['todos', 'Todos os depósitos'], ['supervisao', 'Supervisão G · NG · P · B']]
-    .concat(deps).concat([['boxes', 'Boxes e pátio'], ['equipe', 'Equipe'], ['turnos', 'Turnos'], ['ocorrencias', 'Ocorrências'], ['historico', 'Histórico']]);
+    .concat(deps).concat([['boxes', 'Boxes e pátio'], ['equipe', 'Equipe'], ['turnos', 'Turnos'], ['ocorrencias', 'Ocorrências']].concat(d.irregLog ? [['irregularidades', 'Irregularidades']] : []).concat([['historico', 'Histórico']]));
 }
 /* O numero pequeno da aba (o que pede atencao), sempre com o texto: a cor nunca e a unica pista. */
 function cgMarcaDaAba(id) {
@@ -2281,6 +2282,7 @@ function cgMarcaDaAba(id) {
   if (id === 'turnos') { const p = cgPassagemPendente(); if (p) { n = 1; t = p.texto; } }
   if (id === 'equipe') { n = cgFaltasAtivas().length; t = 'faltas hoje'; }
   if (id === 'ocorrencias') { n = cgOcAbertas().length; t = 'ocorrências abertas'; }
+  if (id === 'irregularidades' && d.irregLog) { n = d.irregLog.lista.filter((x) => x.status === 'ABERTA').length; t = 'irregularidades para analisar'; }
 
   return n ? ` <span class="cg-aba-marca" title="${esc(n + ' ' + t)}">${n}<span class="sr"> ${esc(t)}</span></span>` : '';
 }
@@ -5310,12 +5312,95 @@ function cgIrregularidadeHtml() {
   if (!lista.length || CG.hist) return '';
   const dia = (iso) => String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7) + ' às ' + String(iso || '').slice(11, 16);
   return `<div class="cg-irreg" role="alert">
-    <p class="cg-irreg-sub">${lista.length === 1 ? 'Este depósito fez' : 'Estes depósitos fizeram'} carga fora da ordem da Sequência (definida pelo coordenador) enquanto uma carga anterior ficou parada. A tela volta ao normal quando um administrador aprovar a explicação no Calendário.</p>
+    <p class="cg-irreg-sub">${lista.length === 1 ? 'Este depósito fez' : 'Estes depósitos fizeram'} carga fora da ordem da Sequência (definida pelo coordenador) enquanto uma carga anterior ficou parada. A tela volta ao normal quando um administrador analisar: dispensar, ou mandar a atividade de explicação e aprovar a resposta.</p>
     ${lista.map((x) => `<div class="cg-irreg-item">
       <b class="cg-irreg-dep">${esc(x.depNome)}</b><span class="cg-irreg-quando">${esc(dia(x.em))}</span>
       <span class="cg-irreg-cargas">Feita fora da ordem: <b class="cg-num">${esc(x.fora.map((y) => y.n + ' (' + y.pos + 'ª)').join(', '))}</b> · ficou parada: <b class="cg-num">${esc(x.puladas.map((y) => y.n + ' (' + y.pos + 'ª)').join(', '))}</b></span>
-      <span class="cg-irreg-ativ">${(x.atividades || []).map((a) => `<i class="cg-irreg-est est-${esc(a.estado)}">Turno ${esc(a.turno)}${a.coord ? ' · ' + esc(a.coord) : ''}: ${esc(CG_IRREG_ESTADO[a.estado] || a.estado)}</i>`).join('') || '<i class="cg-irreg-est">sem atividade criada (sem coordenador cadastrado no turno)</i>'}</span>
+      <span class="cg-irreg-ativ">${x.status === 'analise' ? `<i class="cg-irreg-est est-explicada">aguardando a análise de um administrador</i>${CG.dados.irregLog ? ` <button type="button" class="cg-btn cg-btn-claro" onclick="cgIrAba('irregularidades')">Analisar agora</button>` : ''}` : (x.atividades || []).map((a) => `<i class="cg-irreg-est est-${esc(a.estado)}">${esc(a.coord || ('turno ' + a.turno))}: ${esc(CG_IRREG_ESTADO[a.estado] || a.estado)}</i>`).join('')}</span>
     </div>`).join('')}
   </div>`;
+}
+
+/* ---------------- O LOG DAS IRREGULARIDADES (so administradores, 14/12) ---------------- */
+const CG_IRREG_STATUS = { ABERTA: ['Para analisar', 'abrt'], ENVIADA: ['Atividade enviada', 'env'], RESOLVIDA: ['Resolvida', 'ok'], DISPENSADA: ['Dispensada', 'disp'] };
+/* De onde vem o log: da Situacao de Carga ou da Apresentacao (14/12: o admin analisa nas duas telas). */
+let CG_IRREG_APRES = null;
+function cgIrregFonte_() { return (typeof paginaAtual !== 'undefined' && paginaAtual === 'apresentacao') ? CG_IRREG_APRES : (CG.dados && CG.dados.irregLog); }
+async function cgIrregAgir_(params) {
+  if (typeof paginaAtual !== 'undefined' && paginaAtual === 'apresentacao') { await agir('irregularidadeCarga', params); return; }
+  await cgAoVivo('irregularidadeCarga', params, () => {}, () => {});
+}
+function cgIrregVerNaCarga(id) { gravarLocal('gsl_carga_aba', 'irregularidades'); abrir('carga'); }
+/* O cartao da Apresentacao: so para administradores; as que esperam analise primeiro, depois as dos ultimos 7 dias. */
+function cgIrregApresHtml(L) {
+  CG_IRREG_APRES = L || null;
+  if (!L) return '';
+  const desde = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const lista = L.lista.filter((x) => x.status === 'ABERTA' || String(x.em).slice(0, 10) >= desde);
+  const abertas = L.lista.filter((x) => x.status === 'ABERTA').length;
+  return `<div class="cartao cg-irr-apres" style="margin-bottom:16px">
+    <div class="cartao-titulo">Irregularidades de depósito ${abertas ? `<span class="cg-il-st">${abertas} para analisar</span>` : ''}</div>
+    <p class="dica" style="margin:-4px 0 10px">Só os administradores veem este quadro. Analise cada uma: mande a atividade de explicação para o coordenador ou o supervisor, ou dispense se não foi irregularidade.</p>
+    ${lista.length ? `<ul class="cg-il-lista">${lista.map((x) => cgIrregItemHtml_(x, true)).join('')}</ul>` : '<div class="vazio">Nenhuma irregularidade nos últimos 7 dias.</div>'}
+  </div>`;
+}
+function cgIrregItemHtml_(x, apres) {
+  const dia = (iso) => iso ? String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) + ' ' + String(iso).slice(11, 16) : '—';
+  const np = (v) => v.map((y) => y.n + ' (' + y.pos + 'ª)').join(', ');
+  const st = CG_IRREG_STATUS[x.status] || [x.status, ''];
+  return `<li class="cg-il st-${st[1]}">
+      <div class="cg-il-topo"><b class="cg-il-dep">${esc(x.depNome)}</b><span class="cg-il-st">${esc(st[0])}</span><span class="cg-il-quando">${esc(dia(x.em))}</span></div>
+      <p class="cg-il-txt">Fora da ordem: <b class="cg-num">${esc(np(x.fora))}</b> · ficou parada: <b class="cg-num">${esc(np(x.puladas))}</b></p>
+      <small class="cg-il-meta">Comparou a situação emitida às ${esc(dia(x.emitido))} com a de ${esc(dia(x.emitidoAntes))} · turno(s) ${esc(String(x.turnos).replace(/,/g, ' e '))}</small>
+      ${x.status === 'ENVIADA' || x.status === 'RESOLVIDA' ? `<small class="cg-il-meta">Atividade para: ${esc(x.destinatarios || '—')} · por ${esc(String(x.analisadaPor).split('@')[0])} em ${esc(dia(x.analisadaEm))}${x.atividades.length ? ' · ' + x.atividades.map((a) => esc(a.quem) + ': ' + (a.validacao || (a.entregue ? 'explicou, falta aprovar' : 'sem resposta'))).join(' · ') : ''}</small>` : ''}
+      ${x.status === 'DISPENSADA' ? `<small class="cg-il-meta">Dispensada por ${esc(String(x.analisadaPor).split('@')[0])} em ${esc(dia(x.analisadaEm))}: ${esc(x.analise)}</small>` : ''}
+      <div class="cg-il-botoes">${apres ? `<button type="button" class="cg-btn cg-btn-claro" onclick="cgIrregVerNaCarga(${jsArg(x.id)})">Abrir na Situação de Carga</button>` : (x.snapshot ? `<button type="button" class="cg-btn cg-btn-claro" onclick="cgAbrirHistorico(${jsArg(x.snapshot)})">Ver a situação de carga</button>` : '')}
+        ${x.status === 'ABERTA' ? `<button type="button" class="cg-btn" onclick="cgIrregEnviar(${jsArg(x.id)})">Enviar atividade…</button>
+        <button type="button" class="cg-btn cg-btn-claro" onclick="cgIrregDispensar(${jsArg(x.id)})">Não é irregularidade…</button>` : ''}</div>
+    </li>`;
+}
+function cgIrregLogHtml() {
+  const L = CG.dados.irregLog;
+  if (!L) return '<p class="cg-vazio-txt">Só os administradores veem o log das irregularidades.</p>';
+  const item = (x) => cgIrregItemHtml_(x, false);
+  const abertas = L.lista.filter((x) => x.status === 'ABERTA');
+  return `<section class="cg-cartao"><header class="cg-cartao-cab"><h3>Irregularidades de depósito</h3><span class="cg-nota">${abertas.length} para analisar · últimos 60 dias</span></header>
+    <p class="cg-nota">Só os administradores veem esta aba. Cada irregularidade fica aqui para análise: mande a atividade de explicação (para o coordenador ou o supervisor) ou dispense. Enquanto houver uma para analisar, ou com atividade sem aprovação, a Situação de Carga fica vermelha para todos.</p>
+    ${L.lista.length ? `<ul class="cg-il-lista">${L.lista.map(item).join('')}</ul>` : '<p class="cg-vazio-txt">Nenhuma irregularidade nos últimos 60 dias.</p>'}
+  </section>`;
+}
+function cgIrregEnviar(id) {
+  const L = cgIrregFonte_(), x = L && L.lista.find((y) => String(y.id) === String(id));
+  if (!x) return;
+  const turnos = String(x.turnos).split(',');
+  const grupo = (perfil, titulo) => {
+    const ps = L.pessoas.filter((p) => p.perfil === perfil);
+    if (!ps.length) return '';
+    return `<p class="cg-rotulo">${titulo}</p><div class="cg-he-lista">${ps.map((p) => `<label class="cg-he-pessoa"><input type="checkbox" class="cg-irr-p" value="${esc(p.email)}"${perfil === 'COORDENADOR' && turnos.indexOf(p.turno) !== -1 ? ' checked' : ''}>
+      <span><b>${esc(p.nome)}</b><small>${esc(p.perfil.toLowerCase())}${p.turno ? ' · turno ' + esc(p.turno) : ''}</small></span></label>`).join('')}</div>`;
+  };
+  abrirJanela('Enviar atividade de explicação', `<div class="cg-oc-form">
+    <p class="cg-nota">${esc(x.depNome)} · ${esc(String(x.em).slice(8, 10) + '/' + String(x.em).slice(5, 7) + ' ' + String(x.em).slice(11, 16))}. Cada pessoa marcada recebe uma atividade no Calendário (prazo: fim do turno) e um e-mail.</p>
+    ${grupo('COORDENADOR', 'Coordenadores')}${grupo('SUPERVISOR', 'Supervisores')}
+    <label class="cg-rotulo" for="cg-irr-txt">O que a atividade pede</label><textarea id="cg-irr-txt" rows="5" maxlength="900">${esc(x.texto)}</textarea>
+  </div>`, `<button class="botao secundario" onclick="fecharJanela()">Cancelar</button><button class="botao" onclick="cgIrregEnviarOk(${jsArg(id)})">Enviar</button>`);
+}
+async function cgIrregEnviarOk(id) {
+  const pessoas = Array.from(document.querySelectorAll('.cg-irr-p')).filter((c) => c.checked).map((c) => c.value);
+  if (!pessoas.length) { avisar('Marque pelo menos uma pessoa.', true); return; }
+  const texto = val('cg-irr-txt');
+  fecharJanela();
+  await cgIrregAgir_({ op: 'enviar', id: id, pessoas: pessoas, texto: texto });
+}
+function cgIrregDispensar(id) {
+  abrirJanela('Não é irregularidade', `<div class="cg-oc-form"><p class="cg-nota">A irregularidade sai do vermelho e fica no log como dispensada, com o motivo.</p>
+    <label class="cg-rotulo" for="cg-irr-mot">Por que não é irregularidade</label><textarea id="cg-irr-mot" rows="4" maxlength="500" placeholder="Ex.: a carga 7 foi antecipada a pedido do gerente"></textarea></div>`,
+    `<button class="botao secundario" onclick="fecharJanela()">Cancelar</button><button class="botao" onclick="cgIrregDispensarOk(${jsArg(id)})">Dispensar</button>`);
+}
+async function cgIrregDispensarOk(id) {
+  const motivo = val('cg-irr-mot');
+  if (!String(motivo || '').trim()) { avisar('Escreva o motivo.', true); return; }
+  fecharJanela();
+  await cgIrregAgir_({ op: 'dispensar', id: id, motivo: motivo });
 }
 </script>

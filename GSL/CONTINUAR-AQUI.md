@@ -64,3 +64,10 @@ Arquivos: App.html, Banco.gs, BufferCarga.gs, Calendario.gs, Carga.html, CargaEs
   A ordem da Sequência agora só é mexida por COORDENADOR, GERENTE ou ADMIN (cgPodeSequencia_).
   Parâmetros: CARGA_IRREG_ATIVO, CARGA_IRREG_MIN_LOTES, CARGA_IRREG_TROCA_MIN.
 - **Gargalo** = depósito com mais lotes faltando (já está no git).
+
+## 14/12 (tarde) — irregularidade de depósito com análise do administrador
+- A detecção não cria mais atividade: grava a irregularidade como ABERTA (para analisar) e manda e-mail para os administradores.
+- O administrador analisa na aba "Irregularidades" da Situação de Carga ou no quadro da Apresentação: "Enviar atividade…" (escolhe coordenadores e/ou supervisores) ou "Não é irregularidade…" (dispensa com motivo). Ação: irregularidadeCarga (só ADMIN).
+- Tela vermelha (para todos, app inteiro: fundo, topo, barra lateral) enquanto houver irregularidade ABERTA ou ENVIADA sem aprovação.
+- Esquema 8.19: CARGA_IRREGULARIDADES ganhou SNAPSHOT, ANALISADA_EM, ANALISADA_POR, ANALISE, DESTINATARIOS.
+- Simulação: pasta simulacao-irregularidade/ na raiz do repositório (2 PDFs no modelo do relatório real).

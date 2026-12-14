@@ -582,12 +582,15 @@ const cgOkCli = (c) => { const p = cgPartesCli(c); return !!(p.x || p.completa |
  * a celula "-" nao entra (nem como pendente, nem como pronta). % da carga = media do andamento das
  * celulas (SEP e CONF) desses depositos: X vale 1, a/b vale a/b. Pronta = todas X (ou a = b).
  * Gargalo: o deposito mais atrasado entre os que ainda nao terminaram.
+ * 14/12 ("como os Pesaveis podem ser os mais atrasados se tem menos lotes?"): o gargalo era o deposito com o
+ * MENOR % — 0/1 (0%) ganhava de 0/49. Agora e o deposito com MAIS LOTES FALTANDO (separacao + conferencia);
+ * no empate, o de menor %.
  */
 function cgEstadoCarga(c, idDep) {
   const deps = idDep ? [idDep] : Object.keys(c.s || {});
-  let n = 0, soma = 0, pronta = true, algo = false, gargalo = '', gargaloPct = 101;
+  let n = 0, soma = 0, pronta = true, algo = false, gargalo = '', gargaloPct = 101, gargaloFalta = -1;
   deps.forEach((d) => {
-    let nd = 0, sd = 0, ok = true;
+    let nd = 0, sd = 0, ok = true, falta = 0;
     ((c.s && c.s[d]) || ['', '']).forEach((v) => {
       const p = cgPartesCli(v);
       if (p.nada || p.vazia) return;
@@ -595,14 +598,14 @@ function cgEstadoCarga(c, idDep) {
       if (p.x) { sd += 1; algo = true; return; }
       sd += p.a / p.b;
       if (p.a > 0) algo = true;
-      if (!p.completa) ok = false;
+      if (!p.completa) { ok = false; falta += Math.max(0, p.b - p.a); }
     });
     if (!nd) return;
     n += nd; soma += sd;
-    if (!ok) { pronta = false; const pd = sd / nd * 100; if (pd < gargaloPct) { gargaloPct = pd; gargalo = d; } }
+    if (!ok) { pronta = false; const pd = sd / nd * 100; if (falta > gargaloFalta || (falta === gargaloFalta && pd < gargaloPct)) { gargaloFalta = falta; gargaloPct = pd; gargalo = d; } }
   });
-  if (!n) return { estado: 'sem', pct: 100, gargalo: '', gargaloPct: null };
-  return { estado: pronta ? 'pronta' : (algo ? 'andamento' : 'naoIniciada'), pct: soma / n * 100, gargalo: gargalo, gargaloPct: gargalo ? gargaloPct : null };
+  if (!n) return { estado: 'sem', pct: 100, gargalo: '', gargaloPct: null, gargaloFalta: null };
+  return { estado: pronta ? 'pronta' : (algo ? 'andamento' : 'naoIniciada'), pct: soma / n * 100, gargalo: gargalo, gargaloPct: gargalo ? gargaloPct : null, gargaloFalta: gargalo ? gargaloFalta : null };
 }
 function cgParadaMin(c, idDep) {
   const ult = cgMinDe(CG.dados.snapshot.emitido);

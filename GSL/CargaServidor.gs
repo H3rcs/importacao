@@ -1607,9 +1607,10 @@ function cgConsumoEquip_(equipe, equipamentos) {
 
 function cgEstadoCarga_(c, idDep) {
   const deps = idDep ? [idDep] : Object.keys((c && c.s) || {});
-  let n = 0, soma = 0, pronta = true, algo = false, gargalo = '', gargaloPct = 101;
+  // 14/12: o gargalo e o deposito com MAIS LOTES FALTANDO (antes: o de menor %); no empate, o de menor %.
+  let n = 0, soma = 0, pronta = true, algo = false, gargalo = '', gargaloPct = 101, gargaloFalta = -1;
   deps.forEach(function (d) {
-    let nd = 0, sd = 0, ok = true;
+    let nd = 0, sd = 0, ok = true, falta = 0;
     ((c.s && c.s[d]) || ['', '']).forEach(function (v) {
       const p = cgPartes_(v);
       if (p.nada || p.vazia) return;
@@ -1617,11 +1618,11 @@ function cgEstadoCarga_(c, idDep) {
       if (p.x) { sd += 1; algo = true; return; }
       sd += p.a / p.b;
       if (p.a > 0) algo = true;
-      if (!p.completa) ok = false;
+      if (!p.completa) { ok = false; falta += Math.max(0, p.b - p.a); }
     });
     if (!nd) return;
     n += nd; soma += sd;
-    if (!ok) { pronta = false; const pd = sd / nd * 100; if (pd < gargaloPct) { gargaloPct = pd; gargalo = d; } }
+    if (!ok) { pronta = false; const pd = sd / nd * 100; if (falta > gargaloFalta || (falta === gargaloFalta && pd < gargaloPct)) { gargaloFalta = falta; gargaloPct = pd; gargalo = d; } }
   });
   if (!n) return { estado: 'sem', pct: 100, gargalo: '', gargaloPct: null };
   return { estado: pronta ? 'pronta' : (algo ? 'andamento' : 'naoIniciada'), pct: Math.round(soma / n * 1000) / 10,

@@ -74,6 +74,9 @@ function arquivosForaDaVersao_(comHtml) {
     // 09/12: a Situacao de Carga no Firebase (o SDK web vem do FirebaseSdk.html, conferido abaixo)
     'Firebase.gs':  [ENTREGA, typeof BUILD_FIREBASE === 'undefined' ? '' : BUILD_FIREBASE]
   };
+  // 14/12: o Firebase ainda nao foi liberado na Bartofil — sem o Firebase.gs no projeto, ele nao conta como pendente.
+  // So acusa se o arquivo estiver la numa versao diferente.
+  if (typeof BUILD_FIREBASE === 'undefined') delete carimbos['Firebase.gs'];
   const fora = Object.keys(carimbos).filter(function (k) { return carimbos[k][1] !== carimbos[k][0]; });
   // Na entrada (comHtml): os arquivos HTML que a pagina nao confere sozinha — os leitores de PDF da
   // Situacao de Carga (so dados, sem codigo: o carimbo esta na linha GSL-PDFJS).

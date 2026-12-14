@@ -940,19 +940,20 @@ async function continuarSessao() {
   if (b) { b.disabled = true; b.innerHTML = 'Abrindo…'; }
   DSP_ABERTURA.clique = performance.now();
   // Canal barrado (ou o Google mudo no clique anterior): ja vai por POST, dentro do clique.
-  if ((CANAL_BARRADO || ENTRAR_PELA_PAGINA) && URL_APP) { navegarPelaPagina(campos); return; }
+  if ((CANAL_BARRADO || ENTRAR_PELA_PAGINA || entrarLentoRecente_()) && URL_APP) { navegarPelaPagina(campos); return; }
   const clique = Date.now();
   const vez = ++ENTRAR_TENTATIVAS;
   const pedido = chamarJSON('retomarSessao', { t: TOKEN, f: campos.filial, tela: campos.tela, p: campos.p });
   pedido.catch(() => {});
   try {
     // 27/11: "Abrindo…" tem o mesmo prazo do Entrar (20 s); depois, o proximo clique vai pela pagina.
-    const r = await comPrazoDoEntrar(pedido);
+    const r = await Promise.race([comPrazoDoEntrar(pedido), trocaNoClique_(clique, vez)]);
     if (r && r.ok === false && !r.entrada) throw new Error(r.erro || 'O servidor não respondeu.');
     if (r && r.telaEmbutida) { const d = destinoDoLink(); if (d && d.tela === r.telaEmbutida.id) esquecerDestinoDoLink(true); }
     esconderContinuar();
     tratarEntrada(r);
   } catch (e) {
+    if (e && e.pelaPagina && URL_APP) { lembrarEntrarLento_(); navegarPelaPagina(campos); return; }
     if (e && e.prazo && URL_APP) {
       ENTRAR_PELA_PAGINA = true;
       mostrarContinuar({ erroEntrada: AVISO_GOOGLE_DEMORANDO });
@@ -1079,7 +1080,7 @@ async function entrarNoSistema(ev) {
   el('entrar-bilhete').value = bilheteDaPagina();
   // Canal ja sabidamente barrado: vai por POST ja, dentro do clique. 27/11: tambem quando o clique
   // anterior esperou demais pelo Google (ENTRAR_PELA_PAGINA) — a pagina mostra o progresso do navegador.
-  if ((CANAL_BARRADO || ENTRAR_PELA_PAGINA) && URL_APP) { enviarFormEntrada(); return false; }
+  if ((CANAL_BARRADO || ENTRAR_PELA_PAGINA || entrarLentoRecente_()) && URL_APP) { enviarFormEntrada(); return false; }
   const clique = Date.now();
   DSP_ABERTURA.clique = performance.now();
   const b = el('entrar-botao');
@@ -1102,7 +1103,7 @@ async function entrarNoSistema(ev) {
     // barrado enquanto o clique ainda vale, a entrada vai por POST na hora (catch abaixo).
     let r;
     for (let repeticao = 0; ; repeticao++) {
-      try { r = await Promise.race([pedido, canalBarradoPelaSonda(clique), prazo]); break; }
+      try { r = await Promise.race([pedido, canalBarradoPelaSonda(clique), prazo, trocaNoClique_(clique, tentativa)]); break; }
       catch (e) {
         /*
          * 27/11 — NOVA TENTATIVA NO ENTRAR. Falha passageira (rede que piscou, HTTP 5xx do Google
@@ -1147,6 +1148,11 @@ async function entrarNoSistema(ev) {
      * onde a chamada nao passa. Mas a janela de cima so navega ate ~5 s
      * depois do clique: se a falha demorou mais, o proximo clique envia.
      */
+    // 14/12 — BATEU, ENTROU: o Google nao respondeu ainda com o clique valendo: vai pela pagina sozinho, sem pedir outro clique.
+    if (e && e.pelaPagina && URL_APP && !ENTRADA_ENVIADA) {
+      lembrarEntrarLento_(); medirEvento('entrada', 'pela-pagina', Date.now() - clique, true, '', { via: 'post' });
+      enviarFormEntrada(); return false;
+    }
     if (e && e.entrarLento) {
       medirEvento('entrada', 'prazo', Date.now() - clique, false, 'o Google não respondeu em ' + Math.round(ENTRAR_PRAZO_MS / 1000) + ' s', { via: 'run' });
       if (URL_APP) {
@@ -1178,6 +1184,19 @@ async function entrarNoSistema(ev) {
  * e o proximo clique vai pela pagina (POST no /exec), que nao depende do google.script.run.
  */
 let ENTRAR_PRAZO_MS = 20000;      // let: o teste encurta
+/*
+ * 14/12 — "BATEU, ENTROU" (pedido do usuario: odiava a mensagem de "clique em Entrar de novo"). Se o Google nao
+ * responde em 3 s, enquanto o clique ainda vale o navegador deixa a pagina ir sozinha pelo POST no /exec: a entrada
+ * segue sem segundo clique. E fica lembrado por 12 h neste computador: as proximas entradas ja vao direto pela pagina.
+ */
+let ENTRAR_TROCA_MS = 3000;
+function trocaNoClique_(clique, tentativa) {
+  return new Promise((ok, erro) => setTimeout(() => {
+    if (tentativa === ENTRAR_TENTATIVAS && !ENTRADA_ENVIADA && cliqueAindaVale(clique)) erro(Object.assign(new Error('Indo pela página.'), { pelaPagina: true }));
+  }, ENTRAR_TROCA_MS));
+}
+function lembrarEntrarLento_() { try { gravarLocal('gsl_entrar_lento', String(Date.now())); } catch (e) {} }
+function entrarLentoRecente_() { try { return Date.now() - Number(lerLocal('gsl_entrar_lento') || 0) < 12 * 3600e3; } catch (e) { return false; } }
 let ENTRAR_PELA_PAGINA = false, ENTRAR_TENTATIVAS = 0;
 const AVISO_GOOGLE_DEMORANDO = 'O Google está demorando para responder (o servidor pode estar começando o dia). ' +
   'Clique em Continuar de novo: desta vez vai pela página, sem esperar.';

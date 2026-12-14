@@ -181,8 +181,9 @@ const ESQUEMA = {
    * CARGA_EQUIPAMENTOS: paleteiras e carrinhos de cada deposito. ESTADO: LIVRE · USO · MANUTENCAO.
    */
   CARGA_SNAPSHOTS: ['EMITIDO_EM', 'ENVIADO_EM', 'ENVIADO_POR', 'ENVIADO_NOME', 'ARQUIVO', 'PAGINAS', 'TOTAL_CARGAS',
-                    'NAO_LIDAS', 'ASSINATURA', 'DEPOSITOS', 'RESUMO', 'CARGAS', 'CARGAS_2', 'CARGAS_3'],
-  CARGA_EQUIPE:    ['PESSOA', 'NOME', 'FUNCAO', 'EQUIPE', 'DEPOSITO', 'PAPEL', 'ANDAR', 'DESDE', 'RUA'],
+                    'NAO_LIDAS', 'ASSINATURA', 'DEPOSITOS', 'RESUMO', 'CARGAS', 'CARGAS_2', 'CARGAS_3', 'OBSERVACAO'],
+  // 8.17: HORA_EXTRA_ATE (aaaa-mm-ddThh:mm:ss) — a pessoa fica alocada depois do fim do turno ate esta hora.
+  CARGA_EQUIPE:    ['PESSOA', 'NOME', 'FUNCAO', 'EQUIPE', 'DEPOSITO', 'PAPEL', 'ANDAR', 'DESDE', 'RUA', 'HORA_EXTRA_ATE'],
   CARGA_EQUIPAMENTOS: ['DEPOSITO', 'TIPO', 'NUMERO', 'ESTADO', 'OBSERVACAO'],
   /*
    * SITUACAO DE CARGA, FASE 2 (8.15 — Carga.gs).
@@ -222,6 +223,14 @@ const ESQUEMA = {
   CARGA_PESSOAS:   ['PESSOA', 'NOME', 'SUBTURNO'],
   CARGA_ALOCACOES: ['TIPO', 'TURNO', 'DATA', 'EM', 'QTD', 'PESSOAS', 'PULADAS', 'DESFEITA_EM', 'DESFEITA_POR'],
   CARGA_CADASTRO:  ['TIPO', 'VALOR', 'CODIGO', 'PLACA'],
+  /*
+   * 8.17 — OCORRENCIAS DO TURNO (pedido do gerente, 12/12). O supervisor registra um problema do setor (falta,
+   * equipamento, atraso, outro); ele fica na tela, contando o tempo, ate o coordenador resolver e escrever o que
+   * fez. STATUS: ABERTA · RESOLVIDA. TURNO: o turno da hora em que abriu. O resumo (problema, quem resolveu, o que
+   * fez e quanto tempo levou) aparece para o gerente no painel da Apresentacao.
+   */
+  CARGA_OCORRENCIAS: ['ABERTA_EM', 'ABERTA_POR', 'ABERTA_NOME', 'TURNO', 'TIPO', 'DEPOSITO', 'PESSOA', 'DESCRICAO', 'STATUS',
+                      'RESOLVIDA_EM', 'RESOLVIDA_POR', 'RESOLVIDA_NOME', 'SOLUCAO'],
   CARGA_PASSAGEM:  ['DATA', 'TURNO_SAI', 'TURNO_ENTRA', 'RESUMO', 'CONFIRMADO_POR', 'CONFIRMADO_NOME', 'CONFIRMADO_EM',
                     'CIENTE_POR', 'CIENTE_NOME', 'CIENTE_EM', 'OBSERVACAO'],
 
@@ -277,6 +286,9 @@ function instalar(emailAdmin) {
 
   const planilha = SpreadsheetApp.create('GSL_BANCO');
   DriveApp.getFileById(planilha.getId()).moveTo(raiz);
+  // 12/12: a planilha nasce no fuso da conta de quem instala (pode ser outro). O GSL le o fuso daqui (fuso()),
+  // entao ela tem de nascer no da Bartofil — a mesma regra do Filiais.gs.
+  try { planilha.setSpreadsheetTimeZone(FUSO_PADRAO); } catch (e) {}
 
   Object.keys(ESQUEMA).forEach(function (tabela, i) {
     const aba = (i === 0) ? planilha.getSheets()[0] : planilha.insertSheet();
@@ -381,7 +393,7 @@ function escreverCabecalho(aba, colunas) {
  * referencia vazias sao semeadas. Nenhuma dessas correcoes deveria
  * depender de alguem rodar funcao no editor.
  */
-const VERSAO_ESQUEMA = '8.16';   // 8.0: filiais, nobreaks, limpeza e quadro · 8.1: estoque de TI e modulos por pessoa · 8.2: entrada por e-mail e PIN · 8.3: tela Relatos de erro · 8.4: estoque de TI com estoque ideal · 8.5: limpeza por lote e perfil SUPERVISOR · 8.6: comentarios nas acoes · 8.7: autor e tipo no historico das acoes · 8.8: limpeza com estoque e Plano de Acao (fotos nas acoes) · 8.9: modulo Jovem Aprendiz · 8.10: marcar pessoa nos comentarios das acoes (MENCOES e MARCADOS) · 8.11: programacao das ferias do Quadro do CD (FERIAS_PROG) · 8.12: matriz de acesso em tres faixas (TELA_<id> = OCULTO/VER/EDITAR, ACESSOS.AJUSTES, ATIVIDADES.ENTREGUE_POR) · 8.13: situacoes e parecer do gerente no Plano de Acao (ACOES.PRIORIDADE, PARECER, TRATATIVA, AUTOR, DESTINATARIO, LEGENDAS...) · 8.14: Situacao de Carga (CARGA_SNAPSHOTS, CARGA_EQUIPE, CARGA_EQUIPAMENTOS) · 8.15: Situacao de Carga fase 2 (CARGA_SEQUENCIA, CARGA_PRESENCA, CARGA_PASSAGEM, CARGA_BOXES, CARGA_CARREGAMENTO, CARGA_EQUIPE.RUA, check-outs; paleteiras seguem os separadores) · 8.16: Situacao de Carga fase 3 (escala 5x2: CARGA_PESSOAS com o subturno; CARGA_ALOCACOES, a alocacao automatica na entrada e na saida do turno; CARGA_CADASTRO; CARGA_CARREGAMENTO.DESCRICAO; check-outs por deposito) (a proxima e 8.17: as versoes sao comparadas parte por parte, ver numeroDaVersao_)
+const VERSAO_ESQUEMA = '8.17';   // 8.17: hora extra na alocacao (CARGA_EQUIPE.HORA_EXTRA_ATE), ocorrencias do turno (CARGA_OCORRENCIAS) e envio forcado (CARGA_SNAPSHOTS.OBSERVACAO) · 8.0: filiais, nobreaks, limpeza e quadro · 8.1: estoque de TI e modulos por pessoa · 8.2: entrada por e-mail e PIN · 8.3: tela Relatos de erro · 8.4: estoque de TI com estoque ideal · 8.5: limpeza por lote e perfil SUPERVISOR · 8.6: comentarios nas acoes · 8.7: autor e tipo no historico das acoes · 8.8: limpeza com estoque e Plano de Acao (fotos nas acoes) · 8.9: modulo Jovem Aprendiz · 8.10: marcar pessoa nos comentarios das acoes (MENCOES e MARCADOS) · 8.11: programacao das ferias do Quadro do CD (FERIAS_PROG) · 8.12: matriz de acesso em tres faixas (TELA_<id> = OCULTO/VER/EDITAR, ACESSOS.AJUSTES, ATIVIDADES.ENTREGUE_POR) · 8.13: situacoes e parecer do gerente no Plano de Acao (ACOES.PRIORIDADE, PARECER, TRATATIVA, AUTOR, DESTINATARIO, LEGENDAS...) · 8.14: Situacao de Carga (CARGA_SNAPSHOTS, CARGA_EQUIPE, CARGA_EQUIPAMENTOS) · 8.15: Situacao de Carga fase 2 (CARGA_SEQUENCIA, CARGA_PRESENCA, CARGA_PASSAGEM, CARGA_BOXES, CARGA_CARREGAMENTO, CARGA_EQUIPE.RUA, check-outs; paleteiras seguem os separadores) · 8.16: Situacao de Carga fase 3 (escala 5x2: CARGA_PESSOAS com o subturno; CARGA_ALOCACOES, a alocacao automatica na entrada e na saida do turno; CARGA_CADASTRO; CARGA_CARREGAMENTO.DESCRICAO; check-outs por deposito) (a proxima e 8.18: as versoes sao comparadas parte por parte, ver numeroDaVersao_)
 
 function garantirEsquema() {
   // A checagem completa le o cabecalho de todas as abas. Rodar isso a

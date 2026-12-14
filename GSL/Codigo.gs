@@ -957,6 +957,8 @@ const ACOES = {
   // 27/11: a edicao da alocacao em lote (arrastar varias pessoas e marcar faltas na tela; um Salvar so).
   edicaoEquipeCarga:   { tela: 'carga', funcao: 'acaoEdicaoEquipeCarga' },
   limparAlocacaoCarga: { tela: 'carga', funcao: 'acaoLimparAlocacaoCarga' },
+  horaExtraCarga:      { tela: 'carga', funcao: 'acaoHoraExtraCarga' },
+  ocorrenciaCarga:     { tela: 'carga', funcao: 'acaoOcorrenciaCarga' },
   equipamentoCarga:    { tela: 'carga', funcao: 'acaoEquipamentoCarga' },
   quantidadeEquipamentoCarga: { tela: 'carga', funcao: 'acaoQuantidadeEquipamentoCarga' },
   // situacao de carga, fase 2 (8.15): historico (abrir um envio e comparar), sequencia, falta do dia,

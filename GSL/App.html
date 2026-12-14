@@ -1240,9 +1240,10 @@ function apagarTelaDaPessoa() {
 /* Sessao vencida no meio do uso. */
 function sessaoTerminou() {
   if (!TOKEN && el('entrar') && !el('entrar').classList.contains('oculto')) return;
+  if (typeof cgFbSair === 'function') cgFbSair();          // 09/12: sai do Firebase junto (Situacao de Carga)
   TOKEN = ''; gravarSessao(''); SESSAO = null; apagarTelaDaPessoa(); avisoSessao(false);
   try { fecharJanela(); } catch (e) {}
-  mostrarEntrada({ erroEntrada: 'Sua sessão terminou (ela acaba depois de 1 hora sem usar o sistema). Entre de novo com o seu e-mail e PIN.' });
+  mostrarEntrada({ erroEntrada: 'Sua sessão terminou (ela acaba depois de 12 horas sem usar o sistema). Entre de novo com o seu e-mail e PIN.' });
 }
 
 /*
@@ -1264,9 +1265,13 @@ let ULTIMA_ATIVIDADE = Date.now();
  * servidor E sem ninguem mexer na tela, a sessao acaba aqui tambem — a tela de
  * quem foi embora nao fica aberta para o proximo do computador.
  */
-const SESSAO_LOCAL_MS = 50 * 60000, AVISO_SESSAO_MS = 40 * 60000;
+/* 13/12: 12 h sem uso (era 1 h). O relogio daqui fecha 10 min antes do servidor e avisa 20 min antes. */
+const SESSAO_LOCAL_MS = 12 * 3600000 - 10 * 60000, AVISO_SESSAO_MS = SESSAO_LOCAL_MS - 20 * 60000;
+/* 13/12: o MODO TV (Situacao de Carga) conta como uso o tempo todo: renova a sessao de 10 em 10 min e nunca cai. */
+function telaDeTv() { try { return typeof CG !== 'undefined' && CG && CG.tv && paginaAtual === 'carga'; } catch (e) { return false; } }
 function vigiarSessao() {
   if (!TOKEN || !SESSAO) return;
+  if (telaDeTv()) ULTIMA_ATIVIDADE = Date.now();
   const agora = Date.now(), parado = agora - ULTIMO_CONTATO, quieto = agora - ULTIMA_ATIVIDADE;
   if (!CANAL_BARRADO && quieto < 5 * 60000 && parado > 10 * 60000) {
     const tk = TOKEN;
@@ -1570,7 +1575,7 @@ function pintarCaixaFilial() {
  * parte dos arquivos no Apps Script e parte nao — e ai aparecem erros como
  * "Ação desconhecida". A faixa diz QUAIS arquivos faltam.
  */
-const BUILD_APP = '2026.12.08';
+const BUILD_APP = '2026.12.09';
 function mostrarResultadoAcao(x) {
   if (!x) return;
   // 27/11: a gravacao ainda rodava quando esta pagina foi montada (o servidor esperou 25 s): a tela pode estar sem ela.
@@ -1621,8 +1626,8 @@ function conferirVersao(r) {
   if (carimboDoEstilo() !== '2026.11.27') faltam.push('Estilo.html');
   if (carimboCss('--gsl-plano-estilo') !== '2026.11.26') faltam.push('PlanoEstilo.html (e a linha dele no Index.html)');
   // Situacao de Carga: include opcional — so confere quando a tela esta na pagina.
-  if (typeof BUILD_CARGA_TELA !== 'undefined' && BUILD_CARGA_TELA !== '2026.12.08') faltam.push('Carga.html');
-  if (typeof BUILD_CARGA_TELA !== 'undefined' && carimboCss('--gsl-carga-estilo') !== '2026.12.08') faltam.push('CargaEstilo.html');
+  if (typeof BUILD_CARGA_TELA !== 'undefined' && BUILD_CARGA_TELA !== '2026.12.09') faltam.push('Carga.html');
+  if (typeof BUILD_CARGA_TELA !== 'undefined' && carimboCss('--gsl-carga-estilo') !== '2026.12.09') faltam.push('CargaEstilo.html');
   let faixa = el('aviso-versao');
   if (!faltam.length && !pastaVelha) { if (faixa) faixa.remove(); return; }
   if (!faixa) {
@@ -1854,6 +1859,7 @@ async function pararSimulacao() {
  */
 function sair() {
   const t = TOKEN;
+  if (typeof cgFbSair === 'function') cgFbSair();          // 09/12: sai do Firebase junto (Situacao de Carga)
   TOKEN = ''; gravarSessao(''); SESSAO = null; esquecerTelas(); apagarTelaDaPessoa(); avisoSessao(false);
   // Canal barrado: o sairDoSistema pelo google.script.run tambem seria
   // barrado e a sessao continuaria valida no servidor. Sair e um clique,
@@ -5640,6 +5646,29 @@ function blocoNiveis(d) {
  * quadro por turno, atrasos a cobrar, fila de validacao e a leitura dos
  * dados. Aqui em tela cheia, para projetar na reuniao de sexta.
  */
+/*
+ * 12/12 (gerente): o resumo das OCORRENCIAS da Situacao de Carga, logo abaixo das apresentacoes. Os ultimos 7 dias:
+ * quantas, quantas abertas agora, o tempo medio para resolver, por turno e por tipo, e cada uma com o que foi feito.
+ */
+function ocorrenciasDaApresentacao(o) {
+  if (!o) return '';
+  const tempo = (m) => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '');
+  const quando = (iso) => String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7) + ' ' + String(iso || '').slice(11, 16);
+  const chips = (obj, nome) => Object.keys(obj || {}).sort().map((k) => `<span class="oc-chip">${esc(nome ? nome(k) : k)} <b>${obj[k]}</b></span>`).join('');
+  const nomesTipo = { FALTA: 'Falta', EQUIPAMENTO: 'Equipamento', ATRASO: 'Atraso', SEGURANCA: 'Segurança', OUTRO: 'Outro' };
+  return `<div class="cartao oc-apres" style="margin-bottom:16px">
+      <div class="cartao-titulo">Ocorrências do CD — últimos ${o.dias} dias</div>
+      <div class="grade grade-kpi">
+        ${kpi(o.total, 'Ocorrências', 'azul')}${kpi(o.abertas, 'Abertas agora', o.abertas ? 'vermelho' : 'verde')}${kpi(o.resolvidas, 'Resolvidas', 'verde')}${kpi(o.resolvidas ? tempo(o.mediaMin) : '—', 'Tempo médio para resolver', 'amarelo')}
+      </div>
+      ${o.total ? `<div class="oc-chips"><span class="oc-rot">Por turno:</span>${chips(o.porTurno, (k) => 'Turno ' + k)}<span class="oc-rot">Por tipo:</span>${chips(o.porTipo, (k) => nomesTipo[k] || k)}</div>
+      <div class="oc-lista">${o.lista.map((x) => `<div class="oc-item ${x.status === 'ABERTA' ? 'aberta' : 'resolvida'}">
+          <div class="oc-cab"><b>${esc(x.tipoNome)}</b>${x.depNome ? ' · ' + esc(x.depNome) : ''}${x.turno ? ' · turno ' + esc(x.turno) : ''}<span>${esc(quando(x.abertaEm))} · ${x.status === 'ABERTA' ? '<b class="oc-aberta">aberta há ' + tempo(x.minutos) + '</b>' : 'resolvida em ' + tempo(x.minutos)}</span></div>
+          <div class="oc-prob">${x.pessoa ? '<b>' + esc(x.pessoa) + ':</b> ' : ''}${esc(x.descricao)} <small>— ${esc(x.abertaNome)}</small></div>
+          ${x.status === 'ABERTA' ? '' : `<div class="oc-sol"><b>O que foi feito:</b> ${esc(x.solucao)} <small>— ${esc(x.resolvidaNome)}</small></div>`}
+        </div>`).join('')}</div>` : '<div class="vazio">Nenhuma ocorrência registrada nos últimos dias.</div>'}
+    </div>`;
+}
 function pintarApresentacao(r) {
   const d = r.dados, g = d.geral;
   el('subtitulo-pagina').textContent = 'Semana de ' + d.semana.inicio + ' a ' + d.semana.fim;
@@ -5682,6 +5711,8 @@ function pintarApresentacao(r) {
              </button>`).join('')}
       </div>
     </div>
+
+    ${ocorrenciasDaApresentacao(d.ocorrencias)}
 
     <div class="grade grade-kpi">
       ${kpi(g.total, 'Programadas', 'azul')}

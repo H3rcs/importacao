@@ -534,9 +534,11 @@ function simulacaoAtiva(email) {
 
 const SESSAO_SEGUNDOS = 6 * 3600;      // o CacheService guarda no maximo 6 h
 const SESSAO_RENOVAR_MS = 5 * 60 * 1000;
-// Uma hora sem usar o sistema e a sessao acaba (4.2.2): no computador
-// compartilhado, a aba esquecida aberta nao fica valida por 6 horas.
-const SESSAO_OCIOSA_MS = 60 * 60 * 1000;
+// 13/12 (pedido: "esse negocio de ficar desconectando nao vai dar certo, principalmente no modo TV"):
+// antes, 1 hora sem usar e a sessao acabava. Agora sao 12 horas sem usar (cobre um turno inteiro e a
+// troca de turno). O MODO TV nunca cai: a tela da TV renova a sessao sozinha de 10 em 10 min.
+// Para encerrar num computador compartilhado, continua valendo o botao Sair.
+const SESSAO_OCIOSA_MS = 12 * 60 * 60 * 1000;
 const PIN_TENTATIVAS = 5;
 const PIN_BLOQUEIO_SEG = 10 * 60;
 // 25/11: teto por dia. Com a versao da pasta compartilhada o /exec fica aberto a "Qualquer pessoa":

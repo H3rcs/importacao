@@ -382,6 +382,8 @@ function dadosApresentacao(usuario) {
     aguardando: aguardando.slice(0, 15),
     maisAguardando: Math.max(0, aguardando.length - 15),
     insights: gerarInsights(todas, lidas.janela, aguardando),
+    // 12/12 (gerente): o resumo das ocorrencias da Situacao de Carga, logo abaixo das apresentacoes
+    ocorrencias: (function () { try { return typeof cgResumoOcorrencias_ === 'function' ? cgResumoOcorrencias_(7) : null; } catch (e) { return null; } })(),
     // Links das apresentacoes por turno, cadastrados em Configuracao.
     apresentacoes: TURNOS.map(function (t) {
       const link = String(parametro('APRESENTACAO_' + t, '')).trim();

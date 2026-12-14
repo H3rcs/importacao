@@ -125,7 +125,7 @@ function fbSa_() {
   let sa = null;
   try { sa = JSON.parse(String(prop('FIREBASE_SA_JSON', '') || '')); } catch (e) { sa = null; }
   if (!sa || !sa.client_email || !/BEGIN PRIVATE KEY/.test(String(sa.private_key || ''))) {
-    throw new Error('O Firebase está ligado, mas a chave da conta de serviço (propriedade FIREBASE_SA_JSON) não está configurada. Veja docs/firebase-setup.md.');
+    throw new Error('A chave da conta de serviço do Firebase (propriedade FIREBASE_SA_JSON) não está configurada. Veja docs/firebase-setup.md.');
   }
   return { client_email: String(sa.client_email), private_key: String(sa.private_key), project_id: String(sa.project_id || '') };
 }

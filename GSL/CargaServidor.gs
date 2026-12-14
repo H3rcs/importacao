@@ -57,7 +57,7 @@ const CG_DEPOSITOS = [
 ];
 /* Os quatro depositos de uma supervisao so (a tela "Supervisao" mostra os quatro lado a lado). */
 const CG_GRUPO_SUPERVISAO = ['GRANDEZA', 'NOBRE_GRANDEZA', 'PESAVEIS', 'BLOCADO'];
-const CG_EQUIP_PADRAO = { PALETEIRA: 12, CARRINHO: 35, CHECKOUT: 18 };
+const CG_EQUIP_PADRAO = { PALETEIRA: 12, CARRINHO: 35, CHECKOUT: 18, COLETOR: 12 };
 const CG_EQUIP_DONO = { CARRINHO: 'MIUDEZA' };       // carrinho e sempre da Miudeza; paleteira vai e volta do pool
 /*
  * 8.15 (pedido da gerencia): a paleteira e o check-out deixam de ser arrastados. Cada SEPARADOR alocado na
@@ -65,7 +65,9 @@ const CG_EQUIP_DONO = { CARRINHO: 'MIUDEZA' };       // carrinho e sempre da Miu
  * (em qualquer deposito) usa um check-out (estacao de conferencia) — um pool so para o CD. Livres = total -
  * manutencao - em uso. A manutencao continua manual. Quem chegou por ultimo (DESDE) e quem fica sem.
  */
-const CG_EQUIP_CONSUMO = { PALETEIRA: 'SEPARADOR', CHECKOUT: 'CONFERENTE' };
+/* 12/12 (gerente): o carrinho e o coletor tambem seguem as pessoas — cada separador da Miudeza usa um carrinho e cada
+ * separador da Grandeza, Nobre Grandeza, Pesaveis ou Blocado usa um coletor (o mesmo esquema da paleteira). */
+const CG_EQUIP_CONSUMO = { PALETEIRA: 'SEPARADOR', CHECKOUT: 'CONFERENTE', CARRINHO: 'SEPARADOR', COLETOR: 'SEPARADOR' };
 /*
  * 8.16 (modelo 5x2 da gerencia): so a Miudeza e o Nobre tem check-out — um pool em cada um (Miudeza 8,
  * Nobre 10, confirmado pela gerencia em 26/11; editaveis). O conferente dos outros depositos nao usa.
@@ -73,7 +75,8 @@ const CG_EQUIP_CONSUMO = { PALETEIRA: 'SEPARADOR', CHECKOUT: 'CONFERENTE' };
  */
 const CG_POOLS = [
   { id: 'PALETEIRA', tipo: 'PALETEIRA', dep: '', padrao: 12, papel: 'SEPARADOR', deps: ['GRANDEZA', 'NOBRE_GRANDEZA', 'PESAVEIS', 'BLOCADO'] },
-  { id: 'CARRINHO', tipo: 'CARRINHO', dep: 'MIUDEZA', padrao: 35 },
+  { id: 'CARRINHO', tipo: 'CARRINHO', dep: 'MIUDEZA', padrao: 35, papel: 'SEPARADOR', deps: ['MIUDEZA'] },
+  { id: 'COLETOR', tipo: 'COLETOR', dep: '', padrao: 12, papel: 'SEPARADOR', deps: ['GRANDEZA', 'NOBRE_GRANDEZA', 'PESAVEIS', 'BLOCADO'] },
   { id: 'CHECKOUT_MIUDEZA', tipo: 'CHECKOUT', dep: 'MIUDEZA', padrao: 8, papel: 'CONFERENTE', deps: ['MIUDEZA'] },
   { id: 'CHECKOUT_NOBRE', tipo: 'CHECKOUT', dep: 'NOBRE', padrao: 10, papel: 'CONFERENTE', deps: ['NOBRE'] }
 ];
@@ -82,7 +85,7 @@ function cgPool_(tipo, dep) {
   return CG_POOLS.filter(function (x) { return x.tipo === tipo && (tipo !== 'CHECKOUT' || x.dep === dep); })[0] || null;
 }
 function cgDoPool_(r, pool) { return String(r.TIPO) === pool.tipo && (pool.tipo !== 'CHECKOUT' || String(r.DEPOSITO || '') === pool.dep); }
-const CG_EQUIP_NOME = { PALETEIRA: ['Paleteira', 'paleteira', 'paleteiras'], CARRINHO: ['Carrinho', 'carrinho', 'carrinhos'], CHECKOUT: ['Check-out', 'check-out', 'check-outs'] };
+const CG_EQUIP_NOME = { PALETEIRA: ['Paleteira', 'paleteira', 'paleteiras'], CARRINHO: ['Carrinho', 'carrinho', 'carrinhos'], CHECKOUT: ['Check-out', 'check-out', 'check-outs'], COLETOR: ['Coletor', 'coletor', 'coletores'] };
 /*
  * EQUILIBRIO ENTRE DEPOSITOS (25/11): os depositos tem que andar juntos — a carga so sai quando
  * TODOS os depositos dela terminam. Diferenca entre o mais adiantado e o mais atrasado, em pontos
@@ -419,7 +422,7 @@ function cgEquipe_() {
     return { id: r.ID, k: String(r.PESSOA || ''), nome: String(r.NOME || ''), funcao: String(r.FUNCAO || ''), equipe: String(r.EQUIPE || ''),
       dep: String(r.DEPOSITO || ''), papel: String(r.PAPEL || ''), andar: r.ANDAR === '' || r.ANDAR == null ? -1 : Number(r.ANDAR),
       desde: String(r.DESDE || ''), por: String(r.ATUALIZADO_POR || r.CRIADO_POR || ''),
-      rua: r.RUA === '' || r.RUA == null ? 0 : (Number(r.RUA) || 0) };
+      rua: r.RUA === '' || r.RUA == null ? 0 : (Number(r.RUA) || 0), he: cgIso_(r.HORA_EXTRA_ATE) || '' };
   }).filter(function (x) { return x.k && x.dep; });
 }
 
@@ -529,7 +532,7 @@ function cgMaterializar_(pool, quem) {
 /* GERACAO (a tela pergunta de tempos em tempos)                        */
 /* ------------------------------------------------------------------ */
 
-const CG_TABELAS_VIVAS = ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA', 'CARGA_PASSAGEM',
+const CG_TABELAS_VIVAS = ['CARGA_SNAPSHOTS', 'CARGA_EQUIPE', 'CARGA_EQUIPAMENTOS', 'CARGA_SEQUENCIA', 'CARGA_PRESENCA', 'CARGA_PASSAGEM', 'CARGA_OCORRENCIAS',
   'CARGA_BOXES', 'CARGA_CARREGAMENTO', 'CARGA_PESSOAS', 'CARGA_ALOCACOES', 'CARGA_CADASTRO'];
 function cgGeracao_() {
   // 09/12: com o Firebase ligado, a geracao e o g de cada tabela no Firestore (Firebase.gs) — a tela que nao abriu o SDK pergunta isto.
@@ -639,6 +642,8 @@ function dadosCarga(usuario, params) {
     turnoAdm: cgHorarioAdm_(),
     automaticas: cgAutoDaTela_(agora),
     cadastro: cgCadastro_(),
+    // 12/12: as ocorrencias do turno
+    ocorrencias: cgOcorrenciasDaTela_(),
     pools: CG_POOLS.map(function (x) { return { id: x.id, tipo: x.tipo, dep: x.dep, papel: x.papel || '', deps: x.deps || [], padrao: x.padrao }; }),
     // 28/11: o Agente Sincronizador (BufferCarga.gs) — o selo "Planilha em dia" / "N alteracoes na fila".
     buffer: typeof bufStatusCarga_ === 'function' ? bufStatusCarga_() : null,
@@ -899,17 +904,30 @@ function cgEnviarSituacao_(usuario, params) {
   const assinatura = cgAssinatura_(emitido, cargas);
   const quem = usuario.email;
 
+  // 12/12 (pedido do gerente): ENVIO FORCADO. Com forcar, o envio com a mesma emissao (ou o mesmo conteudo) e
+  // SUBSTITUIDO por este, e o relatorio mais velho que o atual entra no historico (a tela continua no mais novo).
+  const forcar = p.forcar === true || p.forcar === 'true';
+  let substituido = null, entrouNoHistorico = false;
   const salvo = comTrava(function () {
-    const snaps = cgSnapshots_();
-    const ultimo = snaps[0] || null;
+    let snaps = cgSnapshots_();
     const mesma = snaps.filter(function (s) { return cgIso_(s.EMITIDO_EM) === emitido || String(s.ASSINATURA || '') === assinatura; })[0];
-    if (mesma) {
+    if (mesma && !forcar) {
       throw new Error('Esta situação de carga (emitida em ' + cgBr_(emitido) + ') já foi enviada' +
-        (mesma.ENVIADO_NOME ? ' por ' + mesma.ENVIADO_NOME : '') + (mesma.ENVIADO_EM ? ' em ' + cgBr_(mesma.ENVIADO_EM) : '') + '.');
+        (mesma.ENVIADO_NOME ? ' por ' + mesma.ENVIADO_NOME : '') + (mesma.ENVIADO_EM ? ' em ' + cgBr_(mesma.ENVIADO_EM) : '') +
+        '. Para substituir, marque "Enviar mesmo assim".');
     }
+    if (mesma) {
+      excluir('CARGA_SNAPSHOTS', mesma.ID, quem);
+      substituido = { id: String(mesma.ID), por: String(mesma.ENVIADO_NOME || mesma.ENVIADO_POR || ''), em: String(mesma.ENVIADO_EM || '') };
+      snaps = snaps.filter(function (s) { return String(s.ID) !== String(mesma.ID); });
+    }
+    const ultimo = snaps[0] || null;
     if (ultimo && cgMin_(emitido) < cgMin_(ultimo.EMITIDO_EM)) {
-      throw new Error('Esta situação foi emitida em ' + cgBr_(emitido) + ', antes da mais recente do GSL (' + cgBr_(ultimo.EMITIDO_EM) +
-        (ultimo.ENVIADO_NOME ? ', enviada por ' + ultimo.ENVIADO_NOME : '') + '). Envie um PDF mais novo.');
+      if (!forcar) {
+        throw new Error('Esta situação foi emitida em ' + cgBr_(emitido) + ', antes da mais recente do GSL (' + cgBr_(ultimo.EMITIDO_EM) +
+          (ultimo.ENVIADO_NOME ? ', enviada por ' + ultimo.ENVIADO_NOME : '') + '). Envie um PDF mais novo ou marque "Enviar mesmo assim" (ela entra só no histórico).');
+      }
+      entrouNoHistorico = true;
     }
     const anteriores = ultimo ? cgCargasDe_(ultimo) : [];
     const acomp = cgAcompanhar_(cargas, anteriores, depositos, cgMin_(emitido), ultimo ? cgMin_(ultimo.EMITIDO_EM) : 0);
@@ -935,15 +953,18 @@ function cgEnviarSituacao_(usuario, params) {
       const arq = pastaDoRegistro('CARGA_SNAPSHOTS', 'envios').createFile(Utilities.newBlob(json, 'application/json', 'situacao-' + emitido.replace(/[^\d]/g, '') + '.json'));
       campos.CARGAS = 'DRIVE:' + arq.getId(); campos.CARGAS_2 = ''; campos.CARGAS_3 = '';
     }
+    if (forcar) campos.OBSERVACAO = substituido ? 'envio forçado: substituiu o de ' + cgBr_(substituido.em) + (substituido.por ? ' (' + substituido.por + ')' : '') : 'envio forçado';
     const id = inserir('CARGA_SNAPSHOTS', campos, quem);
     cgArquivarAntigos_(snaps, quem);
-    cgMesclarSequencia_(cargas, emitido, quem);
+    if (!entrouNoHistorico) cgMesclarSequencia_(cargas, emitido, quem);   // o relatorio velho nao mexe na fila de agora
     return { id: id, resumo: resumo, drive: campos.CARGAS.indexOf('DRIVE:') === 0 };
   });
   const r = salvo.resumo;
   let recado = 'Situação de ' + cgBr_(emitido) + ' salva: ' + cargas.length + (cargas.length === 1 ? ' carga' : ' cargas') +
     (r.h24Pend ? ', ' + r.h24Pend + ' de 24 horas por terminar' : '') + '.';
   if (lidas.recusadas.length) recado += ' ' + lidas.recusadas.length + ' linha(s) ficaram de fora.';
+  if (substituido) recado += ' Substituiu o envio anterior com a mesma emissão.';
+  if (entrouNoHistorico) recado += ' Ela é mais velha que a atual: entrou só no histórico.';
   // 08/12: o servidor confere, depois de soltar a trava, se a tela vai ler o que acabou de gravar.
   const conferencia = cgConferirEnvio_(salvo.id, cargas.length);
   if (!conferencia.lidoPelaTela) cgGuardarErro_('enviarSituacaoCarga', new Error('gravado mas a tela não lê: ' + conferencia.motivo), usuario);
@@ -1275,8 +1296,10 @@ function acaoEquipamentoCarga(usuario, params) {
   const estado = String(p.estado || '').toUpperCase();
   if (CG_ESTADOS_EQUIP.indexOf(estado) === -1) throw new Error('Estado inválido.');
   if (CG_EQUIP_CONSUMO[tipo] && estado === 'USO') {
-    throw new Error(tipo === 'PALETEIRA' ? 'A paleteira entra em uso sozinha: cada separador alocado na Grandeza, Nobre Grandeza, Pesáveis ou Blocado usa uma. Aqui só se marca manutenção.'
-      : 'O check-out entra em uso sozinho: cada conferente alocado usa um. Aqui só se marca manutenção.');
+    throw new Error({ PALETEIRA: 'A paleteira entra em uso sozinha: cada separador alocado na Grandeza, Nobre Grandeza, Pesáveis ou Blocado usa uma.',
+      COLETOR: 'O coletor entra em uso sozinho: cada separador alocado na Grandeza, Nobre Grandeza, Pesáveis ou Blocado usa um.',
+      CARRINHO: 'O carrinho entra em uso sozinho: cada separador alocado na Miudeza usa um.',
+      CHECKOUT: 'O check-out entra em uso sozinho: cada conferente alocado usa um.' }[tipo] + ' Aqui só se marca manutenção.');
   }
   const dep = pool.dep;
   const obs = estado === 'MANUTENCAO' ? cgTexto_(p.obs, 120) : '';
@@ -2271,7 +2294,8 @@ function cgPatio_(carregamentos, gravados, cargas, nBoxes, lojas, agora) {
   return { n: nBoxes, mapa: mapa, fila: fila, carregadas: carregadas.slice(0, 60), semRegistro: semRegistro.slice(0, 200),
     alertas: alertas.slice(0, 120), porCarga: porCarga, lojaPorCarga: lojaPorCarga,
     lojas: Object.keys(lojas).map(Number).sort(function (a, b) { return a - b; }).map(function (b) { return { box: b, nome: lojas[b] }; }),
-    contagem: { livres: mapa.filter(function (b) { return b.estado === 'LIVRE'; }).length, reservados: mapa.filter(function (b) { return b.estado === 'RESERVADO'; }).length,
+    contagem: { livres: mapa.filter(function (b) { return b.estado === 'LIVRE' && !b.loja; }).length, // 12/12: box de loja vazio nao serve a rota
+      reservados: mapa.filter(function (b) { return b.estado === 'RESERVADO' || (b.estado === 'LIVRE' && b.loja); }).length,
       ocupados: mapa.filter(function (b) { return b.estado === 'OCUPADO' || b.estado === 'CARREGANDO'; }).length,
       bloqueados: mapa.filter(function (b) { return b.estado === 'BLOQUEADO'; }).length, fila: fila.length, carregadasHoje: carregadas.length } };
 }
@@ -3011,13 +3035,13 @@ function cgAutoChaves_(agoraIso, turnos) {
   const min = cgMinDoDia_(agoraIso), hoje = String(agoraIso).slice(0, 10);
   const saida = [];
   turnos.forEach(function (t) {
-    if (cgNoTurno_(t, min)) saida.push({ tipo: 'ENTRADA', turno: t.id, dia: t.cruza && min < t.fim ? cgDiaMais_(hoje, -1) : hoje });
+    if (cgNoTurno_(t, min)) saida.push({ tipo: 'ENTRADA', turno: t.id, dia: t.cruza && min < t.fim ? cgDiaMais_(hoje, -1) : hoje, t: t });
     else {
       // o fim mais recente deste turno: hoje (ou ontem), ha menos de 8 h
       const desdeFim = (min - t.fim + 1440) % 1440;
       if (desdeFim > 0 && desdeFim <= CG_AUTO_JANELA_SAIDA_MIN) {
         const diaFim = min >= t.fim ? hoje : cgDiaMais_(hoje, -1);
-        saida.push({ tipo: 'SAIDA', turno: t.id, dia: t.cruza ? cgDiaMais_(diaFim, -1) : diaFim });
+        saida.push({ tipo: 'SAIDA', turno: t.id, dia: t.cruza ? cgDiaMais_(diaFim, -1) : diaFim, t: t });
       }
     }
   });
@@ -3032,9 +3056,11 @@ function cgAlocacoesAuto_() {
 /* Chamado pela tela e pela pergunta ao vivo: faz o que faltar (rapido quando nao falta nada). */
 function cgAutoTurno_() {
   try { cgMigrarAndares_(); } catch (e) { registrarLog('sistema', 'ERRO', 'CARGA_EQUIPE', 'andares 1-4', String(e && e.message || e)); }
+  try { cgFimDaHoraExtra_(); } catch (e) { registrarLog('sistema', 'ERRO', 'CARGA_EQUIPE', 'hora extra', String(e && e.message || e)); }
   try {
     const turnos = cgTurnos_(), agora = cgAgoraIso_();
-    const chaves = cgAutoChaves_(agora, turnos);
+    // 12/12: o ADM tambem tem saida (quem e do ADM saia nunca; so os turnos A, B e C tinham fim).
+    const chaves = cgAutoChaves_(agora, turnos).concat(cgAutoChaves_(agora, [cgHorarioAdm_()]).filter(function (c) { return c.tipo === 'SAIDA'; }));
     if (!chaves.length) return false;
     const marca = chaveNoEspaco('cgauto|' + chaves.map(function (c) { return c.tipo + c.turno + c.dia; }).join(','));
     if (lerTextoCache(marca)) return false;
@@ -3092,8 +3118,28 @@ function cgEntradaAuto_(c, agora, turnos) {
   inserir('CARGA_ALOCACOES', { TIPO: 'ENTRADA', TURNO: c.turno, DATA: c.dia, EM: agora, QTD: String(novas.length), PESSOAS: JSON.stringify(pessoas),
     PULADAS: JSON.stringify(puladas) }, 'automatico');
 }
+/*
+ * 12/12 (pedido: "quem eu coloco a mao fica la para sempre"): antes so saia quem tinha no Quadro o turno que
+ * terminou (1°, 2° ou 3° TURNO). Quem foi posto a mao sem turno reconhecido (EQUIPE vazia, "4° TURNO",
+ * texto livre) nunca saia, e o ADM nao tinha saida. Agora: sai quem e do turno que terminou e tambem quem
+ * nao tem turno reconhecido e foi alocado antes do fim deste turno (vale o turno em que a pessoa foi posta).
+ */
+function cgFimDoTurnoIso_(c) {
+  const t = c.t;
+  if (!t) return '';
+  return (t.cruza ? cgDiaMais_(c.dia, 1) : c.dia) + 'T' + cgHoraTexto_(t.fim) + ':00';
+}
 function cgSaidaAuto_(c, agora) {
-  const sai = listar('CARGA_EQUIPE').filter(function (r) { return cgTurnoDaEquipe_(r.EQUIPE) === c.turno; });
+  const fim = cgFimDoTurnoIso_(c) || agora;
+  const sai = listar('CARGA_EQUIPE').filter(function (r) {
+    // 12/12: quem esta de hora extra (HORA_EXTRA_ATE depois do fim deste turno) fica; sai sozinho na hora marcada.
+    const he = cgIso_(r.HORA_EXTRA_ATE);
+    if (he && he > fim) return false;
+    const t = cgTurnoDaEquipe_(r.EQUIPE);
+    if (t === 'A' || t === 'B' || t === 'C' || t === 'ADM') return t === c.turno;
+    const desde = String(r.DESDE || '');
+    return !desde || desde < fim;
+  });
   const pessoas = sai.map(function (r) {
     return { k: String(r.PESSOA), nome: String(r.NOME || ''), funcao: String(r.FUNCAO || ''), equipe: String(r.EQUIPE || ''), dep: String(r.DEPOSITO || ''),
       papel: String(r.PAPEL || ''), andar: String(r.ANDAR == null ? '' : r.ANDAR), rua: String(r.RUA == null ? '' : r.RUA), desde: String(r.DESDE || '') };
@@ -3306,4 +3352,145 @@ function cgInterpretarCadastro_(valores) {
     }
   }
   return saida;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* HORA EXTRA (12/12)                                                  */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Pedido: "a pessoa alocada sai quando termina o turno dela, a menos que esteja de hora extra; o sistema
+ * pergunta antes do fim do turno quem vai ficar". A tela pergunta (faixa "O turno X termina as hh:mm");
+ * quem e marcado ganha HORA_EXTRA_ATE e a saida automatica nao tira; na hora marcada sai sozinho.
+ * params: { pessoas: [k...], ate: 'hh:mm' } (ate vazio = tira a hora extra dessas pessoas).
+ */
+const CG_HORA_EXTRA_MAX_H = 6;
+function acaoHoraExtraCarga(usuario, params) {
+  const p = params || {};
+  const ks = (Array.isArray(p.pessoas) ? p.pessoas : []).map(String).filter(function (k) { return /^[CRN][\w#-]{1,80}$/.test(k); });
+  if (!ks.length) throw new Error('Escolha quem vai ficar de hora extra.');
+  const agora = cgAgoraIso_();
+  let ate = '';
+  const hh = String(p.ate || '').trim();
+  if (hh) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hh);
+    if (!m || +m[1] > 23 || +m[2] > 59) throw new Error('Hora inválida: use hh:mm (ex.: 18:30).');
+    const minAgora = cgMinDoDia_(agora), minAte = +m[1] * 60 + +m[2];
+    const dia = minAte <= minAgora ? cgDiaMais_(agora.slice(0, 10), 1) : agora.slice(0, 10);
+    ate = dia + 'T' + ('0' + m[1]).slice(-2) + ':' + m[2] + ':00';
+    if (cgMin_(ate) - cgMin_(agora) > CG_HORA_EXTRA_MAX_H * 60) throw new Error('Hora extra de no máximo ' + CG_HORA_EXTRA_MAX_H + ' horas a partir de agora.');
+  }
+  let n = 0;
+  comTrava(function () {
+    const linhas = listar('CARGA_EQUIPE').filter(function (r) { return ks.indexOf(String(r.PESSOA)) !== -1; });
+    n = linhas.length;
+    if (n) atualizarVarios('CARGA_EQUIPE', linhas.map(function (r) { return { id: r.ID, linha: r._linha, campos: { HORA_EXTRA_ATE: ate } }; }), usuario.email);
+  });
+  esquecerLeituras();
+  if (!n) throw new Error('Essas pessoas não estão mais alocadas.');
+  return { ok: true, equipe: cgEquipe_(), g: cgGeracao_(),
+    recado: ate ? n + (n === 1 ? ' pessoa fica' : ' pessoas ficam') + ' de hora extra até ' + ate.slice(11, 16) + '.' : 'Hora extra desfeita para ' + n + (n === 1 ? ' pessoa' : ' pessoas') + '.' };
+}
+/* Quem estava de hora extra e passou da hora: volta para os disponiveis (rapido: olha a cada 2 min). */
+function cgFimDaHoraExtra_() {
+  const marca = chaveNoEspaco('cghe');
+  if (lerTextoCache(marca)) return false;
+  gravarTextoCache(marca, '1', 120);
+  const agora = cgAgoraIso_();
+  const vencidas = listar('CARGA_EQUIPE').filter(function (r) { const he = cgIso_(r.HORA_EXTRA_ATE); return he && he <= agora; });
+  if (!vencidas.length) return false;
+  comTrava(function () {
+    const ainda = listar('CARGA_EQUIPE').filter(function (r) { const he = cgIso_(r.HORA_EXTRA_ATE); return he && he <= agora; });
+    if (ainda.length) atualizarVarios('CARGA_EQUIPE', ainda.map(function (r) { return { id: r.ID, linha: r._linha, campos: { EXCLUIDO: 'SIM' } }; }), 'automatico');
+  });
+  esquecerLeituras();
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* OCORRENCIAS DO TURNO (12/12)                                         */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Pedido do gerente: o supervisor registra um problema do setor (alguem faltou, equipamento quebrado, atraso,
+ * qualquer outro); ele fica na tela, contando o tempo, ate o coordenador resolver e escrever o que fez. O
+ * gerente ve o resumo no painel da Apresentacao (cgResumoOcorrencias_).
+ */
+const CG_OCORRENCIA_TIPOS = ['FALTA', 'EQUIPAMENTO', 'ATRASO', 'SEGURANCA', 'OUTRO'];
+const CG_OCORRENCIA_NOMES = { FALTA: 'Falta', EQUIPAMENTO: 'Equipamento', ATRASO: 'Atraso', SEGURANCA: 'Segurança', OUTRO: 'Outro' };
+function cgOcorrencia_(r) {
+  return { id: r.ID, abertaEm: cgIso_(r.ABERTA_EM) || '', abertaNome: String(r.ABERTA_NOME || r.ABERTA_POR || ''), turno: String(r.TURNO || ''),
+    tipo: String(r.TIPO || 'OUTRO'), dep: String(r.DEPOSITO || ''), pessoa: String(r.PESSOA || ''), descricao: String(r.DESCRICAO || ''),
+    status: String(r.STATUS || 'ABERTA'), resolvidaEm: cgIso_(r.RESOLVIDA_EM) || '', resolvidaNome: String(r.RESOLVIDA_NOME || r.RESOLVIDA_POR || ''),
+    solucao: String(r.SOLUCAO || '') };
+}
+/* A tela: todas as abertas e as resolvidas das ultimas 36 h (mais nova primeiro). */
+function cgOcorrenciasDaTela_() {
+  const agora = cgAgoraIso_();
+  return listar('CARGA_OCORRENCIAS').map(cgOcorrencia_).filter(function (o) {
+    return o.status === 'ABERTA' || (o.resolvidaEm && cgMin_(agora) - cgMin_(o.resolvidaEm) <= CG_HISTORICO_H * 60);
+  }).sort(function (a, b) { return String(b.abertaEm).localeCompare(String(a.abertaEm)); }).slice(0, 200);
+}
+/* params: { op: 'abrir', tipo, dep, pessoa, descricao } | { op: 'resolver', id, solucao } | { op: 'reabrir', id } */
+function acaoOcorrenciaCarga(usuario, params) {
+  const p = params || {};
+  const op = String(p.op || '');
+  const quem = usuario.email, nome = cgTexto_(usuario.nome || quem, 80);
+  const agora = cgAgoraIso_();
+  let recado = '';
+  if (op === 'abrir') {
+    const tipo = String(p.tipo || 'OUTRO').toUpperCase();
+    if (CG_OCORRENCIA_TIPOS.indexOf(tipo) === -1) throw new Error('Tipo de ocorrência inválido.');
+    const dep = String(p.dep || '');
+    if (dep && !CG_DEPOSITOS.some(function (d) { return d.id === dep; })) throw new Error('Depósito desconhecido.');
+    const descricao = cgTexto_(p.descricao, 500);
+    if (!descricao) throw new Error('Escreva qual é o problema.');
+    const ativos = cgTurnosNoHorario_(cgTurnos_(), cgMinDoDia_(agora));
+    const turno = ativos.passagem ? ativos.passagem.entra : (ativos.ativos[0] || 'ADM');
+    comTrava(function () {
+      inserir('CARGA_OCORRENCIAS', { ABERTA_EM: agora, ABERTA_POR: quem, ABERTA_NOME: nome, TURNO: turno, TIPO: tipo, DEPOSITO: dep,
+        PESSOA: cgTexto_(p.pessoa, 80), DESCRICAO: descricao, STATUS: 'ABERTA' }, quem);
+    });
+    recado = 'Ocorrência registrada. Ela fica na tela até alguém resolver.';
+  } else if (op === 'resolver' || op === 'reabrir') {
+    const id = String(p.id || '');
+    const solucao = cgTexto_(p.solucao, 800);
+    if (op === 'resolver' && !solucao) throw new Error('Escreva o que foi feito para resolver.');
+    comTrava(function () {
+      const r = listar('CARGA_OCORRENCIAS').filter(function (x) { return String(x.ID) === id; })[0];
+      if (!r) throw new Error('Ocorrência não encontrada. Atualize a tela.');
+      if (op === 'resolver') {
+        if (String(r.STATUS) === 'RESOLVIDA') throw new Error('Esta ocorrência já foi resolvida' + (r.RESOLVIDA_NOME ? ' por ' + r.RESOLVIDA_NOME : '') + '.');
+        atualizar('CARGA_OCORRENCIAS', id, { STATUS: 'RESOLVIDA', RESOLVIDA_EM: agora, RESOLVIDA_POR: quem, RESOLVIDA_NOME: nome, SOLUCAO: solucao }, quem);
+      } else {
+        atualizar('CARGA_OCORRENCIAS', id, { STATUS: 'ABERTA', RESOLVIDA_EM: '', RESOLVIDA_POR: '', RESOLVIDA_NOME: '', SOLUCAO: '' }, quem);
+      }
+    });
+    recado = op === 'resolver' ? 'Ocorrência resolvida.' : 'Ocorrência reaberta.';
+  } else {
+    throw new Error('Operação desconhecida.');
+  }
+  esquecerLeituras();
+  return { ok: true, ocorrencias: cgOcorrenciasDaTela_(), g: cgGeracao_(), recado: recado };
+}
+/*
+ * O RESUMO PARA O GERENTE (painel da Apresentacao): as ocorrencias dos ultimos `dias` dias. Totais, abertas agora,
+ * tempo medio para resolver, por turno e por tipo, e a lista (problema -> o que foi feito, por quem, em quanto tempo).
+ */
+function cgResumoOcorrencias_(dias) {
+  dias = dias || 7;
+  let linhas;
+  try { linhas = listar('CARGA_OCORRENCIAS'); } catch (e) { return null; }   // banco sem a tabela (antes da 8.17)
+  const agora = cgAgoraIso_(), desde = cgMin_(agora) - dias * 1440;
+  const lista = linhas.map(cgOcorrencia_).filter(function (o) { return o.status === 'ABERTA' || cgMin_(o.abertaEm) >= desde; })
+    .sort(function (a, b) { return String(b.abertaEm).localeCompare(String(a.abertaEm)); });
+  const resolvidas = lista.filter(function (o) { return o.status === 'RESOLVIDA' && o.resolvidaEm; });
+  const tempos = resolvidas.map(function (o) { return Math.max(0, cgMin_(o.resolvidaEm) - cgMin_(o.abertaEm)); });
+  const porTurno = {}, porTipo = {};
+  lista.forEach(function (o) { porTurno[o.turno || '—'] = (porTurno[o.turno || '—'] || 0) + 1; porTipo[o.tipo] = (porTipo[o.tipo] || 0) + 1; });
+  lista.forEach(function (o) { o.minutos = o.resolvidaEm ? Math.max(0, cgMin_(o.resolvidaEm) - cgMin_(o.abertaEm)) : Math.max(0, cgMin_(agora) - cgMin_(o.abertaEm)); o.tipoNome = CG_OCORRENCIA_NOMES[o.tipo] || o.tipo; o.depNome = o.dep ? cgNomeDep_(o.dep) : ''; });
+  return { dias: dias, total: lista.length, abertas: lista.length - resolvidas.length, resolvidas: resolvidas.length,
+    mediaMin: tempos.length ? Math.round(tempos.reduce(function (a, b) { return a + b; }, 0) / tempos.length) : 0,
+    porTurno: porTurno, porTipo: porTipo, lista: lista.slice(0, 60), agora: agora };
 }

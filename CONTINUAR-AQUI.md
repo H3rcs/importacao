@@ -19,3 +19,4 @@
 - Aba Irregularidades: painel do motor (último PDF analisado, calibração com "Era irregular"/"Não era", limiar sugerido, motivos dos alarmes falsos) e "Reanalisar um dia" (regra antiga x motor, sem gravar).
 - Arquivos: MotorSequencia.gs (novo), CargaServidor.gs, Carga.html, CargaEstilo.html, Codigo.gs, Instalacao.gs. Testes: /home/claude/agente/motor.js e fluxo_motor.js.
 - 16/12: confirmação da sequência a cada PDF: depois do envio abre a janela "Confirme a sequência" (próxima carga de cada depósito e as primeiras da fila); na aba Sequência, faixa amarela até confirmar. A ordem confirmada fica em CARGA_SNAPSHOTS.SEQ_CONFIRMADA e é a regra do motor no intervalo seguinte (+5 confirmada; -10 não confirmada; "mexida" = alterada depois de confirmar).
+- 16/12: botão "Copiar relatório para análise" na reanálise do dia (texto com cada PDF, depósito, pontos e motivos, para colar na conversa).

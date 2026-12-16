@@ -11,3 +11,10 @@
 - avaliacao-jovem-aprendiz agora é só o formulário (Nova avaliação). Testes: testes/servidor.test.js.
 - Arquivos do GSL alterados: Acoes, App, Aprendiz, AprendizServidor, Auth, Calendario, CargaServidor, Codigo, Desempenho, Emails, Filiais, Instalacao, Paineis, Permissoes + novos EntrevistasServidor e EntrevistasQuadro.
 - No teste: versão 10 implantada; falta conferir no navegador (filial Ponte Nova + planilha "BANCO — Avaliação Jovem Aprendiz (TESTE)").
+
+## 16/12 (manhã) — Motor de análise da sequência (irregularidade de depósito)
+- Novo MotorSequencia.gs: pontua cada caso de 0 a 100 com motivos (posições puladas, lotes andados, frente nem começou / parada de novo) e descontos (24 h, sequência mexida entre os PDFs, posição automática, falta de produto provável, ocorrência registrada, intervalo longo). Conferência esperando a separação da mesma carga não conta.
+- Classes: >= CARGA_MOTOR_LIMIAR (70) IRREGULAR (vermelho + e-mail); >= CARGA_MOTOR_OBSERVAR (30) OBSERVACAO; abaixo DESCARTADA_MOTOR. Tudo gravado em CARGA_IRREGULARIDADES (PONTOS, CLASSE, MOTIVOS, FEEDBACK) — esquema 8.21.
+- Um e-mail por PDF (antes um por depósito).
+- Aba Irregularidades: painel do motor (último PDF analisado, calibração com "Era irregular"/"Não era", limiar sugerido, motivos dos alarmes falsos) e "Reanalisar um dia" (regra antiga x motor, sem gravar).
+- Arquivos: MotorSequencia.gs (novo), CargaServidor.gs, Carga.html, CargaEstilo.html, Codigo.gs, Instalacao.gs. Testes: /home/claude/agente/motor.js e fluxo_motor.js.

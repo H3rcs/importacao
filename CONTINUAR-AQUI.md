@@ -8,7 +8,7 @@
 - Nível MASTER: o dono (EMAIL_ADMIN) vira MASTER na migração 8.20. Só o MASTER vê todas as filiais, cria/liga/desliga filial, libera "todas" e mexe no MASTER. O ADMIN fica nas filiais do cadastro (vê e edita só as pessoas delas).
 - Jovem Aprendiz ganhou a aba Entrevistas (EntrevistasServidor.gs + EntrevistasQuadro.html): Candidatos, Relatório e Painel BI lendo a planilha-banco do formulário de entrevista, ligada por filial (parâmetros APRENDIZ_ENTREVISTAS e APRENDIZ_ENTREVISTAS_FORM). Acompanhamento, correção, exclusão e meta gravam direto na planilha do formulário. Acesso pelo menu Jovem Aprendiz (sem PIN).
 - Módulo Jovem Aprendiz redesenhado na identidade da Bartofil (topo azul, tarja verde/amarela, abas em pastilha, ícones no lugar de emojis).
-- avaliacao-jovem-aprendiz agora é só o formulário (Nova avaliação). Testes: testes/servidor.test.js.
+- formulario (antes avaliacao-jovem-aprendiz) agora é só o formulário (Nova avaliação). Testes: testes/servidor.test.js.
 - Arquivos do GSL alterados: Acoes, App, Aprendiz, AprendizServidor, Auth, Calendario, CargaServidor, Codigo, Desempenho, Emails, Filiais, Instalacao, Paineis, Permissoes + novos EntrevistasServidor e EntrevistasQuadro.
 - No teste: versão 10 implantada; falta conferir no navegador (filial Ponte Nova + planilha "BANCO — Avaliação Jovem Aprendiz (TESTE)").
 

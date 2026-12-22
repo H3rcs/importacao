@@ -20,3 +20,10 @@
 - Arquivos: MotorSequencia.gs (novo), CargaServidor.gs, Carga.html, CargaEstilo.html, Codigo.gs, Instalacao.gs. Testes: /home/claude/agente/motor.js e fluxo_motor.js.
 - 16/12: confirmação da sequência a cada PDF: depois do envio abre a janela "Confirme a sequência" (próxima carga de cada depósito e as primeiras da fila); na aba Sequência, faixa amarela até confirmar. A ordem confirmada fica em CARGA_SNAPSHOTS.SEQ_CONFIRMADA e é a regra do motor no intervalo seguinte (+5 confirmada; -10 não confirmada; "mexida" = alterada depois de confirmar).
 - 16/12: botão "Copiar relatório para análise" na reanálise do dia (texto com cada PDF, depósito, pontos e motivos, para colar na conversa).
+
+## 21/12 (noite) — cena nova dos boxes, boxes de descarga, registro de atividades e barra amarela (esquema 8.26)
+- Boxes: veículos de frente gerados com o Gemini (pelo Figma) e logo oficial aplicada; a parede do CD com as portas em cima, o veículo de ré, número na cobertura. Imagens em CargaVeiculos.html (carreta, truck, toco, tresquartos, vuc, fiorino, fornecedor, fachada, fachadaaberta, piso). Duas filas por padrão, "Ver numa fila só" guarda a escolha no navegador; na TV sempre uma fila.
+- Boxes de descarga (Recebimento): parâmetro CARGA_BOXES_DESCARGA (vazio = 38-27 em Feira, nenhum nas outras), coluna BOX em CARGA_DESCARGAS, ajuste em Turnos › Ajustes.
+- Registro de atividades (Configuração › Registro de atividades, tela 'atividades'): toda gravação que passa por executarAcao vira uma linha ACAO no LOG. Espera em propriedades ATV_* e desce de 5 em 5 min (aquecerCache), de carona ou ao abrir a consulta. Nunca grava PIN, senha ou código. ADMIN vê a filial dele; MASTER pode ver todas. Código no fim do Codigo.gs + atvTocou_ no Banco.gs + pintarAtividades no App.html.
+- Barra das abas com tarja amarela e botões em relevo.
+- Arquivos: App.html, Banco.gs, Carga.html, CargaEstilo.html, CargaServidor.gs, CargaVeiculos.html, Codigo.gs, Instalacao.gs, Permissoes.gs. Testes: atv.js, v22.js e os anteriores.

@@ -27,3 +27,11 @@
 - Registro de atividades (Configuração › Registro de atividades, tela 'atividades'): toda gravação que passa por executarAcao vira uma linha ACAO no LOG. Espera em propriedades ATV_* e desce de 5 em 5 min (aquecerCache), de carona ou ao abrir a consulta. Nunca grava PIN, senha ou código. ADMIN vê a filial dele; MASTER pode ver todas. Código no fim do Codigo.gs + atvTocou_ no Banco.gs + pintarAtividades no App.html.
 - Barra das abas em azul, botões em relevo e aba aberta em amarelo; caminhão novo no título dos boxes (22/12).
 - Arquivos: App.html, Banco.gs, Carga.html, CargaEstilo.html, CargaServidor.gs, CargaVeiculos.html, Codigo.gs, Instalacao.gs, Permissoes.gs. Testes: atv.js, v22.js e os anteriores.
+
+## 22/12 — visual novo em todas as telas e Modo TV (carimbo 2026.12.24)
+- Imagens.html (arquivo NOVO, tipo HTML): as imagens das telas em WebP, por grupo (gsl, carga, objetos, tv). O navegador pede pela ação 'imagens' e guarda até o carimbo mudar (IMAGENS_CARIMBO no App.html e a linha GSL-IMAGENS do arquivo). Sem o arquivo, a tela usa os desenhos antigos e o administrador vê o aviso "Atualização incompleta".
+- Situação de Carga: fachada do CD com a luz da hora, depósitos com foto, caminhão que enche conforme o andamento, equipamentos em imagem, pessoas como crachá, avisos num quadro só.
+- Outras telas: cabeçalho com foto do módulo, barra azul de abas, miniaturas em Estoque e Nobreaks. O menu inicial ficou no modelo antigo (sem fotos), a pedido.
+- Modo TV refeito (fim do Carga.html, bloco "MODO TV"; estilo no fim do CargaEstilo.html): palco de 1080 de altura ampliado para a TV; cenas Agora no CD, Depósitos, Próximas cargas, Boxes, Descargas, Atenção, Equipe, um depósito em foco e Irregularidade; destaques por 8 s quando algo acontece; ajustes por computador (localStorage gsl_tv). Teclado: setas trocam, espaço pausa, Esc sai.
+- Arquivos: App.html, Aprendiz.html, Calendario.gs, Carga.html, CargaEstilo.html, Central.gs, Codigo.gs, Estilo.html, Paineis.html e Imagens.html (novo). Sem mudança no banco de dados.
+- Falta: imagens dos produtos de limpeza no estoque da Limpeza e as fotos novas do guia.
